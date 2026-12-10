@@ -299,28 +299,38 @@ export class Sound {
   }
 
   // ------------------------------------------------------------- music ----
+  // Not a tune: a dark cave. Low strings that grind against each other, a choir far
+  // away, a bell somewhere below, stones falling, water, and things breathing in the dark.
   startMusic() {
     const ctx = this.ctx;
     this.root = -24; // A2
-    // the bowed drone: low strings on the root and its fifth
+    // the drone: a very low string, its octave, and a quiet tritone that never resolves
     this.drone = [
-      this.bowed(hz(this.root - 12), { gain: 0.07, attack: 6, pan: -0.25 }),
-      this.bowed(hz(this.root - 5), { gain: 0.045, attack: 8, pan: 0.25 }),
+      this.bowed(hz(this.root - 24), { gain: 0.15, attack: 8, pan: -0.15, bright: 700 }),
+      this.bowed(hz(this.root - 12), { gain: 0.065, attack: 10, pan: 0.2, bright: 1200, fb: 0.988 }),
+      this.bowed(hz(this.root - 6), { gain: 0.016, attack: 16, pan: 0.4, bright: 1400 }),
     ];
-    // a string a semitone above the root, heard only when monsters are near
-    this.tension = this.bowed(hz(this.root - 11), { gain: 0.0001, attack: 1, pan: 0.4, fb: 0.98 });
-    // cave wind
-    const w = ctx.createBufferSource(); w.buffer = this.brown; w.loop = true;
-    const wf = ctx.createBiquadFilter(); wf.type = "bandpass"; wf.frequency.value = 300; wf.Q.value = 1.2;
-    const wl = ctx.createOscillator(), wlg = ctx.createGain(); wl.frequency.value = 0.06; wlg.gain.value = 160; wl.connect(wlg).connect(wf.frequency); wl.start();
-    const wg = ctx.createGain(); wg.gain.value = 0.05;
-    const wa = ctx.createOscillator(), wag = ctx.createGain(); wa.frequency.value = 0.045; wag.gain.value = 0.035; wa.connect(wag).connect(wg.gain); wa.start();
-    w.connect(wf).connect(wg).connect(this.music); w.start();
-    const t = ctx.currentTime;
-    this.nextChord = t + 2; this.nextPhrase = t + 5; this.nextDrip = t + 3; this.nextBeat = t + 1; this.nextPulse = t + 2;
-    this.chordStep = 0; this.chord = [0, 3, 7];
+    // strings a semitone apart, heard only when monsters are near: low growl and high scrape
+    this.tension = this.bowed(hz(this.root - 11), { gain: 0.0001, attack: 1, pan: -0.4, fb: 0.98 });
+    this.scrape = [this.bowed(hz(this.root + 25), { gain: 0.0001, attack: 1, pan: 0.5, bright: 5000, fb: 0.975 }),
+      this.bowed(hz(this.root + 26), { gain: 0.0001, attack: 1, pan: -0.5, bright: 5000, fb: 0.975 })];
+    // cave wind: a deep moving roar and a thin whistle through cracks
+    const wind = (f, q, gain, rate, sweep) => {
+      const w = ctx.createBufferSource(); w.buffer = this.brown; w.loop = true;
+      const wf = ctx.createBiquadFilter(); wf.type = "bandpass"; wf.frequency.value = f; wf.Q.value = q;
+      const wl = ctx.createOscillator(), wlg = ctx.createGain(); wl.frequency.value = rate; wlg.gain.value = sweep; wl.connect(wlg).connect(wf.frequency);
+      const wg = ctx.createGain(); wg.gain.value = gain;
+      const wa = ctx.createOscillator(), wag = ctx.createGain(); wa.frequency.value = rate * 0.7; wag.gain.value = gain * 0.8; wa.connect(wag).connect(wg.gain);
+      w.connect(wf).connect(wg).connect(this.music);
+      const t = ctx.currentTime + this.base; w.start(t); wl.start(t); wa.start(t);
+    };
+    wind(170, 0.9, 0.1, 0.05, 90);
+    wind(900, 9, 0.012, 0.031, 350);
+    const t = ctx.currentTime + this.base;
+    this.nextSwell = t + 6; this.nextMotif = t + 3; this.nextDrip = t + 2; this.nextBeat = t + 1;
+    this.nextToll = t + 14; this.nextRumble = t + 20; this.nextGrowl = t + 11; this.nextWhisper = t + 26;
     this.setRoot();
-    this.timer = setInterval(() => this.tickMusic(), 120);
+    if (!this.offline) this.timer = setInterval(() => this.tickMusic(), 120);
   }
 
   // The key sinks a little every couple of levels.
@@ -329,75 +339,105 @@ export class Sound {
     this.root = -24 - Math.min(5, Math.floor((this.depth - 1) / 2));
     const t = this.ctx.currentTime;
     const set = (s, semi) => s.delay.delayTime.setTargetAtTime(1 / hz(semi), t, 2);
-    set(this.drone[0], this.root - 12); set(this.drone[1], this.root - 5); set(this.tension, this.root - 11);
+    set(this.drone[0], this.root - 24); set(this.drone[1], this.root - 12); set(this.drone[2], this.root - 6);
+    set(this.tension, this.root - 11); set(this.scrape[0], this.root + 25); set(this.scrape[1], this.root + 26);
   }
   setDepth(depth, boss = false) {
     const changed = depth !== this.depth || boss !== this.boss;
     this.depth = depth; this.boss = boss;
-    if (changed) { this.setRoot(); this.chordStep = 0; }
+    if (changed) this.setRoot();
   }
   setDanger(level) {
     this.danger = level;
-    if (this.tension) this.tension.gain.gain.setTargetAtTime(0.0001 + level * 0.05, this.ctx.currentTime, 1.5);
+    if (!this.tension) return;
+    const t = this.ctx.currentTime;
+    this.tension.gain.gain.setTargetAtTime(0.0001 + level * 0.06, t, 1.5);
+    for (const s of this.scrape) s.gain.gain.setTargetAtTime(0.0001 + level * level * 0.012, t, 2);
   }
 
-  scale() { return this.boss || this.depth >= 8 ? [0, 1, 3, 5, 7, 8, 10] : [0, 2, 3, 5, 7, 8, 10]; }
+  // Something big breathing and growling far off.
+  growl({ gain = 0.05, at = 0, pan = 0, f = 70 } = {}) {
+    const ctx = this.ctx, t = ctx.currentTime + this.base + at, dur = rnd(1.4, 2.4);
+    const o = ctx.createOscillator(); o.type = "sawtooth";
+    o.frequency.setValueAtTime(f, t); o.frequency.linearRampToValueAtTime(f * 1.25, t + dur * 0.3); o.frequency.exponentialRampToValueAtTime(f * 0.7, t + dur);
+    const rasp = ctx.createBufferSource(); rasp.buffer = this.white; rasp.loop = true;
+    const rg = ctx.createGain(); rg.gain.value = 0.5;
+    const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = rnd(320, 480); bp.Q.value = 2.5;
+    const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 650;
+    // the throat flutters
+    const trem = ctx.createGain(); trem.gain.value = 0.6;
+    const fl = ctx.createOscillator(), flg = ctx.createGain(); fl.frequency.value = rnd(14, 24); flg.gain.value = 0.4; fl.connect(flg).connect(trem.gain);
+    const g = ctx.createGain(); this.env(g, t, dur * 0.35, dur * 0.65, gain);
+    o.connect(bp); rasp.connect(rg).connect(bp); bp.connect(lp).connect(trem).connect(g); this.out(g, this.music, pan);
+    for (const n of [o, rasp, fl]) { n.start(t); n.stop(t + dur + 0.1); }
+  }
+  // Breath that almost sounds like words.
+  whisper({ gain = 0.018, at = 0, pan = 0 } = {}) {
+    let a = at;
+    for (let i = 0, n = 2 + Math.floor(rnd(0, 4)); i < n; i++) {
+      const len = rnd(0.25, 0.7), f = rnd(1800, 4200);
+      this.noise({ type: "bandpass", f0: f, f1: f * rnd(0.5, 1.6), q: rnd(3, 8), dur: len, attack: len * 0.4, gain: gain * rnd(0.6, 1), at: a, bus: this.music, pan });
+      a += len + rnd(0.05, 0.35);
+    }
+  }
 
-  tickMusic() {
-    const ctx = this.ctx, t = ctx.currentTime;
-    if (ctx.state !== "running") return;
-    this.base = 0;
-    const deep = this.boss || this.depth >= 8;
-    // chords change slowly: a low lute note, and now and then the choir
-    if (t >= this.nextChord) {
-      const prog = deep ? [[0, 3, 7], [1, 5, 8], [0, 3, 7], [-2, 2, 5]] : [[0, 3, 7], [-4, 0, 3], [-7, -4, 0], [-5, -2, 2]];
-      this.chord = prog[this.chordStep++ % prog.length];
-      const len = deep ? 10 : 12;
-      this.pluck(hz(this.root + this.chord[0]), { gain: 0.32, t60: 5, bright: 0.25, bus: this.music, body: 180 });
-      this.pluck(hz(this.root + 12 + this.chord[0] + 7), { gain: 0.12, t60: 4, bright: 0.3, at: 0.12, bus: this.music, body: 180 });
-      if (this.chordStep % 2 === 0 || deep) {
-        for (const n of this.chord) this.sing(hz(this.root + 12 + n), { gain: 0.035, attack: 3.5, dur: len + 1, vowel: deep ? "a" : "o", voices: 2 });
-      }
-      this.nextChord = t + len;
+  tickMusic(now = null) {
+    const ctx = this.ctx;
+    if (now === null) { if (ctx.state !== "running") return; now = ctx.currentTime; }
+    this.base = now - ctx.currentTime;
+    const t = now, r = this.root, deep = this.boss || this.depth >= 8;
+    // a choir far away holds a cluster that never settles
+    if (t >= this.nextSwell) {
+      const cl = pick(deep ? [[0, 1, 6], [0, 3, 6], [-1, 0, 6]] : [[0, 1], [0, 6], [0, 3, 6], [0, 1, 5]]);
+      const len = rnd(12, 18);
+      for (const n of cl) this.sing(hz(r + 12 + n), { gain: deep ? 0.03 : 0.022, attack: 5, dur: len, vowel: deep ? "a" : "o", voices: 2 });
+      this.nextSwell = t + len + rnd(2, 9);
     }
-    // the harp improvises short phrases on the scale
-    if (t >= this.nextPhrase) {
-      const sc = this.scale();
-      const deg = (i) => sc[((i % 7) + 7) % 7] + 12 * Math.floor(i / 7);
-      if (Math.random() < 0.3) {
-        // a rolled chord
-        const base = 12 + (Math.random() < 0.5 ? 0 : 12);
-        [...this.chord, this.chord[0] + 12].forEach((n, i) => this.pluck(hz(this.root + base + n), { gain: 0.11, t60: 3.5, bright: 0.55, at: i * 0.09, pan: -0.3 + i * 0.2, bus: this.music }));
-        this.nextPhrase = t + rnd(6, 12);
-      } else {
-        let i = 7 + Math.floor(rnd(0, 8)); // scale steps above the root
-        const n = 3 + Math.floor(rnd(0, 5));
-        let at = 0;
-        for (let k = 0; k < n; k++) {
-          const last = k === n - 1;
-          this.pluck(hz(this.root + 12 + deg(i)), { gain: rnd(0.08, 0.14), t60: last ? 4 : 3, bright: rnd(0.45, 0.65), at, pan: rnd(-0.4, 0.4), bus: this.music });
-          at += pick([0.42, 0.55, 0.7, 0.9]) * (deep ? 1.25 : 1);
-          i = Math.max(5, Math.min(18, i + pick([-2, -1, -1, 1, 1, 2, 3])));
-        }
-        this.nextPhrase = t + at + rnd(4, 10);
-      }
+    // the dread: two low notes a semitone apart, slow, like something stepping closer
+    if (t >= this.nextMotif) {
+      const up = Math.random() < 0.5, gap = rnd(1.4, 2.2);
+      this.pluck(hz(r), { gain: 0.24, t60: 6, bright: 0.12, body: 110, bus: this.music, pan: -0.1 });
+      this.pluck(hz(r + (up ? 1 : -1)), { gain: 0.2, t60: 6, bright: 0.12, body: 110, at: gap, bus: this.music, pan: 0.1 });
+      if (Math.random() < 0.4) this.pluck(hz(r), { gain: 0.16, t60: 6, bright: 0.1, body: 110, at: gap * 2, bus: this.music });
+      this.nextMotif = t + rnd(14, 26);
     }
-    // water dripping somewhere in the dark
+    // a cracked bell tolling somewhere below
+    if (t >= this.nextToll) {
+      this.metal({ f: hz(r + 3) , dur: 7, gain: 0.035, partials: [1, 2.13, 2.97, 4.41, 5.6], bus: this.music, pan: rnd(-0.6, 0.6) });
+      this.nextToll = t + rnd(28, 55);
+    }
+    // the rock settles: a low rumble and a trickle of stones
+    if (t >= this.nextRumble) {
+      this.noise({ type: "lowpass", f0: 70, f1: 140, q: 1, dur: rnd(3, 5), attack: 1.4, gain: 0.35, brown: true, bus: this.music, pan: rnd(-0.5, 0.5) });
+      this.clicks({ n: 8 + Math.floor(rnd(0, 10)), dur: 1.5, f: 2200, q: 3, gain: 0.025, at: rnd(0.8, 2), bus: this.music });
+      this.nextRumble = t + rnd(30, 60);
+    }
+    // something in the dark
+    if (t >= this.nextGrowl) {
+      this.growl({ gain: 0.04 + this.danger * 0.05 + (deep ? 0.02 : 0), pan: pick([-0.8, -0.5, 0.5, 0.8]), f: rnd(55, 85) });
+      this.nextGrowl = t + rnd(18, 40) * (1 - this.danger * 0.4);
+    }
+    if (t >= this.nextWhisper) {
+      this.whisper({ pan: pick([-0.9, 0.9]), gain: deep ? 0.024 : 0.016 });
+      this.nextWhisper = t + rnd(35, 70);
+    }
+    // water dripping, with the cave answering
     if (t >= this.nextDrip) {
-      const f = rnd(1300, 2600);
-      this.tone({ f0: f, f1: f * 0.5, dur: 0.08, gain: 0.05, bus: this.music, pan: rnd(-0.7, 0.7) });
-      if (Math.random() < 0.3) this.tone({ f0: f * 1.15, f1: f * 0.55, dur: 0.07, gain: 0.03, at: 0.3, bus: this.music });
-      this.nextDrip = t + rnd(2.5, 10);
+      const f = rnd(1100, 2400), pan = rnd(-0.8, 0.8);
+      this.tone({ f0: f, f1: f * 0.5, dur: 0.08, gain: 0.045, bus: this.music, pan });
+      this.tone({ f0: f, f1: f * 0.5, dur: 0.08, gain: 0.015, at: rnd(0.3, 0.5), bus: this.music, pan: -pan });
+      this.nextDrip = t + rnd(2, 9);
     }
-    // with monsters around, a slow drum
-    if (this.danger > 0.3 && !this.boss && t >= this.nextPulse) {
-      this.drum({ f: 58, gain: 0.12 + this.danger * 0.18, decay: 0.9 });
-      this.nextPulse = t + 2.2;
+    // monsters near: your heart starts pounding, faster the closer they are
+    if (this.danger > 0.3 && !this.boss && t >= this.nextBeat) {
+      const g = 0.1 + this.danger * 0.16;
+      this.drum({ f: 50, gain: g, decay: 0.45 }); this.drum({ f: 48, gain: g * 0.7, decay: 0.45, at: 0.26 });
+      this.nextBeat = t + 1.5 - this.danger * 0.6;
     }
-    // the Hollow King's lair has a heartbeat
+    // the Hollow King's lair
     if (this.boss && t >= this.nextBeat) {
-      this.drum({ f: 52, gain: 0.32, decay: 0.5 }); this.drum({ f: 50, gain: 0.22, decay: 0.5, at: 0.28 });
-      this.nextBeat = t + 1.4;
+      this.drum({ f: 46, gain: 0.32, decay: 0.5 }); this.drum({ f: 44, gain: 0.22, decay: 0.5, at: 0.26 });
+      this.nextBeat = t + 1.1;
     }
   }
 
