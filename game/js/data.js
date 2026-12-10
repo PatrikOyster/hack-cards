@@ -263,7 +263,8 @@ ITEMS.push(
 );
 export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 
-export const CATEGORY_PROB = { weapon: 10, armor: 10, ring: 3, amulet: 1, potion: 16, scroll: 15, wand: 4, food: 12 };
+// NetHack mkobj.c odds (without tools, gems and spellbooks, which this game has none of).
+export const CATEGORY_PROB = { weapon: 10, armor: 10, ring: 3, amulet: 1, potion: 16, scroll: 16, wand: 4, food: 20 };
 // Categories whose look is shuffled each game, so you must find out what they do.
 export const UNIDENTIFIED = new Set(["ring", "amulet", "potion", "scroll", "wand"]);
 export const STACKS = new Set(["potion", "scroll", "food"]);

@@ -152,20 +152,22 @@ export class Game {
     }
     const nMon = 5 + Math.floor(depth * 0.8) + rn(3);
     for (let i = 0; i < nMon; i++) this.spawnRandomMonster(true);
-    const nItems = 7 + rn(4);
-    for (let i = 0; i < nItems; i++) {
-      const [x, y] = L.randomFloor();
-      L.items.push({ x, y, item: this.randomItem() });
+    // like NetHack: each room has a 1/3 chance of an object, and each further one 1/5;
+    // a 1/3 chance of a pile of gold; boxes are rare (about 2 levels in 5)
+    const inRoom = (r) => [r.x + rn(r.w), r.y + rn(r.h)];
+    const goldRooms = [];
+    for (const r of L.rooms) {
+      if (rand() < 1 / 3) { do { const [x, y] = inRoom(r); L.items.push({ x, y, item: this.randomItem() }); } while (rand() < 1 / 5); }
+      if (rand() < 1 / 3) goldRooms.push(r);
+      if (rand() < 1 / (L.rooms.length * 2.5)) { const [x, y] = inRoom(r); this.placeBox(x, y); }
     }
-    const nBoxes = rand() < 0.75 ? 1 + (rand() < 0.35 ? 1 : 0) : 0;
-    for (let i = 0; i < nBoxes; i++) { const [x, y] = L.randomFloor(); this.placeBox(x, y); }
-    this.placeTraps();
-    if (!final && depth >= 2 && rand() < 0.6) this.makeShop();
-    const nGold = 3 + rn(3);
-    for (let i = 0; i < nGold; i++) {
-      const [x, y] = L.randomFloor();
+    for (const r of goldRooms) {
+      const [x, y] = inRoom(r);
+      if (L.tile(x, y) !== FLOOR) continue;
       L.gold.push({ x, y, amount: dice(depth + 2, 25) });
     }
+    this.placeTraps();
+    if (!final && depth >= 2 && rand() < 0.6) this.makeShop();
     if (depth > 1) this.msg(final ? `You reach the bottom of the dungeon (level ${depth}). Something ancient stirs.` : `You climb down to dungeon level ${depth}.`, final ? "bad" : "");
     this.emit({ t: "level" });
   }
@@ -883,10 +885,10 @@ export class Game {
 
   // ------------------------------------------------------------ boxes ----
   placeBox(x, y) {
-    const L = this.level, chest = rand() < 0.45;
+    const L = this.level, chest = rand() < 1 / 3;
     const box = this.makeItem(ITEM[chest ? "chest" : "large box"], { buc: "u" });
     box.contents = [];
-    const n = rn(chest ? 5 : 4) + (chest ? 1 : 0);
+    const n = rn(chest ? 6 : 4); // NetHack: up to 5 things in a chest, 3 in a large box
     for (let i = 0; i < n; i++) box.contents.push(this.randomItem());
     box.gold = rand() < 0.6 ? dice(this.depth + 2, chest ? 30 : 15) : 0;
     box.locked = rand() < (chest ? 0.5 : 0.25);
@@ -1697,7 +1699,8 @@ export class Game {
   dropCorpse(m) {
     const cfx = CORPSE_FX[m.def.n] || {};
     if (cfx.none || m.def.fx?.nocorpse || m.shk) return;
-    if (m.def.s >= 1 || rand() < 0.6) {
+    // big monsters always leave a corpse, small ones half the time, tiny ones a third
+    if (m.def.s >= 1 || rand() < (m.def.s < 0.45 ? 1 / 3 : 1 / 2)) {
       const c = this.makeItem(corpseDef(m.def), { buc: "u" }); c.born = this.turn;
       this.level.items.push({ x: m.x, y: m.y, item: c, dropped: true });
     }
@@ -1906,7 +1909,7 @@ export class Game {
 
   nutritionState() {
     const n = this.p.nutrition;
-    return n < HUNGER.fainting ? "Fainting" : n < HUNGER.weak ? "Weak" : n < HUNGER.hungry ? "Hungry" : n > 1500 ? "Satiated" : "";
+    return n < HUNGER.fainting ? "Fainting" : n < HUNGER.weak ? "Weak" : n < HUNGER.hungry ? "Hungry" : n > 1000 ? "Satiated" : "";
   }
 
   // ---------------------------------------------------------- monsters ----
@@ -2041,6 +2044,8 @@ export class Game {
     if (this.has("slowdigest")) burn = this.turn % 20 === 0 ? 1 : 0;
     if (this.has("regen")) burn += this.turn % 2;
     if (this.has("hunger")) burn += 1;
+    // every 20 turns each worn ring and amulet costs one more, as in NetHack
+    if (this.turn % 20 === 0) burn += [this.gear.ringL, this.gear.ringR, this.gear.amulet].filter(Boolean).length;
     const before = this.nutritionState();
     p.nutrition -= burn;
     const after = this.nutritionState();
