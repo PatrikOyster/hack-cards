@@ -1,3 +1,12 @@
+# Hack Cards
+
+A turn-based dungeon crawl in a low-poly 3D cave, inspired by classic roguelikes.
+Delve twelve cave levels and take the Ember Crown from the Hollow King. Every item
+you find becomes a card in your hand. Move with WASD, diagonally with Q E Z X.
+All models are made in code (game/js/models.js); the game is in game/js/.
+
+---
+
 # Game jam starter kit
 
 This kit gets your team going for the jam. It works right after unzipping,

@@ -3,116 +3,69 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Starter game</title>
+  <title>Hack Cards</title>
   <link rel="icon" href="data:,">
-  <style>
-    html, body { margin: 0; height: 100%; overflow: hidden; background: #07020f; color: #fff4fd; font-family: system-ui, sans-serif; }
-    canvas { display: block; }
-    #hud { position: fixed; top: 1rem; left: 1rem; font-size: 1.25rem; pointer-events: none; }
-  </style>
-  <!-- three.js is vendored in vendor/ (three.module.min.js imports three.core.min.js next to it);
-       addons such as GLTFLoader are in vendor/addons/: import "three/addons/loaders/GLTFLoader.js". -->
   <script type="importmap">{"imports": {"three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/"}}</script>
+  <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <div id="hud"></div>
-  <script type="module">
-    // A minimal starter: steer the cube left and right (arrow keys, A/D or
-    // the mouse) to catch the falling orbs. With ?autoplay=1 a bot plays.
-    // Silent, and no storage (the game runs in a sandboxed iframe).
-    import * as THREE from "three";
+  <div id="stage"></div>
+  <div id="floaters"></div>
 
-    const autoplay = new URLSearchParams(location.search).get("autoplay") === "1";
+  <div id="hud">
+    <div class="hud-top">
+      <div class="lvl-badge"><span id="lvl">1</span><small>LVL</small></div>
+      <div class="bars">
+        <div class="bar hp"><div id="hp-fill"></div><span id="hp-text"></span></div>
+        <div class="bar xp"><div id="xp-fill"></div></div>
+      </div>
+    </div>
+    <div class="stats">
+      <div title="Armor class (lower is better)"><i>AC</i><b id="stat-ac">0</b></div>
+      <div title="Cave level"><i>Depth</i><b id="stat-depth">1</b></div>
+      <div title="Gold"><i>Gold</i><b id="stat-gold">0</b></div>
+      <div title="Turns"><i>Turn</i><b id="stat-turn">0</b></div>
+    </div>
+    <div id="chips"></div>
+  </div>
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    document.body.append(renderer.domElement);
+  <canvas id="minimap" width="184" height="120"></canvas>
+  <div id="messages"></div>
+  <div id="prompt"></div>
+  <div id="hand"></div>
+  <div id="help">WASD + QEZX move/attack · Space wait · Enter descend · 1–0 or click: use card · right-click: drop · wheel: zoom</div>
+  <div id="autoplay-tag">AUTOPLAY</div>
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x07020f);
-    const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-    camera.position.set(0, 4, 10);
-    camera.lookAt(0, 2, 0);
-    scene.add(new THREE.HemisphereLight(0x2de2ff, 0xff2fd1, 2));
+  <div id="loading" class="overlay show"><div class="panel"><h1>Hack Cards</h1><p>Lighting the torches…</p></div></div>
+  <div id="start" class="overlay">
+    <div class="panel">
+      <h1>Hack Cards</h1>
+      <p class="sub">Delve twelve cave levels deep and take the Ember Crown from the Hollow King.</p>
+      <div class="keys">
+        <div class="pad">
+          <span>Q</span><span>W</span><span>E</span>
+          <span>A</span><span class="mid">·</span><span>D</span>
+          <span>Z</span><span>S</span><span>X</span>
+        </div>
+        <ul>
+          <li><b>Move</b> with WASD, <b>diagonally</b> with Q E Z X. Walk into monsters to fight.</li>
+          <li>Everything you pick up becomes a <b>card</b>. Click a card (or press 1–0) to use it, right-click to drop it.</li>
+          <li>Potions, scrolls, rings and wands are <b>unknown</b> until you try them.</li>
+          <li><b>Space</b> waits a turn, <b>Enter</b> takes the stairs down. Keep an eye on your hunger.</li>
+        </ul>
+      </div>
+      <button id="start-btn">Click to begin</button>
+    </div>
+  </div>
+  <div id="end" class="overlay">
+    <div class="panel">
+      <h1 id="end-title">You died</h1>
+      <p id="end-reason" class="sub"></p>
+      <div id="end-stats"></div>
+      <button id="again-btn">Play again</button>
+    </div>
+  </div>
 
-    const WIDTH = 6; // the player moves between -WIDTH and WIDTH
-    const player = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.5, 0.5), new THREE.MeshStandardMaterial({ color: 0x2de2ff }));
-    scene.add(player);
-    const orb = new THREE.Mesh(new THREE.SphereGeometry(0.35, 16, 12), new THREE.MeshStandardMaterial({ color: 0xffe14d }));
-    scene.add(orb);
-
-    const hud = document.getElementById("hud");
-    let score = 0;
-    let missed = 0;
-
-    function dropOrb() {
-      orb.position.set((Math.random() * 2 - 1) * WIDTH, 9, 0);
-    }
-
-    function restart() {
-      score = 0;
-      missed = 0;
-      player.position.x = 0;
-      dropOrb();
-    }
-
-    // Input: keys and mouse when played by hand.
-    const keys = new Set();
-    let mouseX = null;
-    addEventListener("keydown", (e) => keys.add(e.key.toLowerCase()));
-    addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
-    addEventListener("pointermove", (e) => { mouseX = (e.clientX / innerWidth * 2 - 1) * WIDTH; });
-
-    // steer returns -1, 0 or 1: where the player wants to go.
-    function steer() {
-      if (autoplay) {
-        // The bot: head for the orb, a little lazily so it misses sometimes.
-        const dx = orb.position.x - player.position.x;
-        return Math.abs(dx) < 0.3 || Math.random() < 0.15 ? 0 : Math.sign(dx);
-      }
-      if (keys.has("arrowleft") || keys.has("a")) { mouseX = null; return -1; }
-      if (keys.has("arrowright") || keys.has("d")) { mouseX = null; return 1; }
-      if (mouseX !== null && Math.abs(mouseX - player.position.x) > 0.2) return Math.sign(mouseX - player.position.x);
-      return 0;
-    }
-
-    function resize() {
-      renderer.setSize(innerWidth, innerHeight);
-      camera.aspect = innerWidth / innerHeight;
-      camera.updateProjectionMatrix();
-    }
-    addEventListener("resize", resize);
-    resize();
-
-    let last = performance.now();
-    function frame(now) {
-      const dt = Math.min(0.05, (now - last) / 1000);
-      last = now;
-      player.position.x = THREE.MathUtils.clamp(player.position.x + steer() * 9 * dt, -WIDTH, WIDTH);
-      orb.position.y -= (4 + score * 0.2) * dt;
-      if (orb.position.y < 0.5 && Math.abs(orb.position.x - player.position.x) < 1.1) {
-        score++;
-        dropOrb();
-      } else if (orb.position.y < -1) {
-        missed++;
-        dropOrb();
-      }
-      if (missed >= 3) {
-        // Game over: report the final score to the big screen's high score
-        // table (it ignores scores from autoplay), then start again.
-        parent.postMessage({ type: "jam-score", score, final: true, scoreVersion: "v1" }, "*");
-        restart();
-      }
-      player.rotation.y += dt;
-      hud.textContent = `Score ${score} · Missed ${missed}/3${autoplay ? " · autoplay" : ""}`;
-      renderer.render(scene, camera);
-      requestAnimationFrame(frame);
-    }
-    restart();
-    requestAnimationFrame(frame);
-    // Tell the big screen the game is loaded and drawing (its showcase shows
-    // the game from then on). Send it once, after the first frame.
-    requestAnimationFrame(() => parent.postMessage({ type: "jam-ready" }, "*"));
-  </script>
+  <script type="module" src="./js/main.js"></script>
 </body>
 </html>

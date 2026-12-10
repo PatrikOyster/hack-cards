@@ -1,0 +1,153 @@
+// Autoplay bot: explores, fights, plays its cards and takes the stairs.
+import { DIR8, STAIRS } from "./dungeon.js";
+import { rand, pick } from "./data.js";
+
+const cheb = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
+const avgDmg = (it) => (it.def.dmg[0] * (it.def.dmg[1] + 1)) / 2 + (it.enchKnown ? it.ench : 0);
+const isEye = (m) => m.def.fx?.passive === "paralyze" && m.def.b === "eye";
+
+export class Bot {
+  constructor() { this.reset(); }
+  reset() { this.levelTurns = 0; this.lastDepth = 0; this.lastPos = ""; this.still = 0; this.experimentCooldown = 8; }
+
+  decide(game) {
+    const p = game.p, L = game.level, inv = game.inv;
+    if (game.depth !== this.lastDepth) { this.lastDepth = game.depth; this.levelTurns = 0; }
+    this.levelTurns++;
+    this.experimentCooldown--;
+    const pos = p.x + "," + p.y;
+    this.still = pos === this.lastPos ? this.still + 1 : 0;
+    this.lastPos = pos;
+
+    const visible = L.monsters.filter((m) => m.hp > 0 && L.lit[L.idx(m.x, m.y)]);
+    const adjacent = visible.filter((m) => cheb(m.x, m.y, p.x, p.y) === 1 && L.canStep(p.x, p.y, Math.sign(m.x - p.x), Math.sign(m.y - p.y)));
+    const find = (pred) => inv.find(pred);
+
+    // emergencies
+    if (p.strangle && game.gear.amulet) {
+      if (game.gear.amulet.buc !== "c") return { kind: "use", uid: game.gear.amulet.uid };
+      const rc = find((i) => i.def.cat === "scroll" && (!game.isKnown(i) || i.def.id === "scroll of remove curse"));
+      if (rc) return { kind: "use", uid: rc.uid };
+    }
+    if (p.hp < p.maxhp * 0.4) {
+      const heal = find((i) => game.isKnown(i) && /healing/.test(i.def.id)) || find((i) => i.def.cat === "potion" && !game.isKnown(i));
+      if (heal) return { kind: "use", uid: heal.uid };
+      const tele = find((i) => game.isKnown(i) && i.def.id === "scroll of teleportation");
+      if (tele && adjacent.length) return { kind: "use", uid: tele.uid };
+    }
+    if (["Hungry", "Weak", "Fainting"].includes(game.nutritionState())) {
+      const food = find((i) => i.def.cat === "food");
+      if (food) return { kind: "use", uid: food.uid };
+    }
+
+    // fight
+    const targets = adjacent.filter((m) => !isEye(m) || p.blind);
+    if (targets.length) {
+      const m = targets.sort((a, b) => a.hp - b.hp)[0];
+      return { kind: "move", dx: m.x - p.x, dy: m.y - p.y };
+    }
+    // zap wands at dangerous monsters in a line
+    for (const m of visible) {
+      const dx = m.x - p.x, dy = m.y - p.y, d = cheb(m.x, m.y, p.x, p.y);
+      if (d < 2 || d > 7 || isEye(m)) continue;
+      if (!(dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy))) continue;
+      if (m.def.lv < p.lvl - 1 && m.def.lv < 4) continue;
+      const wand = find((i) => i.def.cat === "wand" && (i.charges > 0 || !game.isKnown(i)) && !(game.isKnown(i) && i.def.ray === "dig"));
+      if (wand) return { kind: "use", uid: wand.uid, dir: [Math.sign(dx), Math.sign(dy)] };
+    }
+
+    // gear up when nothing is next to us
+    if (!adjacent.length) {
+      const g = game.gear;
+      const bestW = inv.filter((i) => i.def.cat === "weapon").sort((a, b) => avgDmg(b) - avgDmg(a))[0];
+      if (bestW && bestW !== g.weapon && (!g.weapon || (g.weapon.buc !== "c" && avgDmg(bestW) > avgDmg(g.weapon) + 0.4))) return { kind: "use", uid: bestW.uid };
+      for (const a of inv.filter((i) => i.def.cat === "armor" && !i.worn)) {
+        const cur = g[a.def.slot];
+        if (a.def.slot === "body" && g.cloak) continue;
+        if (!cur || (cur.buc !== "c" && a.def.ac > cur.def.ac + (cur.enchKnown ? cur.ench : 0))) return { kind: "use", uid: a.uid };
+      }
+      if (this.experimentCooldown <= 0 && !visible.length) {
+        const ring = find((i) => i.def.cat === "ring" && !i.worn && (!g.ringL || !g.ringR) && !(game.isKnown(i) && i.def.bad));
+        const amu = !g.amulet && find((i) => i.def.cat === "amulet" && !(game.isKnown(i) && i.def.bad));
+        const scroll = find((i) => i.def.cat === "scroll" && (!game.isKnown(i) || ["scroll of identify", "scroll of enchant weapon", "scroll of enchant armor", "scroll of magic mapping"].includes(i.def.id)));
+        const potion = p.hp >= p.maxhp * 0.8 && find((i) => i.def.cat === "potion" && !game.isKnown(i));
+        const choice = pick([ring, amu, scroll, potion].filter(Boolean));
+        if (choice) { this.experimentCooldown = 10 + Math.floor(rand() * 10); return { kind: "use", uid: choice.uid }; }
+      }
+      // keep the hand readable: drop spare gear
+      if (inv.length > 12) {
+        const junk = inv.find((i) => !i.worn && (i.def.cat === "weapon" || i.def.cat === "armor"));
+        if (junk) return { kind: "drop", uid: junk.uid };
+      }
+      // take off a known bad ring
+      const bad = [g.ringL, g.ringR].find((r) => r && game.isKnown(r) && r.def.bad && r.buc !== "c");
+      if (bad) return { kind: "use", uid: bad.uid };
+    }
+
+    // rest up when nothing is around
+    if (!visible.length && p.hp < p.maxhp * 0.65 && game.nutritionState() !== "Weak" && this.still < 60) return { kind: "rest" };
+
+    // stairs
+    const onStairs = L.tile(p.x, p.y) === STAIRS;
+    const explored = this.frontier(game).length === 0;
+    if (onStairs && (explored || this.levelTurns > 350 || p.hp > p.maxhp * 0.7 && this.levelTurns > 200)) return { kind: "descend" };
+
+    // where to go
+    const goals = [];
+    const hunt = visible.filter((m) => !isEye(m) && cheb(m.x, m.y, p.x, p.y) <= 8);
+    if (hunt.length) goals.push(...hunt.map((m) => [m.x, m.y]));
+    else {
+      for (const it of L.items) if (L.seen[L.idx(it.x, it.y)] && !it.dropped) goals.push([it.x, it.y]);
+      for (const g of L.gold) if (L.seen[L.idx(g.x, g.y)]) goals.push([g.x, g.y]);
+      if (!goals.length) {
+        const fr = this.frontier(game);
+        if (fr.length && this.levelTurns < 350) goals.push(...fr);
+        else if (L.seen[L.idx(...L.stairs)] && L.tile(...L.stairs) === STAIRS) goals.push(L.stairs);
+        else goals.push(...fr);
+      }
+    }
+    const step = this.stepToward(game, goals);
+    if (step && this.still < 6) return { kind: "move", dx: step[0], dy: step[1] };
+    const free = DIR8.filter(([dx, dy]) => L.canStep(p.x, p.y, dx, dy) && !L.monsterAt(p.x + dx, p.y + dy));
+    if (free.length) { const [dx, dy] = pick(free); return { kind: "move", dx, dy }; }
+    return { kind: "rest" };
+  }
+
+  // Seen floor tiles that touch unseen ones.
+  frontier(game) {
+    const L = game.level, out = [];
+    for (let y = 1; y < L.h - 1; y++) for (let x = 1; x < L.w - 1; x++) {
+      if (!L.open(x, y) || !L.seen[L.idx(x, y)]) continue;
+      for (const [dx, dy] of DIR8) if (!L.seen[L.idx(x + dx, y + dy)]) { out.push([x, y]); break; }
+    }
+    return out;
+  }
+
+  // One step along the shortest path to the nearest goal, around floating eyes.
+  stepToward(game, goals) {
+    const L = game.level, p = game.p;
+    if (!goals.length) return null;
+    const blocked = new Set(L.monsters.filter(isEye).map((m) => L.idx(m.x, m.y)));
+    const dist = new Int32Array(L.w * L.h).fill(-1);
+    const q = [];
+    for (const [x, y] of goals) { const k = L.idx(x, y); if (dist[k] < 0) { dist[k] = 0; q.push([x, y]); } }
+    for (let h = 0; h < q.length; h++) {
+      const [cx, cy] = q[h];
+      for (const [dx, dy] of DIR8) {
+        const nx = cx + dx, ny = cy + dy, k = L.idx(nx, ny);
+        if (!L.canStep(cx, cy, dx, dy) || dist[k] >= 0 || blocked.has(k)) continue;
+        dist[k] = dist[L.idx(cx, cy)] + 1; q.push([nx, ny]);
+      }
+    }
+    let best = null, bd = dist[L.idx(p.x, p.y)];
+    if (bd < 0) bd = Infinity;
+    for (const [dx, dy] of DIR8) {
+      const nx = p.x + dx, ny = p.y + dy, k = L.idx(nx, ny);
+      if (!L.canStep(p.x, p.y, dx, dy) || dist[k] < 0) continue;
+      const m = L.monsterAt(nx, ny);
+      if (m && isEye(m)) continue;
+      if (dist[k] < bd) { bd = dist[k]; best = [dx, dy]; }
+    }
+    return best;
+  }
+}
