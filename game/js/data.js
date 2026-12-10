@@ -31,10 +31,10 @@ export function weighted(list, w = (x) => x.prob ?? 1) {
 export const MONSTERS = MONSTER_LIST;
 // The final guardian, met only on the last level.
 export const BOSS = {
-  n: "the Hollow King", b: "humanoid", c: 0x9aa0b0, s: 1.35, lv: 16, sp: 12, ac: -3, at: [3, 8],
+  n: "the Hollow King", b: "humanoid", c: 0x9aa0b0, s: 1.35, lv: 18, sp: 12, ac: -3, at: [3, 8],
   fx: { robe: 0x201030, caster: true, skull: true, crown: true, regen: true, unique: true },
 };
-export const MAX_DEPTH = 12;
+export const MAX_DEPTH = 20;
 
 // ----------------------------------------------------------------- items ----
 // prob: relative chance within its category.

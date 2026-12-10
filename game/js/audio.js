@@ -336,7 +336,7 @@ export class Sound {
   // The key sinks a little every couple of levels.
   setRoot() {
     if (!this.drone) return;
-    this.root = -24 - Math.min(5, Math.floor((this.depth - 1) / 2));
+    this.root = -24 - Math.min(7, Math.floor((this.depth - 1) / 3));
     const t = this.ctx.currentTime;
     const set = (s, semi) => s.delay.delayTime.setTargetAtTime(1 / hz(semi), t, 2);
     set(this.drone[0], this.root - 24); set(this.drone[1], this.root - 12); set(this.drone[2], this.root - 6);
@@ -385,7 +385,7 @@ export class Sound {
     const ctx = this.ctx;
     if (now === null) { if (ctx.state !== "running") return; now = ctx.currentTime; }
     this.base = now - ctx.currentTime;
-    const t = now, r = this.root, deep = this.boss || this.depth >= 8;
+    const t = now, r = this.root, deep = this.boss || this.depth >= 12;
     // a choir far away holds a cluster that never settles
     if (t >= this.nextSwell) {
       const cl = pick(deep ? [[0, 1, 6], [0, 3, 6], [-1, 0, 6]] : [[0, 1], [0, 6], [0, 3, 6], [0, 1, 5]]);

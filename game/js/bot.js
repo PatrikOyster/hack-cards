@@ -9,9 +9,28 @@ const isEye = (m) => m.def.fx?.passive === "paralyze" && m.def.b === "eye";
 
 export class Bot {
   constructor() { this.reset(); }
-  reset() { this.levelTurns = 0; this.lastDepth = 0; this.lastPos = ""; this.still = 0; this.experimentCooldown = 8; this.hist = []; this.calm = 0; }
+  reset() { this.banned = new Set(); this.levelTurns = 0; this.lastDepth = 0; this.lastPos = ""; this.still = 0; this.experimentCooldown = 8; this.hist = []; this.calm = 0; }
 
+  // Wraps the real decision: a "use" that keeps failing (a cursed cloak over the armour
+  // we want off, say) is given up on instead of tried forever.
   decide(game) {
+    this.banned = this.banned || new Set();
+    let a = this.think(game);
+    if (a.kind === "use") {
+      // the same use, giving the same message, again and again: it is not working
+      const said = String(game.log.at(-1)?.text ?? game.log.at(-1) ?? "");
+      this.useTries = this.lastUse === a.uid && this.lastSaid === said ? (this.useTries || 0) + 1 : 1;
+      this.lastUse = a.uid; this.lastSaid = said;
+      if (this.useTries > 6) this.banned.add(a.uid);
+    }
+    if (a.uid != null && this.banned.has(a.uid) && (a.kind === "use" || a.kind === "drop")) {
+      const L = game.level, p = game.p;
+      const free = DIR8.filter(([dx, dy]) => L.canStep(p.x, p.y, dx, dy) && !L.monsterAt(p.x + dx, p.y + dy));
+      if (free.length) { const [dx, dy] = pick(free); a = { kind: "move", dx, dy }; } else a = { kind: "rest" };
+    }
+    return a;
+  }
+  think(game) {
     const p = game.p, L = game.level, inv = game.inv;
     if (game.depth !== this.lastDepth) { this.lastDepth = game.depth; this.levelTurns = 0; }
     this.levelTurns++;
@@ -160,7 +179,8 @@ export class Bot {
         else goals.push(...fr);
       }
     }
-    const step = this.stepToward(game, goals);
+    // known traps are walked around, unless there is no other way
+    const step = this.stepToward(game, goals) || this.stepToward(game, goals, true);
     if (step && this.still < 14) return { kind: "move", dx: step[0], dy: step[1] };
     const free = DIR8.filter(([dx, dy]) => L.canStep(p.x, p.y, dx, dy) && !L.monsterAt(p.x + dx, p.y + dy));
     if (free.length) { const [dx, dy] = pick(free); return { kind: "move", dx, dy }; }
@@ -178,11 +198,11 @@ export class Bot {
   }
 
   // One step along the shortest path to the nearest goal, around floating eyes.
-  stepToward(game, goals) {
+  stepToward(game, goals, overTraps = false) {
     const L = game.level, p = game.p;
     if (!goals.length) return null;
     const blocked = new Set(L.monsters.filter(isEye).map((m) => L.idx(m.x, m.y)));
-    for (const t of L.traps || []) if (t.seen && t.kind !== "trap door") blocked.add(L.idx(t.x, t.y)); // walk around known traps
+    if (!overTraps) for (const t of L.traps || []) if (t.seen && t.kind !== "trap door") blocked.add(L.idx(t.x, t.y)); // walk around known traps
     const dist = new Int32Array(L.w * L.h).fill(-1);
     const q = [];
     for (const [x, y] of goals) { const k = L.idx(x, y); if (dist[k] < 0) { dist[k] = 0; q.push([x, y]); } }

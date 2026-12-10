@@ -519,6 +519,7 @@ export class Game {
     for (const fi of L.itemsAt(p.x, p.y)) {
       if (this.has("levitation")) { this.msg(`You float over ${this.itemName(fi.item, true)}.`); continue; }
       if (fi.price || fi.item.def.container) continue; // shop wares and boxes: see the floor card
+      if (fi.mine) continue; // what you dropped yourself stays put (take it from the floor card)
       if (fi.item.def.corpse) { this.msg(`There is ${this.itemName(fi.item, true)} here. Click it on the floor card (or F) to eat it.`, "hint"); continue; }
       if (!this.canCarry(fi.item)) { this.msg(`You see ${this.itemName(fi.item, true)} here, but your backpack is full.`, "bad"); continue; }
       L.items = L.items.filter((o) => o !== fi);
@@ -574,7 +575,7 @@ export class Game {
     if (it.worn && it.buc === "c") { it.bucKnown = true; this.msg(`You can't. Your ${this.baseName(it)} is cursed!`, "bad"); return false; }
     this.unwearSilently(it);
     this.inv = this.inv.filter((o) => o !== it);
-    const fi = { x: this.p.x, y: this.p.y, item: it, dropped: true };
+    const fi = { x: this.p.x, y: this.p.y, item: it, dropped: true, mine: true };
     this.level.items.push(fi);
     if (it.unpaid) { delete it.unpaid; fi.price = this.priceOf(it); this.msg(`You put back ${this.itemName(it, true)}.`); this.emit({ t: "drop", uid }); return true; }
     this.msg(`You drop ${this.itemName(it, true)}.`);
