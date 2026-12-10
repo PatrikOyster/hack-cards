@@ -380,7 +380,7 @@ export class Game {
     const it = this.inv.find((i) => i.uid === uid);
     if (!it) return false;
     const d = it.def;
-    this.emit({ t: "cardUse", uid });
+    this.emit({ t: "cardUse", uid, cat: d.cat });
     switch (d.cat) {
       case "weapon": case "armor": case "ring": case "amulet":
         return it.worn ? this.unequip(it) : this.equip(it);

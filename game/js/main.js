@@ -5,6 +5,8 @@ import { UI } from "./ui.js";
 import { Bot } from "./bot.js";
 import { DIRS } from "./dungeon.js";
 import { setupCreator } from "./creator.js";
+import { Sound } from "./audio.js";
+import { MAX_DEPTH } from "./data.js";
 
 const autoplay = new URLSearchParams(location.search).get("autoplay") === "1";
 if (autoplay) document.body.classList.add("autoplay");
@@ -12,7 +14,7 @@ if (autoplay) document.body.classList.add("autoplay");
 const game = new Game();
 const view = new View(document.getElementById("stage"));
 const bot = new Bot();
-window.__game = game; window.__view = view; // handy for debugging in the console
+window.__game = game; window.__view = view; window.__sound = null; // handy for debugging in the console
 let started = autoplay;
 let pendingWand = null;   // uid of a wand waiting for a direction
 let pendingThrow = null;  // "card" while choosing what to throw, else the uid waiting for a direction
@@ -32,7 +34,46 @@ const ui = new UI({
   canAct: () => canAct(),
   pick: (uid) => { if (!autoplay && game.pendingIdentify && game.identifyPick(uid)) after(); },
 });
-let skipFly = null; // a dragged card is already where it was dropped
+let skipFly = null;
+// sound: never in autoplay; starts with the first click or key press
+const sound = new Sound();
+window.__sound = sound;
+function startSound() { if (!autoplay) { sound.start(); syncMusic(); } }
+function syncMusic() { sound.setDepth(game.depth, game.depth >= MAX_DEPTH); }
+addEventListener("pointerdown", startSound, { capture: true });
+const soundBtn = document.getElementById("sound-btn");
+function toggleSound() { sound.setMuted(!sound.muted); soundBtn.classList.toggle("off", sound.muted); soundBtn.textContent = sound.muted ? "🔇" : "🔊"; }
+soundBtn.addEventListener("click", toggleSound);
+
+// Which sound goes with which event.
+function playSound(e) {
+  switch (e.t) {
+    case "move": if (e.who === "P") sound.play("step"); break;
+    case "attack": if (e.who === "P") sound.play("swing"); break;
+    case "hurt": sound.play(e.who === "P" ? "hurt" : "hit"); break;
+    case "miss": sound.play("miss"); break;
+    case "die": sound.play("die"); break;
+    case "dead": sound.play("dead"); break;
+    case "won": sound.play("won"); break;
+    case "gold": sound.play("gold"); break;
+    case "pickup": sound.play("pickup"); break;
+    case "equip": sound.play("equip"); break;
+    case "unequip": sound.play("unequip"); break;
+    case "drop": sound.play("drop"); break;
+    case "cardUse": if (e.cat === "potion") sound.play("potion"); else if (e.cat === "scroll") sound.play("scroll"); else if (e.cat === "food") sound.play("eat"); break;
+    case "floor": sound.play("eat"); break;
+    case "identify": sound.play("identify"); break;
+    case "heal": sound.play("heal"); break;
+    case "levelup": sound.play("levelup"); break;
+    case "throw": sound.play("throw"); break;
+    case "shatter": setTimeout(() => sound.play("shatter"), 250); break;
+    case "ray": sound.play("zap", { kind: e.kind }); break;
+    case "teleport": if (e.who === "P") sound.play("teleport"); break;
+    case "glow": case "burst": sound.play("magic"); break;
+    case "trap": sound.play(e.sprung ? "trap" : "found", { kind: e.kind }); break;
+    case "level": if (started) sound.play("descend"); syncMusic(); break;
+  }
+} // a dragged card is already where it was dropped
 
 function canAct() { return started && !autoplay && !game.over && game.p.para <= 0 && !journalOpen; }
 
@@ -96,6 +137,7 @@ function after() {
   const pulses = [];
   for (const e of fx) {
     view.handle(game, e);
+    playSound(e);
     if (e.t === "equip" && e.uid !== skipFly) ui.flyToSlot(e.uid, e.slot);
     if (e.t === "pickup" || e.t === "identify") pulses.push(e.uid ?? null);
     if (e.t === "identify" && e.id) for (const it of game.inv) if (it.def.id === e.id) pulses.push(it.uid);
@@ -105,6 +147,8 @@ function after() {
   updateIdentifyPrompt();
   for (const uid of pulses) if (uid) ui.pulseCard(uid);
   ui.render(game);
+  const L = game.level, near = L.monsters.filter((m) => L.lit[L.idx(m.x, m.y)]).length;
+  sound.setDanger(Math.min(1, near / 3));
 }
 
 // While an identify scroll waits for a choice, say so above the cave.
@@ -131,10 +175,12 @@ function restart() {
 // ---------------------------------------------------------------- input ----
 addEventListener("keydown", (e) => {
   if (autoplay) return;
+  startSound();
   const k = e.key.toLowerCase();
   if (!started) { if (k === "enter") { e.preventDefault(); begin(); } return; }
   if (journalOpen) { if (k === "j" || k === "escape") toggleJournal(false); return; }
   if (k === "j" && !game.over) { toggleJournal(true); return; }
+  if (k === "m") { toggleSound(); return; }
   if (game.over) { if (endShown && (k === "enter" || k === " ")) restart(); return; }
   if (game.pendingIdentify) {
     if (k === "escape") { game.identifyRandom(); after(); return; }
@@ -180,6 +226,7 @@ document.getElementById("j-close").addEventListener("click", () => toggleJournal
 document.getElementById("journal").addEventListener("pointerdown", (e) => { if (e.target.id === "journal") toggleJournal(false); });
 
 function begin() {
+  startSound();
   started = true;
   ui.showOverlay("start", false);
 }
