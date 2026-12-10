@@ -536,7 +536,7 @@ export function makeItemModel(def, looks) {
 
 function weaponModel(g, def) {
   const s = def.shape;
-  const steel = () => def.tint ? mat(def.tint, { metal: 0.7, rough: 0.35 }) : steelMat();
+  const steel = () => def.glow ? mat(def.tint, { metal: 0.7, rough: 0.3, glow: def.glow, glowI: 0.9 }) : def.tint ? mat(def.tint, { metal: 0.7, rough: 0.35 }) : steelMat();
   if (s === "sword" || s === "dagger") {
     const len = s === "dagger" ? 0.4 : def.len;
     const blade = box(0.07, 0.015, len, steel(), 0, 0.03, len / 2 + 0.03);

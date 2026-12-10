@@ -417,3 +417,10 @@ body.autoplay #sound-btn { display: none; }
 .stats.attrs .down b { color: #ff7060; }
 .j-attr .j-attr-v { min-width: 30px; font-size: 20px; font-weight: 700; text-align: center; color: #f0d8a0; }
 .j-item .src.down { color: #ff7060; }
+
+/* artifacts: a slowly pulsing golden-blue aura */
+.card-frame.artifact { box-shadow: 0 0 0 2px #ffd870, 0 0 14px 3px rgba(120, 160, 255, 0.65); animation: artifact-pulse 2.4s ease-in-out infinite; }
+.card-frame.artifact .card-name { color: #ffe9a8; text-shadow: 0 0 6px rgba(140, 170, 255, 0.9); }
+@keyframes artifact-pulse { 50% { box-shadow: 0 0 0 2px #ffd870, 0 0 22px 6px rgba(120, 160, 255, 0.9); } }
+.inv-row.artifact, .eq-slot.artifact { box-shadow: inset 0 0 0 1px #ffd870, 0 0 10px 1px rgba(120, 160, 255, 0.55); animation: artifact-row 2.4s ease-in-out infinite; }
+@keyframes artifact-row { 50% { box-shadow: inset 0 0 0 1px #ffd870, 0 0 16px 3px rgba(120, 160, 255, 0.85); } }

@@ -262,6 +262,52 @@ ITEMS.push(
   { id: "large box", cat: "box", name: "large box", container: true, prob: 0 },
   { id: "chest", cat: "box", name: "chest", container: true, prob: 0 },
 );
+// Artifacts, after NetHack: one of each per game. vs: who the bonus works on ("all", a monster
+// class, or "!fire"/"!cold"/"!shock" for those who don't resist it). hit: +1d(hit) to hit.
+// dmg: +1d(dmg) damage, or 0 for double damage. el: what else happens. effect: given while wielded.
+export const ARTIFACTS = [
+  { name: "Excalibur", base: "long sword", vs: "all", hit: 5, dmg: 10, effect: "searching", tint: 0xe8ecff, glow: 0x6080ff, lawful: true,
+    desc: "The legendary blade of kings. Hits hard and true, and helps you find hidden things." },
+  { name: "Stormbringer", base: "broadsword", vs: "all", hit: 5, dmg: 2, el: "drain", tint: 0x1a1420, glow: 0x6010a0,
+    desc: "A black runesword that drinks the souls of what it kills, healing you." },
+  { name: "Mjollnir", base: "war hammer", vs: "!shock", hit: 5, dmg: 24, el: "shock", tint: 0xc8d8ff, glow: 0x4080ff,
+    desc: "The hammer of the thunder god. Lightning strikes whatever it hits." },
+  { name: "Frost Brand", base: "long sword", vs: "!cold", hit: 5, dmg: 0, el: "cold", effect: "coldres", tint: 0xb0e8ff, glow: 0x40b0ff,
+    desc: "An ice-cold blade: double damage to all who feel the cold. Protects you from cold." },
+  { name: "Fire Brand", base: "long sword", vs: "!fire", hit: 5, dmg: 0, el: "fire", effect: "fireres", tint: 0xffa070, glow: 0xff4010,
+    desc: "A blazing blade: double damage to all who can burn. Protects you from fire." },
+  { name: "Grayswandir", base: "saber", vs: "all", hit: 5, dmg: 0, el: "silver", tint: 0xe0e0ea, glow: 0x9090b0,
+    desc: "A silver saber that does double damage, and burns demons and the undead." },
+  { name: "Sting", base: "elven dagger", vs: "orc", hit: 5, dmg: 0, effect: "warning", tint: 0xd8f0ff, glow: 0x4090ff,
+    desc: "An elven dagger: double damage to orcs, and it warns you of monsters nearby." },
+  { name: "Orcrist", base: "elven broadsword", vs: "orc", hit: 5, dmg: 0, effect: "warning", tint: 0xd8f0ff, glow: 0x4090ff,
+    desc: "The Goblin-cleaver: double damage to orcs, and it warns you of monsters nearby." },
+  { name: "Magicbane", base: "athame", vs: "all", hit: 3, dmg: 4, el: "magic", effect: "magicres", tint: 0x5a3090, glow: 0xa040ff,
+    desc: "A wizard's blade that stuns, scares and confuses, and shields you from magic." },
+  { name: "Snickersnee", base: "katana", vs: "all", hit: 0, dmg: 8, tint: 0xf0f0f8, glow: 0x8090a0,
+    desc: "A samurai's katana, sharper than any other." },
+  { name: "Vorpal Blade", base: "long sword", vs: "all", hit: 5, dmg: 1, el: "behead", tint: 0xf0f0ff, glow: 0xa0ffd0,
+    desc: "One, two! One, two! And through and through... Now and then it cuts off a head." },
+  { name: "Cleaver", base: "battle-axe", vs: "all", hit: 3, dmg: 6, tint: 0xc0b0a0, glow: 0x806040,
+    desc: "A huge barbarian axe that cleaves through anything." },
+  { name: "Dragonbane", base: "broadsword", vs: "dragon", hit: 5, dmg: 0, effect: "reflect", tint: 0xd0ffd0, glow: 0x30c060,
+    desc: "Double damage to dragons, and it reflects their breath." },
+  { name: "Giantslayer", base: "long sword", vs: "giant", hit: 5, dmg: 0, tint: 0xd8d0b0, glow: 0xc09040,
+    desc: "Double damage to giants." },
+  { name: "Ogresmasher", base: "war hammer", vs: "ogre", hit: 5, dmg: 0, tint: 0xb0a090, glow: 0xa06030,
+    desc: "Double damage to ogres." },
+  { name: "Trollsbane", base: "morning star", vs: "troll", hit: 5, dmg: 0, effect: "regen", tint: 0xa0c0a0, glow: 0x40a040,
+    desc: "Double damage to trolls, and you heal quickly while you wield it." },
+  { name: "Sunsword", base: "long sword", vs: "undead", hit: 5, dmg: 0, tint: 0xfff0b0, glow: 0xffc030,
+    desc: "A blade of sunlight: double damage to the undead." },
+  { name: "Demonbane", base: "long sword", vs: "demon", hit: 5, dmg: 0, tint: 0xfff8e0, glow: 0xffe080,
+    desc: "Double damage to demons." },
+];
+for (const a of ARTIFACTS) {
+  const base = ITEMS.find((i) => i.id === a.base);
+  const { dmg, hit, vs, ...rest } = a; // dmg here is the artifact bonus, not the base weapon damage
+  ITEMS.push({ ...base, ...rest, id: a.name, name: a.name, baseName: base.name, cat: "weapon", prob: 0, artifact: true, art: a });
+}
 export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 
 // NetHack mkobj.c odds (without tools, gems and spellbooks, which this game has none of).

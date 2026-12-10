@@ -67,12 +67,12 @@ export const MONSTER_LIST = [
   { n: "master mind flayer", b: "humanoid", c: 0xd040d0, s: 0.9, lv: 9, sp: 12, ac: 0, at: [2, 8], fx: { caster: true, robe: 0x7a2a8a, fly: true, weapon: true }, corpse: { gift: ["telepathy", 1] }, drops: { items: [["*scroll", 0.3], ["*wand", 0.15]], gold: [4, 30] } },
 
   // ---- imps and minor demons ----
-  { n: "manes", b: "humanoid", c: 0xc03020, s: 0.4, lv: 1, sp: 3, ac: 7, at: [1, 3], fx: { group: 4, horns: true }, corpse: { none: true } },
-  { n: "homunculus", b: "humanoid", c: 0x3f9a4a, s: 0.45, lv: 2, sp: 12, ac: 6, at: [1, 3], fx: { sleep: true, wings: true }, corpse: { poison: true, gift: ["sleepres", 0.3] }, drops: { items: [["*potion", 0.15]] } },
-  { n: "imp", b: "humanoid", c: 0xc03020, s: 0.45, lv: 3, sp: 12, ac: 2, at: [1, 4], fx: { horns: true, tail: true, regen: true }, drops: { items: [["*scroll", 0.15]] } },
-  { n: "lemure", b: "blob", c: 0x8a5a2a, s: 0.55, lv: 3, sp: 3, ac: 7, at: [1, 3], fx: { regen: true, group: 3 }, corpse: { none: true } },
-  { n: "quasit", b: "humanoid", c: 0x3050d0, s: 0.4, lv: 3, sp: 15, ac: 2, at: [1, 4], fx: { horns: true, tail: true, regen: true, poison: true }, corpse: { poison: true } },
-  { n: "tengu", b: "humanoid", c: 0x40c0d0, s: 0.6, lv: 6, sp: 13, ac: 5, at: [1, 7], fx: { teleport: true, wings: true }, corpse: { gift: ["teleportitis", 0.17] } },
+  { cls: "demon", n: "manes", b: "humanoid", c: 0xc03020, s: 0.4, lv: 1, sp: 3, ac: 7, at: [1, 3], fx: { group: 4, horns: true }, corpse: { none: true } },
+  { cls: "demon", n: "homunculus", b: "humanoid", c: 0x3f9a4a, s: 0.45, lv: 2, sp: 12, ac: 6, at: [1, 3], fx: { sleep: true, wings: true }, corpse: { poison: true, gift: ["sleepres", 0.3] }, drops: { items: [["*potion", 0.15]] } },
+  { cls: "demon", n: "imp", b: "humanoid", c: 0xc03020, s: 0.45, lv: 3, sp: 12, ac: 2, at: [1, 4], fx: { horns: true, tail: true, regen: true }, drops: { items: [["*scroll", 0.15]] } },
+  { cls: "demon", n: "lemure", b: "blob", c: 0x8a5a2a, s: 0.55, lv: 3, sp: 3, ac: 7, at: [1, 3], fx: { regen: true, group: 3 }, corpse: { none: true } },
+  { cls: "demon", n: "quasit", b: "humanoid", c: 0x3050d0, s: 0.4, lv: 3, sp: 15, ac: 2, at: [1, 4], fx: { horns: true, tail: true, regen: true, poison: true }, corpse: { poison: true } },
+  { cls: "demon", n: "tengu", b: "humanoid", c: 0x40c0d0, s: 0.6, lv: 6, sp: 13, ac: 5, at: [1, 7], fx: { teleport: true, wings: true }, corpse: { gift: ["teleportitis", 0.17] } },
 
   // ---- jellies ----
   { n: "blue jelly", b: "blob", c: 0x3050e0, s: 0.6, lv: 4, sp: 0, ac: 8, at: [0, 0], fx: { passive: "cold" }, corpse: { poison: true, gift: ["coldres", 0.5] } },
@@ -99,14 +99,14 @@ export const MONSTER_LIST = [
   { n: "mountain nymph", b: "humanoid", c: 0x8a5a2a, s: 0.6, lv: 3, sp: 12, ac: 9, at: [1, 2], fx: { stealItem: true, teleport: true }, corpse: { gift: ["teleportitis", 0.3] }, drops: { items: [["*potion", 0.2]] } },
 
   // ---- orcs ----
-  { n: "goblin", b: "humanoid", c: 0x5f8a46, s: 0.6, lv: 0, sp: 6, ac: 10, at: [1, 6], fx: { weapon: true, ears: true }, drops: { items: [["dagger", 0.25], ["leather cap", 0.15]] } },
-  { n: "hobgoblin", b: "humanoid", c: 0x8a6a3a, s: 0.8, lv: 1, sp: 9, ac: 10, at: [1, 6], fx: { weapon: true, ears: true }, drops: { items: [["axe", 0.2], ["leather armor", 0.15]], gold: [1, 20], goldP: 0.4 } },
-  { n: "orc", b: "humanoid", c: 0xc03020, s: 0.75, lv: 1, sp: 9, ac: 10, at: [1, 6], fx: { weapon: true, tusks: true, group: 3 }, drops: { items: [["orcish dagger", 0.3], ["orcish helm", 0.2]], gold: [1, 15], goldP: 0.4 } },
-  { n: "hill orc", b: "humanoid", c: 0xa8a040, s: 0.8, lv: 3, sp: 9, ac: 10, at: [1, 6], fx: { weapon: true, tusks: true, group: 3 }, drops: { items: [["axe", 0.3], ["leather cap", 0.25], ["ring mail", 0.12], ["food ration", 0.2]], gold: [2, 20], goldP: 0.5 } },
-  { n: "mordor orc", b: "humanoid", c: 0x3050d0, s: 0.8, lv: 3, sp: 5, ac: 10, at: [1, 6], fx: { weapon: true, tusks: true, group: 3 }, drops: { items: [["scimitar", 0.3], ["orcish shield", 0.25], ["orcish chain mail", 0.12], ["orcish helm", 0.3]], gold: [2, 15], goldP: 0.5 } },
-  { n: "uruk-hai", b: "humanoid", c: 0x30303a, s: 0.85, lv: 3, sp: 7, ac: 10, at: [1, 8], fx: { weapon: true, tusks: true, group: 3 }, drops: { items: [["orcish bow", 0.2], ["orcish arrow", 0.3], ["orcish shield", 0.3], ["orcish helm", 0.3]], gold: [2, 15], goldP: 0.5 } },
-  { n: "orc shaman", b: "humanoid", c: 0x4060ff, s: 0.75, lv: 3, sp: 9, ac: 5, at: [1, 4], fx: { caster: true, tusks: true, robe: 0x2a3a7a }, drops: { items: [["*scroll", 0.2]], gold: [1, 15], goldP: 0.4 } },
-  { n: "orc-captain", b: "humanoid", c: 0xa030a0, s: 0.9, lv: 5, sp: 5, ac: 10, at: [2, 4], fx: { weapon: true, tusks: true, helm: true }, drops: { items: [["scimitar", 0.4], ["orcish chain mail", 0.3], ["orcish helm", 0.4], ["food ration", 0.2]], gold: [3, 25] } },
+  { cls: "orc", n: "goblin", b: "humanoid", c: 0x5f8a46, s: 0.6, lv: 0, sp: 6, ac: 10, at: [1, 6], fx: { weapon: true, ears: true }, drops: { items: [["dagger", 0.25], ["leather cap", 0.15]] } },
+  { cls: "orc", n: "hobgoblin", b: "humanoid", c: 0x8a6a3a, s: 0.8, lv: 1, sp: 9, ac: 10, at: [1, 6], fx: { weapon: true, ears: true }, drops: { items: [["axe", 0.2], ["leather armor", 0.15]], gold: [1, 20], goldP: 0.4 } },
+  { cls: "orc", n: "orc", b: "humanoid", c: 0xc03020, s: 0.75, lv: 1, sp: 9, ac: 10, at: [1, 6], fx: { weapon: true, tusks: true, group: 3 }, drops: { items: [["orcish dagger", 0.3], ["orcish helm", 0.2]], gold: [1, 15], goldP: 0.4 } },
+  { cls: "orc", n: "hill orc", b: "humanoid", c: 0xa8a040, s: 0.8, lv: 3, sp: 9, ac: 10, at: [1, 6], fx: { weapon: true, tusks: true, group: 3 }, drops: { items: [["axe", 0.3], ["leather cap", 0.25], ["ring mail", 0.12], ["food ration", 0.2]], gold: [2, 20], goldP: 0.5 } },
+  { cls: "orc", n: "mordor orc", b: "humanoid", c: 0x3050d0, s: 0.8, lv: 3, sp: 5, ac: 10, at: [1, 6], fx: { weapon: true, tusks: true, group: 3 }, drops: { items: [["scimitar", 0.3], ["orcish shield", 0.25], ["orcish chain mail", 0.12], ["orcish helm", 0.3]], gold: [2, 15], goldP: 0.5 } },
+  { cls: "orc", n: "uruk-hai", b: "humanoid", c: 0x30303a, s: 0.85, lv: 3, sp: 7, ac: 10, at: [1, 8], fx: { weapon: true, tusks: true, group: 3 }, drops: { items: [["orcish bow", 0.2], ["orcish arrow", 0.3], ["orcish shield", 0.3], ["orcish helm", 0.3]], gold: [2, 15], goldP: 0.5 } },
+  { cls: "orc", n: "orc shaman", b: "humanoid", c: 0x4060ff, s: 0.75, lv: 3, sp: 9, ac: 5, at: [1, 4], fx: { caster: true, tusks: true, robe: 0x2a3a7a }, drops: { items: [["*scroll", 0.2]], gold: [1, 15], goldP: 0.4 } },
+  { cls: "orc", n: "orc-captain", b: "humanoid", c: 0xa030a0, s: 0.9, lv: 5, sp: 5, ac: 10, at: [2, 4], fx: { weapon: true, tusks: true, helm: true }, drops: { items: [["scimitar", 0.4], ["orcish chain mail", 0.3], ["orcish helm", 0.4], ["food ration", 0.2]], gold: [3, 25] } },
 
   // ---- piercers ----
   { n: "piercer", b: "fungus", c: 0x9a9a9a, s: 0.5, lv: 3, sp: 1, ac: 3, at: [2, 6] },
@@ -192,26 +192,26 @@ export const MONSTER_LIST = [
   { n: "mountain centaur", b: "humanoid", c: 0x3060e0, s: 1.1, lv: 6, sp: 20, ac: 2, at: [1, 10], fx: { weapon: true, tail: true }, drops: { items: [["crossbow", 0.25], ["crossbow bolt", 0.4]], gold: [1, 25], goldP: 0.3 } },
 
   // ---- baby dragons ----
-  { n: "baby gray dragon", b: "dragon", c: 0x9a9a9a, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
-  { n: "baby silver dragon", b: "dragon", c: 0xd8e0e8, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
-  { n: "baby red dragon", b: "dragon", c: 0xc02818, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
-  { n: "baby white dragon", b: "dragon", c: 0xe8f0f8, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
-  { n: "baby orange dragon", b: "dragon", c: 0xe08020, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
-  { n: "baby black dragon", b: "dragon", c: 0x26262e, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
-  { n: "baby blue dragon", b: "dragon", c: 0x2850c8, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
-  { n: "baby green dragon", b: "dragon", c: 0x30a040, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
-  { n: "baby yellow dragon", b: "dragon", c: 0xe0d040, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
+  { cls: "dragon", n: "baby gray dragon", b: "dragon", c: 0x9a9a9a, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
+  { cls: "dragon", n: "baby silver dragon", b: "dragon", c: 0xd8e0e8, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
+  { cls: "dragon", n: "baby red dragon", b: "dragon", c: 0xc02818, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
+  { cls: "dragon", n: "baby white dragon", b: "dragon", c: 0xe8f0f8, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
+  { cls: "dragon", n: "baby orange dragon", b: "dragon", c: 0xe08020, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
+  { cls: "dragon", n: "baby black dragon", b: "dragon", c: 0x26262e, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
+  { cls: "dragon", n: "baby blue dragon", b: "dragon", c: 0x2850c8, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
+  { cls: "dragon", n: "baby green dragon", b: "dragon", c: 0x30a040, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
+  { cls: "dragon", n: "baby yellow dragon", b: "dragon", c: 0xe0d040, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
 
   // ---- dragons ----
-  { n: "gray dragon", b: "dragon", c: 0x9a9a9a, s: 1.3, lv: 12, sp: 9, ac: -1, at: [3, 8], fx: { caster: true, fly: true }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
-  { n: "silver dragon", b: "dragon", c: 0xd8e0e8, s: 1.3, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "cold", fly: true }, corpse: { gift: ["coldres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
-  { n: "white dragon", b: "dragon", c: 0xe8f0f8, s: 1.3, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "cold", fly: true }, corpse: { gift: ["coldres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
-  { n: "orange dragon", b: "dragon", c: 0xe08020, s: 1.3, lv: 12, sp: 9, ac: -1, at: [3, 8], fx: { breath: "sleep", fly: true }, corpse: { gift: ["sleepres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
-  { n: "green dragon", b: "dragon", c: 0x30a040, s: 1.3, lv: 12, sp: 9, ac: -1, at: [3, 8], fx: { breath: "poison", fly: true }, corpse: { poison: true, gift: ["poisonres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
-  { n: "yellow dragon", b: "dragon", c: 0xe0d040, s: 1.3, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "acid", fly: true }, corpse: { acid: true }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
-  { n: "black dragon", b: "dragon", c: 0x26262e, s: 1.35, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "lightning", fly: true }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
-  { n: "red dragon", b: "dragon", c: 0xc02818, s: 1.35, lv: 14, sp: 9, ac: -1, at: [3, 8], fx: { breath: "fire", fly: true }, corpse: { gift: ["fireres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
-  { n: "blue dragon", b: "dragon", c: 0x2850c8, s: 1.35, lv: 15, sp: 9, ac: -1, at: [3, 8], fx: { breath: "lightning", fly: true }, corpse: { gift: ["shockres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
+  { cls: "dragon", n: "gray dragon", b: "dragon", c: 0x9a9a9a, s: 1.3, lv: 12, sp: 9, ac: -1, at: [3, 8], fx: { caster: true, fly: true }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
+  { cls: "dragon", n: "silver dragon", b: "dragon", c: 0xd8e0e8, s: 1.3, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "cold", fly: true }, corpse: { gift: ["coldres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
+  { cls: "dragon", n: "white dragon", b: "dragon", c: 0xe8f0f8, s: 1.3, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "cold", fly: true }, corpse: { gift: ["coldres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
+  { cls: "dragon", n: "orange dragon", b: "dragon", c: 0xe08020, s: 1.3, lv: 12, sp: 9, ac: -1, at: [3, 8], fx: { breath: "sleep", fly: true }, corpse: { gift: ["sleepres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
+  { cls: "dragon", n: "green dragon", b: "dragon", c: 0x30a040, s: 1.3, lv: 12, sp: 9, ac: -1, at: [3, 8], fx: { breath: "poison", fly: true }, corpse: { poison: true, gift: ["poisonres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
+  { cls: "dragon", n: "yellow dragon", b: "dragon", c: 0xe0d040, s: 1.3, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "acid", fly: true }, corpse: { acid: true }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
+  { cls: "dragon", n: "black dragon", b: "dragon", c: 0x26262e, s: 1.35, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "lightning", fly: true }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
+  { cls: "dragon", n: "red dragon", b: "dragon", c: 0xc02818, s: 1.35, lv: 14, sp: 9, ac: -1, at: [3, 8], fx: { breath: "fire", fly: true }, corpse: { gift: ["fireres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
+  { cls: "dragon", n: "blue dragon", b: "dragon", c: 0x2850c8, s: 1.35, lv: 15, sp: 9, ac: -1, at: [3, 8], fx: { breath: "lightning", fly: true }, corpse: { gift: ["shockres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
 
   // ---- elementals and stalkers ----
   { n: "stalker", b: "elemental", c: 0xf0f0f0, s: 1.0, lv: 7, sp: 12, ac: 3, at: [4, 4], fx: { invis: true, fly: true } },
@@ -236,15 +236,15 @@ export const MONSTER_LIST = [
   { n: "gnome king", b: "humanoid", c: 0x9a2ab0, s: 0.66, lv: 5, sp: 10, ac: 10, at: [2, 6], fx: { crown: true, beard: 0xeeeeee }, drops: { items: [["war hammer", 0.4], ["*ring", 0.2]], gold: [4, 25] } },
 
   // ---- giants ----
-  { n: "giant", b: "humanoid", c: 0xc03020, s: 1.4, lv: 6, sp: 6, ac: 0, at: [2, 10], fx: { weapon: true }, drops: { items: [["club", 0.3]], gold: [4, 30], goldP: 0.5 } },
-  { n: "stone giant", b: "humanoid", c: 0x9a9a9a, s: 1.4, lv: 6, sp: 6, ac: 0, at: [2, 10], fx: { weapon: true }, drops: { items: [["club", 0.3], ["*ring", 0.05]], gold: [4, 30], goldP: 0.5 } },
-  { n: "fire giant", b: "humanoid", c: 0xe0d040, s: 1.45, lv: 7, sp: 12, ac: 4, at: [2, 10], fx: { weapon: true }, corpse: { gift: ["fireres", 0.3] }, drops: { items: [["two-handed sword", 0.2], ["*ring", 0.1]], gold: [5, 30], goldP: 0.6 } },
-  { n: "hill giant", b: "humanoid", c: 0x9a7a60, s: 1.45, lv: 8, sp: 10, ac: 6, at: [2, 8], fx: { weapon: true }, corpse: { gift: ["strength", 1] }, drops: { items: [["*ring", 0.1]], gold: [6, 30] } },
-  { n: "frost giant", b: "humanoid", c: 0xf0f0f0, s: 1.45, lv: 8, sp: 12, ac: 3, at: [2, 12], fx: { weapon: true }, corpse: { gift: ["coldres", 0.33] }, drops: { items: [["battle-axe", 0.25], ["*ring", 0.1]], gold: [5, 30], goldP: 0.6 } },
-  { n: "ettin", b: "humanoid", c: 0x3050d0, s: 1.45, lv: 8, sp: 12, ac: 3, at: [2, 8], fx: { weapon: true }, drops: { items: [["morning star", 0.3], ["club", 0.3]], gold: [3, 30], goldP: 0.5 } },
-  { n: "storm giant", b: "humanoid", c: 0x4060ff, s: 1.5, lv: 11, sp: 12, ac: 3, at: [2, 12], fx: { weapon: true }, corpse: { gift: ["shockres", 0.5] }, drops: { items: [["two-handed sword", 0.3], ["*ring", 0.15]], gold: [6, 30] } },
-  { n: "titan", b: "humanoid", c: 0xa030a0, s: 1.5, lv: 11, sp: 18, ac: -3, at: [2, 8], fx: { weapon: true, caster: true, fly: true }, drops: { items: [["*any", 0.6], ["*wand", 0.2]], gold: [8, 30] } },
-  { n: "minotaur", b: "humanoid", c: 0x6a4028, s: 1.4, lv: 12, sp: 15, ac: 6, at: [3, 10], fx: { horns: true, weapon: true }, drops: { items: [["battle-axe", 0.3]] } },
+  { cls: "giant", n: "giant", b: "humanoid", c: 0xc03020, s: 1.4, lv: 6, sp: 6, ac: 0, at: [2, 10], fx: { weapon: true }, drops: { items: [["club", 0.3]], gold: [4, 30], goldP: 0.5 } },
+  { cls: "giant", n: "stone giant", b: "humanoid", c: 0x9a9a9a, s: 1.4, lv: 6, sp: 6, ac: 0, at: [2, 10], fx: { weapon: true }, drops: { items: [["club", 0.3], ["*ring", 0.05]], gold: [4, 30], goldP: 0.5 } },
+  { cls: "giant", n: "fire giant", b: "humanoid", c: 0xe0d040, s: 1.45, lv: 7, sp: 12, ac: 4, at: [2, 10], fx: { weapon: true }, corpse: { gift: ["fireres", 0.3] }, drops: { items: [["two-handed sword", 0.2], ["*ring", 0.1]], gold: [5, 30], goldP: 0.6 } },
+  { cls: "giant", n: "hill giant", b: "humanoid", c: 0x9a7a60, s: 1.45, lv: 8, sp: 10, ac: 6, at: [2, 8], fx: { weapon: true }, corpse: { gift: ["strength", 1] }, drops: { items: [["*ring", 0.1]], gold: [6, 30] } },
+  { cls: "giant", n: "frost giant", b: "humanoid", c: 0xf0f0f0, s: 1.45, lv: 8, sp: 12, ac: 3, at: [2, 12], fx: { weapon: true }, corpse: { gift: ["coldres", 0.33] }, drops: { items: [["battle-axe", 0.25], ["*ring", 0.1]], gold: [5, 30], goldP: 0.6 } },
+  { cls: "giant", n: "ettin", b: "humanoid", c: 0x3050d0, s: 1.45, lv: 8, sp: 12, ac: 3, at: [2, 8], fx: { weapon: true }, drops: { items: [["morning star", 0.3], ["club", 0.3]], gold: [3, 30], goldP: 0.5 } },
+  { cls: "giant", n: "storm giant", b: "humanoid", c: 0x4060ff, s: 1.5, lv: 11, sp: 12, ac: 3, at: [2, 12], fx: { weapon: true }, corpse: { gift: ["shockres", 0.5] }, drops: { items: [["two-handed sword", 0.3], ["*ring", 0.15]], gold: [6, 30] } },
+  { cls: "giant", n: "titan", b: "humanoid", c: 0xa030a0, s: 1.5, lv: 11, sp: 18, ac: -3, at: [2, 8], fx: { weapon: true, caster: true, fly: true }, drops: { items: [["*any", 0.6], ["*wand", 0.2]], gold: [8, 30] } },
+  { cls: "giant", n: "minotaur", b: "humanoid", c: 0x6a4028, s: 1.4, lv: 12, sp: 15, ac: 6, at: [3, 10], fx: { horns: true, weapon: true }, drops: { items: [["battle-axe", 0.3]] } },
 
   // ---- jabberwock ----
   { n: "jabberwock", b: "dragon", c: 0xe08020, s: 1.3, lv: 10, sp: 12, ac: -2, at: [2, 10], fx: { fly: true } },
@@ -256,21 +256,21 @@ export const MONSTER_LIST = [
   { n: "kop kaptain", b: "humanoid", c: 0xa030a0, s: 0.86, lv: 4, sp: 12, ac: 10, at: [2, 6], fx: { weapon: true, hat: 0x20306a }, corpse: { none: true }, drops: { items: [["club", 0.5]], gold: [2, 20] } },
 
   // ---- liches ----
-  { n: "lich", b: "humanoid", c: 0xc8c8b0, s: 0.85, lv: 11, sp: 6, ac: 0, at: [1, 10], fx: { robe: 0x3a2a5a, caster: true, skull: true, undead: true, el: "cold" }, corpse: { tainted: true }, drops: { items: [["*wand", 0.6], ["*scroll", 0.5], ["*amulet", 0.25]], gold: [5, 40] } },
-  { n: "demilich", b: "humanoid", c: 0xd04030, s: 0.85, lv: 12, sp: 9, ac: -2, at: [3, 4], fx: { robe: 0x5a1a1a, caster: true, skull: true, undead: true, el: "cold" }, corpse: { tainted: true }, drops: { items: [["*wand", 0.6], ["*scroll", 0.5], ["*amulet", 0.3]], gold: [6, 40] } },
-  { n: "master lich", b: "humanoid", c: 0xe040e0, s: 0.9, lv: 13, sp: 9, ac: -4, at: [3, 6], fx: { robe: 0x6a1a6a, caster: true, skull: true, undead: true, el: "cold", regen: true, crown: true }, corpse: { tainted: true }, drops: { items: [["*wand", 0.7], ["*scroll", 0.6], ["*amulet", 0.35]], gold: [8, 40] } },
-  { n: "arch-lich", b: "humanoid", c: 0x4060ff, s: 0.9, lv: 15, sp: 9, ac: -6, at: [5, 6], fx: { robe: 0x1a2a6a, caster: true, skull: true, undead: true, el: "cold", regen: true, crown: true }, corpse: { tainted: true }, drops: { items: [["*wand", 0.8], ["*scroll", 0.6], ["*amulet", 0.5]], gold: [10, 40] } },
+  { cls: "undead", n: "lich", b: "humanoid", c: 0xc8c8b0, s: 0.85, lv: 11, sp: 6, ac: 0, at: [1, 10], fx: { robe: 0x3a2a5a, caster: true, skull: true, undead: true, el: "cold" }, corpse: { tainted: true }, drops: { items: [["*wand", 0.6], ["*scroll", 0.5], ["*amulet", 0.25]], gold: [5, 40] } },
+  { cls: "undead", n: "demilich", b: "humanoid", c: 0xd04030, s: 0.85, lv: 12, sp: 9, ac: -2, at: [3, 4], fx: { robe: 0x5a1a1a, caster: true, skull: true, undead: true, el: "cold" }, corpse: { tainted: true }, drops: { items: [["*wand", 0.6], ["*scroll", 0.5], ["*amulet", 0.3]], gold: [6, 40] } },
+  { cls: "undead", n: "master lich", b: "humanoid", c: 0xe040e0, s: 0.9, lv: 13, sp: 9, ac: -4, at: [3, 6], fx: { robe: 0x6a1a6a, caster: true, skull: true, undead: true, el: "cold", regen: true, crown: true }, corpse: { tainted: true }, drops: { items: [["*wand", 0.7], ["*scroll", 0.6], ["*amulet", 0.35]], gold: [8, 40] } },
+  { cls: "undead", n: "arch-lich", b: "humanoid", c: 0x4060ff, s: 0.9, lv: 15, sp: 9, ac: -6, at: [5, 6], fx: { robe: 0x1a2a6a, caster: true, skull: true, undead: true, el: "cold", regen: true, crown: true }, corpse: { tainted: true }, drops: { items: [["*wand", 0.8], ["*scroll", 0.6], ["*amulet", 0.5]], gold: [10, 40] } },
 
   // ---- mummies ----
-  { n: "kobold mummy", b: "humanoid", c: 0xa08850, s: 0.55, lv: 3, sp: 8, ac: 6, at: [1, 4], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
-  { n: "gnome mummy", b: "humanoid", c: 0xb06030, s: 0.5, lv: 4, sp: 10, ac: 6, at: [1, 6], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
-  { n: "orc mummy", b: "humanoid", c: 0x9a9a9a, s: 0.75, lv: 5, sp: 10, ac: 5, at: [1, 6], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
-  { n: "dwarf mummy", b: "humanoid", c: 0xb04030, s: 0.6, lv: 5, sp: 10, ac: 5, at: [1, 6], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
-  { n: "mummy", b: "humanoid", c: 0xd8c8a0, s: 0.85, lv: 6, sp: 12, ac: 4, at: [2, 6], fx: { wrapped: true, undead: true }, corpse: { tainted: true }, drops: { items: [["leather cloak", 0.5]] } },
-  { n: "elf mummy", b: "humanoid", c: 0x40a040, s: 0.8, lv: 6, sp: 12, ac: 4, at: [2, 4], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
-  { n: "human mummy", b: "humanoid", c: 0x9a9a9a, s: 0.85, lv: 6, sp: 12, ac: 4, at: [2, 4], fx: { wrapped: true, undead: true }, corpse: { tainted: true }, drops: { items: [["leather cloak", 0.4]] } },
-  { n: "ettin mummy", b: "humanoid", c: 0x3050d0, s: 1.3, lv: 6, sp: 12, ac: 4, at: [2, 6], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
-  { n: "giant mummy", b: "humanoid", c: 0x8a6a3a, s: 1.4, lv: 7, sp: 14, ac: 3, at: [3, 4], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "kobold mummy", b: "humanoid", c: 0xa08850, s: 0.55, lv: 3, sp: 8, ac: 6, at: [1, 4], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "gnome mummy", b: "humanoid", c: 0xb06030, s: 0.5, lv: 4, sp: 10, ac: 6, at: [1, 6], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "orc mummy", b: "humanoid", c: 0x9a9a9a, s: 0.75, lv: 5, sp: 10, ac: 5, at: [1, 6], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "dwarf mummy", b: "humanoid", c: 0xb04030, s: 0.6, lv: 5, sp: 10, ac: 5, at: [1, 6], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "mummy", b: "humanoid", c: 0xd8c8a0, s: 0.85, lv: 6, sp: 12, ac: 4, at: [2, 6], fx: { wrapped: true, undead: true }, corpse: { tainted: true }, drops: { items: [["leather cloak", 0.5]] } },
+  { cls: "undead", n: "elf mummy", b: "humanoid", c: 0x40a040, s: 0.8, lv: 6, sp: 12, ac: 4, at: [2, 4], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "human mummy", b: "humanoid", c: 0x9a9a9a, s: 0.85, lv: 6, sp: 12, ac: 4, at: [2, 4], fx: { wrapped: true, undead: true }, corpse: { tainted: true }, drops: { items: [["leather cloak", 0.4]] } },
+  { cls: "undead", n: "ettin mummy", b: "humanoid", c: 0x3050d0, s: 1.3, lv: 6, sp: 12, ac: 4, at: [2, 6], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "giant mummy", b: "humanoid", c: 0x8a6a3a, s: 1.4, lv: 7, sp: 14, ac: 3, at: [3, 4], fx: { wrapped: true, undead: true }, corpse: { tainted: true } },
 
   // ---- nagas ----
   { n: "red naga hatchling", b: "snake", c: 0xc03020, s: 0.55, lv: 3, sp: 10, ac: 6, at: [1, 4], corpse: { gift: ["fireres", 0.1] } },
@@ -283,9 +283,9 @@ export const MONSTER_LIST = [
   { n: "guardian naga", b: "snake", c: 0x40c040, s: 1.1, lv: 9, sp: 16, ac: 0, at: [1, 6], fx: { para: true, poison: true, sticky: true }, corpse: { poison: true } },
 
   // ---- ogres ----
-  { n: "ogre", b: "humanoid", c: 0x8a7a4a, s: 1.15, lv: 5, sp: 10, ac: 5, at: [2, 5], fx: { weapon: true, tusks: true }, drops: { items: [["morning star", 0.35], ["mace", 0.25]], gold: [4, 30] } },
-  { n: "ogre lord", b: "humanoid", c: 0xc03020, s: 1.2, lv: 6, sp: 12, ac: 3, at: [2, 6], fx: { weapon: true, tusks: true, helm: true }, drops: { items: [["club", 0.4], ["morning star", 0.2]], gold: [5, 30] } },
-  { n: "ogre king", b: "humanoid", c: 0xa030a0, s: 1.3, lv: 7, sp: 14, ac: 4, at: [3, 5], fx: { weapon: true, tusks: true, crown: true }, drops: { items: [["club", 0.4], ["*ring", 0.1]], gold: [8, 30] } },
+  { cls: "ogre", n: "ogre", b: "humanoid", c: 0x8a7a4a, s: 1.15, lv: 5, sp: 10, ac: 5, at: [2, 5], fx: { weapon: true, tusks: true }, drops: { items: [["morning star", 0.35], ["mace", 0.25]], gold: [4, 30] } },
+  { cls: "ogre", n: "ogre lord", b: "humanoid", c: 0xc03020, s: 1.2, lv: 6, sp: 12, ac: 3, at: [2, 6], fx: { weapon: true, tusks: true, helm: true }, drops: { items: [["club", 0.4], ["morning star", 0.2]], gold: [5, 30] } },
+  { cls: "ogre", n: "ogre king", b: "humanoid", c: 0xa030a0, s: 1.3, lv: 7, sp: 14, ac: 4, at: [3, 5], fx: { weapon: true, tusks: true, crown: true }, drops: { items: [["club", 0.4], ["*ring", 0.1]], gold: [8, 30] } },
 
   // ---- puddings and oozes ----
   { n: "gray ooze", b: "blob", c: 0x8a8a8a, s: 0.6, lv: 3, sp: 1, ac: 8, at: [2, 8], fx: { rust: true }, corpse: { acid: true, fresh: true } },
@@ -309,23 +309,23 @@ export const MONSTER_LIST = [
   { n: "cobra", b: "snake", c: 0x2a4a9a, s: 0.8, lv: 6, sp: 18, ac: 2, at: [2, 4], fx: { poison: true, hood: true, blind: true }, corpse: { poison: true, gift: ["poisonres", 0.4] } },
 
   // ---- trolls ----
-  { n: "troll", b: "humanoid", c: 0x4a7a3a, s: 1.2, lv: 7, sp: 12, ac: 4, at: [2, 8], fx: { regen: true, ears: true }, drops: { items: [["two-handed sword", 0.15], ["food ration", 0.3]], gold: [3, 30], goldP: 0.5 } },
-  { n: "ice troll", b: "humanoid", c: 0xf0f0f0, s: 1.2, lv: 7, sp: 10, ac: 2, at: [2, 6], fx: { regen: true, ears: true, el: "cold", weapon: true }, corpse: { gift: ["coldres", 0.6] }, drops: { items: [["spear", 0.2]], gold: [2, 30], goldP: 0.5 } },
-  { n: "rock troll", b: "humanoid", c: 0x40c0d0, s: 1.25, lv: 7, sp: 12, ac: 0, at: [3, 6], fx: { regen: true, ears: true, weapon: true }, drops: { items: [["club", 0.3]], gold: [2, 30], goldP: 0.5 } },
-  { n: "water troll", b: "humanoid", c: 0x3050d0, s: 1.25, lv: 8, sp: 14, ac: 4, at: [2, 8], fx: { regen: true, ears: true, weapon: true }, drops: { items: [["trident", 0.2]], gold: [2, 30], goldP: 0.5 } },
-  { n: "olog-hai", b: "humanoid", c: 0xa030a0, s: 1.3, lv: 9, sp: 12, ac: -4, at: [3, 6], fx: { regen: true, ears: true, weapon: true }, drops: { items: [["two-handed sword", 0.25], ["*any", 0.2]], gold: [4, 30] } },
+  { cls: "troll", n: "troll", b: "humanoid", c: 0x4a7a3a, s: 1.2, lv: 7, sp: 12, ac: 4, at: [2, 8], fx: { regen: true, ears: true }, drops: { items: [["two-handed sword", 0.15], ["food ration", 0.3]], gold: [3, 30], goldP: 0.5 } },
+  { cls: "troll", n: "ice troll", b: "humanoid", c: 0xf0f0f0, s: 1.2, lv: 7, sp: 10, ac: 2, at: [2, 6], fx: { regen: true, ears: true, el: "cold", weapon: true }, corpse: { gift: ["coldres", 0.6] }, drops: { items: [["spear", 0.2]], gold: [2, 30], goldP: 0.5 } },
+  { cls: "troll", n: "rock troll", b: "humanoid", c: 0x40c0d0, s: 1.25, lv: 7, sp: 12, ac: 0, at: [3, 6], fx: { regen: true, ears: true, weapon: true }, drops: { items: [["club", 0.3]], gold: [2, 30], goldP: 0.5 } },
+  { cls: "troll", n: "water troll", b: "humanoid", c: 0x3050d0, s: 1.25, lv: 8, sp: 14, ac: 4, at: [2, 8], fx: { regen: true, ears: true, weapon: true }, drops: { items: [["trident", 0.2]], gold: [2, 30], goldP: 0.5 } },
+  { cls: "troll", n: "olog-hai", b: "humanoid", c: 0xa030a0, s: 1.3, lv: 9, sp: 12, ac: -4, at: [3, 6], fx: { regen: true, ears: true, weapon: true }, drops: { items: [["two-handed sword", 0.25], ["*any", 0.2]], gold: [4, 30] } },
 
   // ---- umber hulk ----
   { n: "umber hulk", b: "humanoid", c: 0x7a4a22, s: 1.25, lv: 7, sp: 6, ac: 2, at: [3, 4], fx: { conf: true, tusks: true } },
 
   // ---- vampires ----
-  { n: "vampire", b: "humanoid", c: 0xd8d0d8, s: 0.85, lv: 10, sp: 12, ac: 1, at: [1, 8], fx: { cape: 0x600010, drain: true, regen: true, undead: true }, corpse: { tainted: true }, drops: { items: [["cloak of displacement", 0.25], ["*potion", 0.3]], gold: [3, 40] } },
-  { n: "vampire lord", b: "humanoid", c: 0xe0d8e8, s: 0.9, lv: 11, sp: 14, ac: 0, at: [1, 8], fx: { cape: 0x2a0060, drain: true, regen: true, undead: true, fly: true }, corpse: { tainted: true }, drops: { items: [["cloak of protection", 0.2], ["*potion", 0.3], ["*ring", 0.1]], gold: [4, 40] } },
+  { cls: "undead", n: "vampire", b: "humanoid", c: 0xd8d0d8, s: 0.85, lv: 10, sp: 12, ac: 1, at: [1, 8], fx: { cape: 0x600010, drain: true, regen: true, undead: true }, corpse: { tainted: true }, drops: { items: [["cloak of displacement", 0.25], ["*potion", 0.3]], gold: [3, 40] } },
+  { cls: "undead", n: "vampire lord", b: "humanoid", c: 0xe0d8e8, s: 0.9, lv: 11, sp: 14, ac: 0, at: [1, 8], fx: { cape: 0x2a0060, drain: true, regen: true, undead: true, fly: true }, corpse: { tainted: true }, drops: { items: [["cloak of protection", 0.2], ["*potion", 0.3], ["*ring", 0.1]], gold: [4, 40] } },
 
   // ---- wraiths and wights ----
-  { n: "barrow wight", b: "humanoid", c: 0x9a9a9a, s: 0.85, lv: 3, sp: 12, ac: 5, at: [1, 4], fx: { weapon: true, drain: true, caster: true, undead: true, skull: true, robe: 0x4a4a4a }, corpse: { none: true }, drops: { items: [["long sword", 0.2], ["*amulet", 0.03]], gold: [1, 20], goldP: 0.3 } },
-  { n: "wraith", b: "ghost", c: 0x2a2a3a, s: 0.85, lv: 6, sp: 12, ac: 4, at: [1, 6], fx: { drain: true, fly: true, undead: true }, corpse: { gift: ["level", 1] } },
-  { n: "nazgul", b: "humanoid", c: 0xa030a0, s: 0.95, lv: 9, sp: 12, ac: 0, at: [1, 4], fx: { robe: 0x1a1a22, skull: true, drain: true, breath: "sleep", undead: true, weapon: true }, corpse: { none: true }, drops: { items: [["*ring", 0.3]] } },
+  { cls: "undead", n: "barrow wight", b: "humanoid", c: 0x9a9a9a, s: 0.85, lv: 3, sp: 12, ac: 5, at: [1, 4], fx: { weapon: true, drain: true, caster: true, undead: true, skull: true, robe: 0x4a4a4a }, corpse: { none: true }, drops: { items: [["long sword", 0.2], ["*amulet", 0.03]], gold: [1, 20], goldP: 0.3 } },
+  { cls: "undead", n: "wraith", b: "ghost", c: 0x2a2a3a, s: 0.85, lv: 6, sp: 12, ac: 4, at: [1, 6], fx: { drain: true, fly: true, undead: true }, corpse: { gift: ["level", 1] } },
+  { cls: "undead", n: "nazgul", b: "humanoid", c: 0xa030a0, s: 0.95, lv: 9, sp: 12, ac: 0, at: [1, 4], fx: { robe: 0x1a1a22, skull: true, drain: true, breath: "sleep", undead: true, weapon: true }, corpse: { none: true }, drops: { items: [["*ring", 0.3]] } },
 
   // ---- xorn ----
   { n: "xorn", b: "elemental", c: 0x8a5a2a, s: 0.95, lv: 7, sp: 9, ac: -2, at: [4, 6] },
@@ -339,17 +339,17 @@ export const MONSTER_LIST = [
   { n: "sasquatch", b: "humanoid", c: 0x9a9a9a, s: 1.25, lv: 6, sp: 15, ac: 6, at: [1, 8] },
 
   // ---- zombies, ghouls and skeletons ----
-  { n: "kobold zombie", b: "humanoid", c: 0x7a8a5a, s: 0.55, lv: 0, sp: 6, ac: 10, at: [1, 4], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
-  { n: "gnome zombie", b: "humanoid", c: 0x8a6a4a, s: 0.5, lv: 1, sp: 6, ac: 10, at: [1, 6], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
-  { n: "orc zombie", b: "humanoid", c: 0x8a8a7a, s: 0.75, lv: 2, sp: 6, ac: 9, at: [1, 6], fx: { zombie: true, undead: true, group: 2 }, corpse: { tainted: true } },
-  { n: "dwarf zombie", b: "humanoid", c: 0xa05040, s: 0.6, lv: 2, sp: 6, ac: 9, at: [1, 7], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
-  { n: "zombie", b: "humanoid", c: 0x6e8a5a, s: 0.8, lv: 3, sp: 6, ac: 9, at: [1, 8], fx: { zombie: true, undead: true }, corpse: { tainted: true }, drops: { items: [["leather cloak", 0.1]] } },
-  { n: "elf zombie", b: "humanoid", c: 0x4a8a4a, s: 0.8, lv: 3, sp: 6, ac: 9, at: [1, 7], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
-  { n: "ghoul", b: "humanoid", c: 0x4a4a4a, s: 0.8, lv: 3, sp: 6, ac: 4, at: [1, 3], fx: { para: true, zombie: true, undead: true }, corpse: { tainted: true } },
-  { n: "human zombie", b: "humanoid", c: 0xd8d8c8, s: 0.85, lv: 4, sp: 6, ac: 8, at: [1, 8], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
-  { n: "ettin zombie", b: "humanoid", c: 0x3a5ab0, s: 1.3, lv: 6, sp: 8, ac: 6, at: [1, 10], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
-  { n: "giant zombie", b: "humanoid", c: 0x40a0b0, s: 1.4, lv: 7, sp: 8, ac: 6, at: [2, 8], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
-  { n: "skeleton", b: "humanoid", c: 0xe8e4d8, s: 0.85, lv: 9, sp: 8, ac: 4, at: [2, 6], fx: { weapon: true, skull: true, undead: true, nocorpse: true }, corpse: { none: true }, drops: { items: [["long sword", 0.2], ["*any", 0.1]] } },
+  { cls: "undead", n: "kobold zombie", b: "humanoid", c: 0x7a8a5a, s: 0.55, lv: 0, sp: 6, ac: 10, at: [1, 4], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "gnome zombie", b: "humanoid", c: 0x8a6a4a, s: 0.5, lv: 1, sp: 6, ac: 10, at: [1, 6], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "orc zombie", b: "humanoid", c: 0x8a8a7a, s: 0.75, lv: 2, sp: 6, ac: 9, at: [1, 6], fx: { zombie: true, undead: true, group: 2 }, corpse: { tainted: true } },
+  { cls: "undead", n: "dwarf zombie", b: "humanoid", c: 0xa05040, s: 0.6, lv: 2, sp: 6, ac: 9, at: [1, 7], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "zombie", b: "humanoid", c: 0x6e8a5a, s: 0.8, lv: 3, sp: 6, ac: 9, at: [1, 8], fx: { zombie: true, undead: true }, corpse: { tainted: true }, drops: { items: [["leather cloak", 0.1]] } },
+  { cls: "undead", n: "elf zombie", b: "humanoid", c: 0x4a8a4a, s: 0.8, lv: 3, sp: 6, ac: 9, at: [1, 7], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "ghoul", b: "humanoid", c: 0x4a4a4a, s: 0.8, lv: 3, sp: 6, ac: 4, at: [1, 3], fx: { para: true, zombie: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "human zombie", b: "humanoid", c: 0xd8d8c8, s: 0.85, lv: 4, sp: 6, ac: 8, at: [1, 8], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "ettin zombie", b: "humanoid", c: 0x3a5ab0, s: 1.3, lv: 6, sp: 8, ac: 6, at: [1, 10], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "giant zombie", b: "humanoid", c: 0x40a0b0, s: 1.4, lv: 7, sp: 8, ac: 6, at: [2, 8], fx: { zombie: true, undead: true }, corpse: { tainted: true } },
+  { cls: "undead", n: "skeleton", b: "humanoid", c: 0xe8e4d8, s: 0.85, lv: 9, sp: 8, ac: 4, at: [2, 6], fx: { weapon: true, skull: true, undead: true, nocorpse: true }, corpse: { none: true }, drops: { items: [["long sword", 0.2], ["*any", 0.1]] } },
 
   // ---- golems ----
   { n: "straw golem", b: "humanoid", c: 0xe0d040, s: 0.85, lv: 3, sp: 12, ac: 10, at: [1, 2], fx: { golem: true, nocorpse: true }, corpse: { none: true } },
@@ -381,26 +381,26 @@ export const MONSTER_LIST = [
   { n: "doppelganger", b: "humanoid", c: 0xf0f0f0, s: 0.85, lv: 7, sp: 12, ac: 5, at: [1, 12], fx: { weapon: true, regen: true } },
 
   // ---- ghosts and shades ----
-  { n: "ghost", b: "ghost", c: 0xe8e8f0, s: 0.85, lv: 8, sp: 3, ac: -5, at: [1, 1], fx: { fly: true, undead: true, invis: true, nocorpse: true }, corpse: { none: true } },
-  { n: "shade", b: "ghost", c: 0x3a3a46, s: 0.85, lv: 9, sp: 10, ac: 10, at: [2, 6], fx: { fly: true, undead: true, para: true, nocorpse: true }, corpse: { none: true } },
+  { cls: "undead", n: "ghost", b: "ghost", c: 0xe8e8f0, s: 0.85, lv: 8, sp: 3, ac: -5, at: [1, 1], fx: { fly: true, undead: true, invis: true, nocorpse: true }, corpse: { none: true } },
+  { cls: "undead", n: "shade", b: "ghost", c: 0x3a3a46, s: 0.85, lv: 9, sp: 10, ac: 10, at: [2, 6], fx: { fly: true, undead: true, para: true, nocorpse: true }, corpse: { none: true } },
 
   // ---- demons ----
-  { n: "horned devil", b: "humanoid", c: 0x8a5a2a, s: 0.95, lv: 6, sp: 9, ac: -5, at: [2, 3], fx: { horns: true, tail: true, nocorpse: true }, corpse: { none: true } },
-  { n: "succubus", b: "humanoid", c: 0xc8a0a0, s: 0.85, lv: 6, sp: 12, ac: 0, at: [1, 3], fx: { horns: true, tail: true, wings: true, drain: true, fly: true, nocorpse: true }, corpse: { none: true } },
-  { n: "incubus", b: "humanoid", c: 0xa08080, s: 0.9, lv: 6, sp: 12, ac: 0, at: [1, 3], fx: { horns: true, tail: true, wings: true, drain: true, fly: true, nocorpse: true }, corpse: { none: true } },
-  { n: "erinys", b: "humanoid", c: 0xc03020, s: 0.85, lv: 6, sp: 12, ac: 2, at: [2, 4], fx: { weapon: true, poison: true, wings: true, group: 3, nocorpse: true }, corpse: { none: true } },
-  { n: "marilith", b: "snake", c: 0xc03020, s: 1.1, lv: 6, sp: 12, ac: -6, at: [2, 4], fx: { nocorpse: true }, corpse: { none: true } },
-  { n: "djinni", b: "humanoid", c: 0xe0d040, s: 1.0, lv: 6, sp: 12, ac: 4, at: [2, 8], fx: { weapon: true, fly: true, nocorpse: true }, corpse: { none: true } },
-  { n: "water demon", b: "humanoid", c: 0x3050d0, s: 0.95, lv: 7, sp: 12, ac: -4, at: [1, 3], fx: { weapon: true, horns: true, tail: true, summon: true, nocorpse: true }, corpse: { none: true } },
-  { n: "barbed devil", b: "humanoid", c: 0xc03020, s: 0.95, lv: 7, sp: 12, ac: 0, at: [2, 4], fx: { horns: true, tail: true, group: 2, nocorpse: true }, corpse: { none: true } },
-  { n: "vrock", b: "bird", c: 0xc03020, s: 1.1, lv: 7, sp: 12, ac: 0, at: [1, 8], fx: { fly: true, summon: true, group: 2, nocorpse: true }, corpse: { none: true } },
-  { n: "hezrou", b: "humanoid", c: 0xc03020, s: 1.1, lv: 7, sp: 6, ac: -2, at: [4, 4], fx: { horns: true, summon: true, nocorpse: true }, corpse: { none: true } },
-  { n: "bone devil", b: "humanoid", c: 0x9a9a9a, s: 1.0, lv: 7, sp: 15, ac: -1, at: [2, 4], fx: { weapon: true, poison: true, skull: true, tail: true, group: 2, nocorpse: true }, corpse: { none: true } },
-  { n: "ice devil", b: "humanoid", c: 0xf0f0f0, s: 1.05, lv: 8, sp: 6, ac: -4, at: [3, 4], fx: { el: "cold", horns: true, tail: true, nocorpse: true }, corpse: { none: true } },
-  { n: "nalfeshnee", b: "humanoid", c: 0xc03020, s: 1.2, lv: 8, sp: 9, ac: -1, at: [2, 4], fx: { caster: true, horns: true, tusks: true, summon: true, nocorpse: true }, corpse: { none: true } },
-  { n: "pit fiend", b: "humanoid", c: 0xd02020, s: 1.2, lv: 9, sp: 6, ac: -3, at: [4, 2], fx: { weapon: true, sticky: true, horns: true, wings: true, tail: true, summon: true, nocorpse: true }, corpse: { none: true } },
-  { n: "sandestin", b: "humanoid", c: 0x9a9a9a, s: 1.0, lv: 9, sp: 12, ac: 4, at: [2, 6], fx: { weapon: true, teleport: true, nocorpse: true }, corpse: { none: true } },
-  { n: "balrog", b: "humanoid", c: 0xc03020, s: 1.45, lv: 11, sp: 5, ac: -2, at: [8, 4], fx: { weapon: true, horns: true, wings: true, el: "fire", summon: true, nocorpse: true }, corpse: { none: true }, drops: { items: [["*any", 0.5]] } },
+  { cls: "demon", n: "horned devil", b: "humanoid", c: 0x8a5a2a, s: 0.95, lv: 6, sp: 9, ac: -5, at: [2, 3], fx: { horns: true, tail: true, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "succubus", b: "humanoid", c: 0xc8a0a0, s: 0.85, lv: 6, sp: 12, ac: 0, at: [1, 3], fx: { horns: true, tail: true, wings: true, drain: true, fly: true, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "incubus", b: "humanoid", c: 0xa08080, s: 0.9, lv: 6, sp: 12, ac: 0, at: [1, 3], fx: { horns: true, tail: true, wings: true, drain: true, fly: true, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "erinys", b: "humanoid", c: 0xc03020, s: 0.85, lv: 6, sp: 12, ac: 2, at: [2, 4], fx: { weapon: true, poison: true, wings: true, group: 3, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "marilith", b: "snake", c: 0xc03020, s: 1.1, lv: 6, sp: 12, ac: -6, at: [2, 4], fx: { nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "djinni", b: "humanoid", c: 0xe0d040, s: 1.0, lv: 6, sp: 12, ac: 4, at: [2, 8], fx: { weapon: true, fly: true, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "water demon", b: "humanoid", c: 0x3050d0, s: 0.95, lv: 7, sp: 12, ac: -4, at: [1, 3], fx: { weapon: true, horns: true, tail: true, summon: true, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "barbed devil", b: "humanoid", c: 0xc03020, s: 0.95, lv: 7, sp: 12, ac: 0, at: [2, 4], fx: { horns: true, tail: true, group: 2, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "vrock", b: "bird", c: 0xc03020, s: 1.1, lv: 7, sp: 12, ac: 0, at: [1, 8], fx: { fly: true, summon: true, group: 2, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "hezrou", b: "humanoid", c: 0xc03020, s: 1.1, lv: 7, sp: 6, ac: -2, at: [4, 4], fx: { horns: true, summon: true, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "bone devil", b: "humanoid", c: 0x9a9a9a, s: 1.0, lv: 7, sp: 15, ac: -1, at: [2, 4], fx: { weapon: true, poison: true, skull: true, tail: true, group: 2, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "ice devil", b: "humanoid", c: 0xf0f0f0, s: 1.05, lv: 8, sp: 6, ac: -4, at: [3, 4], fx: { el: "cold", horns: true, tail: true, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "nalfeshnee", b: "humanoid", c: 0xc03020, s: 1.2, lv: 8, sp: 9, ac: -1, at: [2, 4], fx: { caster: true, horns: true, tusks: true, summon: true, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "pit fiend", b: "humanoid", c: 0xd02020, s: 1.2, lv: 9, sp: 6, ac: -3, at: [4, 2], fx: { weapon: true, sticky: true, horns: true, wings: true, tail: true, summon: true, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "sandestin", b: "humanoid", c: 0x9a9a9a, s: 1.0, lv: 9, sp: 12, ac: 4, at: [2, 6], fx: { weapon: true, teleport: true, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "balrog", b: "humanoid", c: 0xc03020, s: 1.45, lv: 11, sp: 5, ac: -2, at: [8, 4], fx: { weapon: true, horns: true, wings: true, el: "fire", summon: true, nocorpse: true }, corpse: { none: true }, drops: { items: [["*any", 0.5]] } },
 
   // ---- sea monsters ----
   { n: "jellyfish", b: "blob", c: 0x4060ff, s: 0.5, lv: 3, sp: 3, ac: 6, at: [3, 3], fx: { poison: true }, corpse: { poison: true, gift: ["poisonres", 0.2] } },

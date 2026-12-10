@@ -2,7 +2,7 @@
 // reads the state and plays the one-shot effects queued in `game.fx`.
 import {
   RACES, ROLES, DEATH_DROPS, TRAPS, CORPSE_FX, GIFT_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
-  makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle, ATTRS,
+  makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle, ATTRS, ARTIFACTS,
 } from "./data.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
@@ -106,7 +106,7 @@ export class Game {
     this.knownTraps = new Set();
     this.turn = 0;
     this.over = false;
-    this.pendingIdentify = 0; this.pickMode = "identify"; this.pendingWish = false; this.genocided = new Set();
+    this.pendingIdentify = 0; this.pickMode = "identify"; this.pendingWish = false; this.genocided = new Set(); this.artifactsMade = new Set();
     this.won = false;
     this.deathReason = "";
     this.maxDepth = 1;
@@ -261,6 +261,7 @@ export class Game {
     const it = { uid: uidCounter++, def, qty: 1, ench: 0, buc: "u", bucKnown: false, enchKnown: false, charges: 0, worn: null };
     const r = rand();
     it.buc = o.buc ?? (r < 0.1 ? "c" : r < 0.2 ? "b" : "u");
+    if (def.artifact) { this.artifactsMade?.add(def.name); if (it.buc === "c" && !o.buc) it.buc = "u"; }
     if (def.cat === "weapon" || def.cat === "armor" || def.charged) {
       it.ench = o.ench ?? (it.buc === "c" ? -rnd(3) : it.buc === "b" ? rnd(2) : rand() < 0.15 ? 1 : 0);
       if (def.charged && it.ench === 0) it.ench = it.buc === "c" ? -1 : 1;
@@ -275,7 +276,25 @@ export class Game {
   randomItem() {
     const cats = Object.entries(CATEGORY_PROB).map(([cat, prob]) => ({ cat, prob }));
     const cat = weighted(cats).cat;
+    if (cat === "weapon" && rand() < 1 / 20) { const a = this.randomArtifact(); if (a) return a; }
     return this.makeItem(weighted(ITEMS.filter((i) => i.cat === cat)));
+  }
+  // An artifact nobody has made yet in this game, or null.
+  randomArtifact() {
+    const left = ARTIFACTS.filter((a) => !this.artifactsMade.has(a.name));
+    if (!left.length) return null;
+    return this.makeItem(ITEM[pick(left).name]);
+  }
+  // What an artifact does to a monster it hits: extra to-hit, extra damage, and its special power.
+  artifactApplies(w, m) {
+    const a = w?.def.art;
+    if (!a) return false;
+    const n = m.def.n, el = this.mfx(m).el;
+    if (a.vs === "all") return true;
+    if (a.vs === "!cold") return el !== "cold" && !/frost|winter|ice|white dragon|blue jelly|snow/.test(n);
+    if (a.vs === "!fire") return el !== "fire" && !/fire|red dragon|hell hound|salamander|flaming|lava/.test(n);
+    if (a.vs === "!shock") return el !== "shock" && !/storm|blue dragon|energy vortex|lightning/.test(n);
+    return m.def.cls === a.vs;
   }
 
   isKnown(it) { return !UNIDENTIFIED.has(it.def.cat) || this.known.has(it.def.id); }
@@ -300,7 +319,7 @@ export class Game {
     if (showEnch) s = `${it.ench >= 0 ? "+" : ""}${it.ench} ${s}`;
     if (it.bucKnown && it.def.cat !== "goal" && !/holy water/.test(s)) s = `${{ b: "blessed", u: "uncursed", c: "cursed" }[it.buc]} ${s}`;
     if (it.qty > 1) return `${it.qty} ${plural(s)}`;
-    if (article && it.def.cat !== "goal" && !/^the /.test(s)) s = (/^[aeiou+]/i.test(s) && !s.startsWith("+") ? "an " : "a ") + s;
+    if (article && it.def.cat !== "goal" && !it.def.artifact && !/^the /.test(s)) s = (/^[aeiou+]/i.test(s) && !s.startsWith("+") ? "an " : "a ") + s;
     return s;
   }
 
@@ -310,7 +329,7 @@ export class Game {
     let stat = "", desc = known ? (DESCRIPTIONS[d.id] || "") : UNKNOWN_HINT[d.cat];
     if (d.container) return { full: this.itemName(it), stat: it.opened ? "empty" : it.lockKnown && it.locked ? "locked" : "", desc: "A box. Open it to see what is inside.", action: "" };
     let action = { weapon: "Wield", armor: "Wear", ring: "Put on", amulet: "Put on", potion: "Drink", scroll: "Read", wand: "Zap", food: "Eat", goal: "" }[d.cat];
-    if (d.cat === "weapon") { stat = `${d.dmg[0]}d${d.dmg[1]}${it.enchKnown && it.ench ? (it.ench > 0 ? "+" : "") + it.ench : ""}`; desc = d.launcher ? `A bow. Wield it, then shoot arrows (click them, or V). Bashing with it does ${stat}.` : d.ammo ? `Arrows: ${stat} when shot from a bow. Click to fire if you wield one.` : `A weapon. Damage ${stat}.` + (d.thrown ? " Made for throwing." : ""); }
+    if (d.cat === "weapon") { stat = `${d.dmg[0]}d${d.dmg[1]}${it.enchKnown && it.ench ? (it.ench > 0 ? "+" : "") + it.ench : ""}`; desc = d.artifact ? `${d.desc} An artifact ${d.baseName}, damage ${stat}.` : d.launcher ? `A bow. Wield it, then shoot arrows (click them, or V). Bashing with it does ${stat}.` : d.ammo ? `Arrows: ${stat} when shot from a bow. Click to fire if you wield one.` : `A weapon. Damage ${stat}.` + (d.thrown ? " Made for throwing." : ""); }
     if (d.cat === "armor") { const ac = d.ac + (it.enchKnown ? it.ench : 0); stat = `AC ${ac}`; desc = `Armor for your ${d.slot}. Protects ${ac}.` + (d.effect === "speed" ? " Makes you fast." : d.effect === "power" ? " Sets your Strength to 25." : d.effect === "dexterity" ? " Adds its enchantment to your Dexterity." : d.effect === "brilliance" ? " Adds its enchantment to your Intelligence and Wisdom." : d.effect === "displace" ? " Monsters miss you more." : ""); }
     if (d.cat === "wand" && known) stat = `${it.charges} ch`;
     if (d.cat === "food") {
@@ -1146,7 +1165,7 @@ export class Game {
     const d = it.def;
     if (d.cost) return d.cost;
     switch (d.cat) {
-      case "weapon": return d.launcher ? 60 : d.ammo || d.thrown ? 4 : 10 + d.dmg[0] * d.dmg[1] * 3;
+      case "weapon": return d.artifact ? 1500 + d.dmg[0] * d.dmg[1] * 50 : d.launcher ? 60 : d.ammo || d.thrown ? 4 : 10 + d.dmg[0] * d.dmg[1] * 3;
       case "armor": return 10 + d.ac * 20 + (d.effect ? 120 : 0) + (d.scales ? 600 : 0);
       case "ring": return /wish|conflict|free|levitation|regeneration|teleport control/.test(d.id) ? 300 : 150;
       case "amulet": return d.effect === "lifesave" ? 300 : 150;
@@ -1321,7 +1340,8 @@ export class Game {
 
   // The wish choices: the best things in the game.
   wishOptions() {
-    return ["gray dragon scale mail", "silver dragon scale mail", "amulet of life saving", "speed boots", "cloak of magic resistance", "gauntlets of power", "ring of free action", "potion of full healing", "wand of death", "scroll of genocide", "helm of telepathy", "amulet of reflection"];
+    const arts = ARTIFACTS.filter((a) => !this.artifactsMade.has(a.name)).map((a) => a.name);
+    return [...(arts.length ? [pick(arts)] : []), "gray dragon scale mail", "silver dragon scale mail", "amulet of life saving", "speed boots", "cloak of magic resistance", "gauntlets of power", "ring of free action", "potion of full healing", "wand of death", "scroll of genocide", "helm of telepathy", "amulet of reflection"];
   }
   grantWish(id) {
     if (!this.pendingWish) return false;
@@ -1767,6 +1787,40 @@ export class Game {
     }
   }
 
+  // An artifact's special power when it hits. Returns true if it already killed the monster.
+  artifactHit(w, m, dmg) {
+    const a = w.def.art, n = m.def.n, p = this.p, say = (s, k = "good") => this.msg(s, k);
+    switch (a.el) {
+      case "cold": if (rand() < 0.5) say(`The ice-cold blade freezes the ${n}!`); break;
+      case "fire": if (rand() < 0.5) say(`The fiery blade burns the ${n}!`); break;
+      case "shock": say(`Lightning strikes the ${n}!`); this.emit({ t: "zap", kind: "lightning", path: [[m.x, m.y]] }); break;
+      case "silver": if (m.def.cls === "demon" || m.def.cls === "undead") { say(`The silver sears the ${n}!`); this.hurtMonster(m, rnd(20), "killed"); if (m.hp <= 0) return true; } break;
+      case "drain":
+        if (rand() < 0.35) {
+          const sap = Math.max(1, Math.floor(dmg / 2));
+          m.maxhp = Math.max(1, m.maxhp - sap);
+          p.hp = Math.min(p.maxhp, p.hp + sap);
+          say(`Stormbringer drinks the ${n}'s life!`);
+        }
+        break;
+      case "magic": {
+        const r = rand();
+        if (r < 0.15) { m.flee = 10 + rn(10); say(`Magicbane strikes fear into the ${n}!`); }
+        else if (r < 0.3) { m.conf = 6 + rn(6); say(`Magicbane confuses the ${n}!`); }
+        else if (r < 0.4) { m.sleepT = 2 + rn(3); say(`Magicbane stuns the ${n}!`); }
+        break;
+      }
+      case "behead":
+        if (rand() < 0.05 && !["blob", "fungus", "vortex", "elemental", "light", "cube", "eye", "worm"].includes(m.def.b) && !m.def.fx?.unique) {
+          say(`The Vorpal Blade decapitates the ${n}!`);
+          this.hurtMonster(m, m.hp + 1, "killed");
+          return true;
+        }
+        break;
+    }
+    return false;
+  }
+
   teleportPlayer() {
     const [x, y] = this.level.randomFloor((x2, y2) => !this.occupied(x2, y2));
     this.p.x = x; this.p.y = y; this.p.held = null;
@@ -1779,7 +1833,8 @@ export class Game {
   attack(m) {
     const p = this.p, w = this.gear.weapon;
     if (m.flee && m.asleep) m.asleep = false;
-    const tmp = 3 + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0);
+    const artOn = this.artifactApplies(w, m), art = artOn ? w.def.art : null;
+    const tmp = 3 + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0) + (art?.hit ? rnd(art.hit) : 0);
     if (m.mimic) {
       m.mimic = false; m.asleep = false; m.aware = true;
       this.msg(`Wait! That's a ${m.def.n}!`, "bad");
@@ -1793,10 +1848,15 @@ export class Game {
     if (tmp > rnd(20)) {
       let dmg = w ? dice(...w.def.dmg) + (w.def.dmgBonus || 0) + w.ench : rnd(2);
       dmg += this.ringBonus("damage") + this.dmgBonus() + Math.floor(p.lvl / 4);
+      if (art) {
+        const base = dmg;
+        dmg += art.dmg ? rnd(art.dmg) : Math.max(1, base);
+      }
       if (p.confTouch > 0 && m.hp > dmg) { p.confTouch--; m.conf = 10 + rn(10); this.msg(`Your hands stop glowing. The ${m.def.n} appears confused.`); }
       dmg = Math.max(1, dmg);
       if (this.nutritionState() === "Weak") dmg = Math.max(1, dmg - 1);
       this.msg(`You hit the ${m.def.n}.`);
+      if (art && this.artifactHit(w, m, dmg)) return;
       this.hurtMonster(m, dmg, "killed");
     } else {
       this.msg(`You miss the ${m.def.n}.`);
@@ -1880,6 +1940,7 @@ export class Game {
         if (L.lit[L.idx(m.x, m.y)]) this.msg(`The ${d.n} drops ${amount} gold pieces.`, "gold");
       }
     } else if (d.b === "humanoid" && rand() < 0.1 + d.lv * 0.01) dropped.push(this.randomItem());
+    if (d.lv >= 10 && (d.b === "humanoid" || d.fx?.weapon) && rand() < 1 / 25) { const a = this.randomArtifact(); if (a) dropped.push(a); }
     for (const it of dropped) L.items.push({ x: m.x, y: m.y, item: it, dropped: true });
     if (dropped.length && L.lit[L.idx(m.x, m.y)]) this.msg(`The ${d.n} drops ${dropped.map((it) => this.itemName(it, true)).join(" and ")}.`, "gold");
   }
@@ -1898,6 +1959,16 @@ export class Game {
     p.maxhp += up; p.hp += up;
     this.msg(`Welcome to experience level ${p.lvl}!`, "good");
     this.emit({ t: "levelup" });
+    // NetHack's Lady of the Lake, without the fountain: a lawful hero of level 5 or more
+    // wielding a plain long sword may be given Excalibur
+    const w = this.gear.weapon;
+    if (p.lvl >= 5 && w?.def.id === "long sword" && ["valkyrie", "samurai", "priest", "archeologist"].includes(this.char.role) && !this.artifactsMade.has("Excalibur") && rand() < 0.5) {
+      w.def = ITEM["Excalibur"]; this.artifactsMade.add("Excalibur");
+      w.buc = "b"; w.bucKnown = true; w.enchKnown = true;
+      this.msg("A ghostly hand reaches out of the dark and touches your long sword. It glows with a blinding light!", "good");
+      this.msg("Your sword is now Excalibur!", "good");
+      this.emit({ t: "gear" }); this.emit({ t: "glow", color: 0x8090ff });
+    }
   }
 
   loseLevel() {

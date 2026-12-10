@@ -36,7 +36,7 @@ function cardHTML(game, it, key = -1) {
   const info = game.cardInfo(it);
   const ench = info.ench !== null && info.ench !== 0 ? `<span class="ench">${info.ench > 0 ? "+" : ""}${info.ench}</span>` : "";
   return `
-    <div class="card-frame">
+    <div class="card-frame${it.def.artifact ? " artifact" : ""}">
       <div class="card-name">${ench}${info.title}</div>
       <div class="card-art"><img src="${itemIcon(it.def, game.looks)}" alt="" draggable="false"></div>
       <div class="card-type">${CATEGORY_LABEL[it.def.cat]}${info.cursed ? " · cursed" : info.blessed ? " · blessed" : ""}</div>
@@ -54,6 +54,7 @@ function styleCard(el, game, it) {
   el.classList.toggle("cursed", info.cursed);
   el.classList.toggle("blessed", info.blessed);
   el.classList.toggle("unknown", !info.known);
+  el.classList.toggle("artifact", !!it.def.artifact);
 }
 
 function rowHTML(game, it, key) {
@@ -199,6 +200,7 @@ export class UI {
       el.dataset.sig = sig;
       el.classList.toggle("empty", !it);
       el.classList.remove("cursed", "blessed");
+      el.classList.toggle("artifact", !!it?.def.artifact);
       if (!it) {
         delete el.dataset.cat;
         el.querySelector(".eq-icon").innerHTML = SLOT_GHOST[slot];
