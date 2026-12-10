@@ -1,6 +1,6 @@
 // DOM interface: the backpack list, equipment panel, HUD, messages, minimap, overlays.
 import { itemIcon } from "./view.js";
-import { CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH } from "./data.js";
+import { CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH, RACES, ROLES, INTRINSICS, TRAPS, ITEMS } from "./data.js";
 import { WALL, STAIRS, DOOR, CORRIDOR } from "./dungeon.js";
 import { MAX_INV } from "./game.js";
 
@@ -406,6 +406,7 @@ export class UI {
       ctx.fillRect(x * s, y * s, s, s);
     }
     for (const it of L.items) if (L.seen[L.idx(it.x, it.y)]) { ctx.fillStyle = it.item.def.cat === "goal" ? "#ff4020" : "#7ad0ff"; ctx.fillRect(it.x * s + 1, it.y * s + 1, 2, 2); }
+    for (const t of L.traps || []) if (t.seen) { ctx.strokeStyle = "#ff50d0"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(t.x * s, t.y * s); ctx.lineTo(t.x * s + s, t.y * s + s); ctx.moveTo(t.x * s + s, t.y * s); ctx.lineTo(t.x * s, t.y * s + s); ctx.stroke(); }
     for (const g of L.gold) if (L.seen[L.idx(g.x, g.y)]) { ctx.fillStyle = "#ffd040"; ctx.fillRect(g.x * s + 1, g.y * s + 1, 2, 2); }
     for (const m of L.monsters) if (L.lit[L.idx(m.x, m.y)]) { ctx.fillStyle = "#ff4040"; ctx.fillRect(m.x * s, m.y * s, s, s); }
     ctx.fillStyle = "#ffffff";
@@ -419,6 +420,29 @@ export class UI {
   }
 
   // ---------------------------------------------------------- overlays ----
+  // The journal: what you are (abilities), what you have learned (discoveries, traps).
+  renderJournal(game) {
+    const p = game.p, race = RACES.find((r) => r.id === game.char.race), role = ROLES.find((r) => r.id === game.char.role);
+    $("j-title").textContent = `${game.title()} · level ${p.lvl} · dungeon level ${game.depth} · ${p.kills} slain`;
+    const base = new Set([...race.intr, ...role.intr]);
+    const intr = [...new Set(p.intr)];
+    const rows = intr.map((id) => { const [name, desc] = INTRINSICS[id] || [id, ""]; const src = race.intr.includes(id) ? race.name : role.intr.includes(id) ? (game.char.gender === "f" && role.fem ? role.fem : role.name) : "eaten"; return `<div class="j-item"><div><b>${name}</b><small>${desc}</small></div><span class="src">${src}</span></div>`; });
+    // abilities from worn things
+    const worn = Object.values(game.gear).filter((it) => it && it.def.effect && game.isKnown(it) && !it.def.bad);
+    for (const it of worn) rows.push(`<div class="j-item"><img src="${itemIcon(it.def, game.looks)}" alt=""><div><b>${cap(game.baseName(it))}</b><small>${(game.cardInfo(it).desc || "").split(".")[0]}.</small></div><span class="src">worn</span></div>`);
+    if (p.natAC) rows.push(`<div class="j-item"><div><b>Thick skin</b><small>Your armor class is ${p.natAC} better.</small></div><span class="src">${race.name}</span></div>`);
+    $("j-intr").innerHTML = rows.join("") || `<div class="j-empty">No special abilities yet. Some monsters grant them when eaten…</div>`;
+    const traps = TRAPS.filter((t) => game.knownTraps.has(t.id));
+    $("j-traps").innerHTML = traps.map((t) => `<div class="j-item"><span class="j-trap-dot" style="background:#${t.color.toString(16).padStart(6, "0")}"></span><div><b>${cap(t.id)}</b><small>${t.desc}</small></div></div>`).join("") || `<div class="j-empty">None found yet. Wait (Space) next to suspicious spots to search.</div>`;
+    const cats = [["potion", "Potions"], ["scroll", "Scrolls"], ["ring", "Rings"], ["wand", "Wands"], ["amulet", "Amulets"]];
+    $("j-disc").innerHTML = cats.map(([cat, label]) => {
+      const all = ITEMS.filter((i) => i.cat === cat);
+      const known = all.filter((i) => game.known.has(i.id));
+      const list = known.map((i) => { const look = game.looks[i.id]?.name; const lk = cat === "scroll" ? `scroll "${look}"` : `${look} ${cat}`; return `<div class="j-item"><img src="${itemIcon(i, game.looks)}" alt=""><div><b>${cap(i.name)}</b><small>${look ? lk : ""}</small></div></div>`; }).join("");
+      return `<div class="j-cat">${label} <span>${known.length} of ${all.length} known</span></div>${list || `<div class="j-empty">Nothing identified yet.</div>`}`;
+    }).join("");
+  }
+
   showOverlay(id, on) { $(id).classList.toggle("show", on); }
   setPrompt(text) { const el = $("prompt"); el.textContent = text || ""; el.classList.toggle("show", !!text); }
 

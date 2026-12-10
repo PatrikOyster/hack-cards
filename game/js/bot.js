@@ -161,6 +161,7 @@ export class Bot {
     const L = game.level, p = game.p;
     if (!goals.length) return null;
     const blocked = new Set(L.monsters.filter(isEye).map((m) => L.idx(m.x, m.y)));
+    for (const t of L.traps || []) if (t.seen && t.kind !== "trap door") blocked.add(L.idx(t.x, t.y)); // walk around known traps
     const dist = new Int32Array(L.w * L.h).fill(-1);
     const q = [];
     for (const [x, y] of goals) { const k = L.idx(x, y); if (dist[k] < 0) { dist[k] = 0; q.push([x, y]); } }
@@ -179,6 +180,7 @@ export class Bot {
       if (!L.canStep(p.x, p.y, dx, dy) || dist[k] < 0) continue;
       const m = L.monsterAt(nx, ny);
       if (m && isEye(m)) continue;
+      if (blocked.has(k) && !m) continue;
       if (dist[k] < bd) { bd = dist[k]; best = [dx, dy]; }
     }
     return best;

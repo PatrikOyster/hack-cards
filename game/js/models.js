@@ -561,3 +561,66 @@ export function makeStairs() {
   for (let i = 0; i < 8; i++) { const a = i * 0.785; g.add(ball(0.09, mat(0x5a5048), Math.sin(a) * 0.56, 0.05, Math.cos(a) * 0.56)); }
   return g;
 }
+
+// ----------------------------------------------------------------- traps --
+export function makeTrap(kind) {
+  const g = new THREE.Group();
+  const metal = mat(0x9aa0a8, { metal: 0.8, rough: 0.35 }), wood = mat(0x6a4424), dark = mat(0x0c0806);
+  switch (kind) {
+    case "arrow trap": case "dart trap": {
+      g.add(cyl(0.16, 0.16, 0.02, dark, 0, 0.01, 0, 8));
+      for (const a of [0, 1.6, 3.2]) {
+        const s = cyl(0.012, 0.012, 0.32, wood, Math.sin(a) * 0.05, 0.12, Math.cos(a) * 0.05, 4);
+        s.rotation.set(0.5 * Math.cos(a), 0, 0.5 * Math.sin(a)); g.add(s);
+        const tip = cone(0.025, 0.06, metal, Math.sin(a) * 0.12, 0.27, Math.cos(a) * 0.12, 4); tip.rotation.copy(s.rotation); g.add(tip);
+      }
+      if (kind === "dart trap") g.add(ball(0.03, mat(0x60c040), 0, 0.03, 0));
+      break;
+    }
+    case "squeaky board": {
+      const b = box(0.7, 0.04, 0.22, mat(0xa08050), 0, 0.02, 0); b.rotation.y = 0.4; b.rotation.z = 0.05; g.add(b);
+      break;
+    }
+    case "bear trap": {
+      for (const s of [-1, 1]) {
+        const jaw = new THREE.Group(); jaw.position.set(0, 0.03, s * 0.02);
+        jaw.add(box(0.5, 0.03, 0.04, metal, 0, 0, s * 0.12));
+        for (let i = -2; i <= 2; i++) jaw.add(cone(0.025, 0.08, metal, i * 0.1, 0.05, s * 0.1, 3));
+        jaw.rotation.x = s * 0.5; g.add(jaw);
+      }
+      g.add(cyl(0.08, 0.08, 0.02, metal, 0, 0.01, 0, 8));
+      break;
+    }
+    case "pit": case "land mine": {
+      if (kind === "pit") { g.add(cyl(0.4, 0.3, 0.03, dark, 0, 0.012, 0, 10)); for (let i = 0; i < 6; i++) { const a = i * 1.05; g.add(box(0.12, 0.05, 0.1, mat(0x4a3a2a), Math.sin(a) * 0.4, 0.02, Math.cos(a) * 0.4)); } }
+      else { g.add(cyl(0.12, 0.15, 0.06, mat(0x5a5a4a, { metal: 0.6 }), 0, 0.03, 0, 10)); g.add(ball(0.025, mat(0xff2020, { glow: 0xff0000, glowI: 2 }), 0, 0.07, 0)); }
+      break;
+    }
+    case "sleeping gas trap": {
+      g.add(cyl(0.18, 0.18, 0.03, metal, 0, 0.015, 0, 8));
+      for (let i = -1; i <= 1; i++) g.add(box(0.26, 0.035, 0.03, dark, 0, 0.02, i * 0.07));
+      for (let i = 0; i < 3; i++) g.add(ball(0.06 + i * 0.02, mat(0xb090f0, { glow: 0x8060d0, glowI: 0.5 }), (i - 1) * 0.05, 0.12 + i * 0.1, 0));
+      break;
+    }
+    case "teleport trap": case "magic trap": {
+      const c = kind === "teleport trap" ? 0xd060ff : 0x60c0ff;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.025, 6, 20), mat(c, { glow: c, glowI: 2.5 }));
+      ring.rotation.x = Math.PI / 2; ring.position.y = 0.02; g.add(ring);
+      for (let i = 0; i < 5; i++) { const a = i * 1.257; g.add(box(0.06, 0.01, 0.06, mat(c, { glow: c, glowI: 2 }), Math.sin(a) * 0.2, 0.015, Math.cos(a) * 0.2)); }
+      g.userData.turn = true;
+      break;
+    }
+    case "trap door": {
+      g.add(box(0.7, 0.03, 0.7, wood, 0, 0.015, 0));
+      for (const z of [-0.2, 0, 0.2]) g.add(box(0.72, 0.035, 0.04, mat(0x4a2e16), 0, 0.02, z));
+      g.add(ball(0.04, metal, 0.25, 0.04, 0));
+      break;
+    }
+    case "fire trap": {
+      g.add(cyl(0.3, 0.3, 0.02, mat(0x3a1a0a), 0, 0.01, 0, 10));
+      for (let i = 0; i < 6; i++) { const a = i * 1.047; g.add(box(0.05, 0.012, 0.14, mat(0xff6020, { glow: 0xff4000, glowI: 2.5 }), Math.sin(a) * 0.2, 0.02, Math.cos(a) * 0.2)); }
+      break;
+    }
+  }
+  return g;
+}

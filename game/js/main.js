@@ -34,7 +34,7 @@ const ui = new UI({
 });
 let skipFly = null; // a dragged card is already where it was dropped
 
-function canAct() { return started && !autoplay && !game.over && game.p.para <= 0; }
+function canAct() { return started && !autoplay && !game.over && game.p.para <= 0 && !journalOpen; }
 
 function useCard(uid, dir) {
   const it = game.inv.find((i) => i.uid === uid);
@@ -133,6 +133,8 @@ addEventListener("keydown", (e) => {
   if (autoplay) return;
   const k = e.key.toLowerCase();
   if (!started) { if (k === "enter") { e.preventDefault(); begin(); } return; }
+  if (journalOpen) { if (k === "j" || k === "escape") toggleJournal(false); return; }
+  if (k === "j" && !game.over) { toggleJournal(true); return; }
   if (game.over) { if (endShown && (k === "enter" || k === " ")) restart(); return; }
   if (game.pendingIdentify) {
     if (k === "escape") { game.identifyRandom(); after(); return; }
@@ -166,6 +168,16 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("wheel", (e) => view.wheel(e.deltaY), { passive: true });
 addEventListener("contextmenu", (e) => e.preventDefault());
+
+let journalOpen = false;
+function toggleJournal(on) {
+  journalOpen = on;
+  if (on) ui.renderJournal(game);
+  ui.showOverlay("journal", on);
+}
+document.getElementById("journal-btn").addEventListener("click", () => { if (started && !autoplay && !game.over) toggleJournal(!journalOpen); });
+document.getElementById("j-close").addEventListener("click", () => toggleJournal(false));
+document.getElementById("journal").addEventListener("pointerdown", (e) => { if (e.target.id === "journal") toggleJournal(false); });
 
 function begin() {
   started = true;

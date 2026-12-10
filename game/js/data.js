@@ -289,8 +289,8 @@ export const ROLES = [
   { id: "samurai", name: "Samurai", hp: 16, abil: 1, intr: ["speed"], color: 0x9a2a3a,
     desc: "A swift swordmaster from a distant land.", perk: "Fast · keen katana",
     kit: [["katana", { equip: true }], ["studded leather armor", { equip: true }], ["dagger", { qty: 3 }], ["travel bread", { qty: 2 }]] },
-  { id: "rogue", name: "Rogue", hp: 14, abil: 0, intr: ["thrower"], color: 0x3a3a3a,
-    desc: "A sneak who never runs out of knives.", perk: "Throws with deadly aim",
+  { id: "rogue", name: "Rogue", hp: 14, abil: 0, intr: ["thrower", "searching"], color: 0x3a3a3a,
+    desc: "A sneak who never runs out of knives.", perk: "Throws with deadly aim · finds traps",
     kit: [["short sword", { equip: true }], ["dagger", { qty: 8, ench: 1 }], ["leather armor", { equip: true }], ["potion of sickness", { qty: 2 }], ["food ration", {}]] },
   { id: "wizard", name: "Wizard", hp: 11, abil: 0, intr: [], color: 0x5a3aa0,
     desc: "Frail, but steeped in magic.", perk: "Starts with a wand, a ring and magic",
@@ -301,8 +301,8 @@ export const ROLES = [
   { id: "healer", name: "Healer", hp: 12, abil: 0, intr: ["poisonres"], color: 0xf0f0f0, gold: 500,
     desc: "A physician with a bag full of potions.", perk: "Poison resistant · rich",
     kit: [["dagger", { equip: true }], ["leather gloves", { equip: true, ench: 1 }], ["potion of healing", { qty: 4 }], ["potion of extra healing", { qty: 3 }], ["wand of sleep", {}], ["apple", { qty: 3 }]] },
-  { id: "archeologist", name: "Archeologist", hp: 14, abil: 0, intr: ["speed"], color: 0x8a6a3a,
-    desc: "An explorer who digs through anything.", perk: "Fast · wand of digging",
+  { id: "archeologist", name: "Archeologist", hp: 14, abil: 0, intr: ["speed", "searching"], color: 0x8a6a3a,
+    desc: "An explorer who digs through anything.", perk: "Fast · finds traps · wand of digging",
     kit: [["dagger", { equip: true, ench: 2 }], ["leather armor", { equip: true }], ["leather cap", { equip: true }], ["wand of digging", {}], ["scroll of magic mapping", {}], ["food ration", { qty: 2 }]] },
 ];
 
@@ -343,4 +343,68 @@ export const GIFT_TEXT = {
   fireres: ["You feel a momentary chill.", "Fire resistant"],
   coldres: ["You feel full of hot air.", "Cold resistant"],
   shockres: ["Your health currently feels amplified!", "Shock resistant"],
+};
+
+// ------------------------------------------------------------ death drops --
+// What monsters carry and drop when killed: items: [[id, chance], ...], gold: [dice, sides] (chance 1 unless goldP).
+// Humanoids not listed sometimes drop a random item; animals only drop what is listed.
+export const DEATH_DROPS = {
+  "kobold": { items: [["dagger", 0.25]] },
+  "large kobold": { items: [["dagger", 0.3], ["leather cap", 0.1]] },
+  "goblin": { items: [["dagger", 0.25], ["leather cap", 0.15]] },
+  "hobgoblin": { items: [["axe", 0.2], ["leather armor", 0.15]], gold: [1, 20], goldP: 0.4 },
+  "hill orc": { items: [["axe", 0.3], ["leather cap", 0.25], ["ring mail", 0.12], ["food ration", 0.2]], gold: [2, 20], goldP: 0.5 },
+  "gnome": { items: [["dagger", 0.15], ["apple", 0.2]], gold: [1, 15], goldP: 0.4 },
+  "gnome lord": { items: [["dagger", 0.25], ["wand of digging", 0.06]], gold: [2, 15], goldP: 0.5 },
+  "gnome king": { items: [["war hammer", 0.4], ["*ring", 0.2]], gold: [4, 25] },
+  "dwarf": { items: [["iron helm", 0.5], ["axe", 0.3], ["wand of digging", 0.12], ["low boots", 0.2]], gold: [2, 20], goldP: 0.5 },
+  "dwarf lord": { items: [["iron helm", 0.6], ["battle-axe", 0.3], ["wand of digging", 0.2], ["iron shoes", 0.2]], gold: [3, 25] },
+  "homunculus": { items: [["*potion", 0.15]] },
+  "imp": { items: [["*scroll", 0.15]] },
+  "leprechaun": { items: [], gold: [6, 40] },
+  "zombie": { items: [["leather cloak", 0.1]] },
+  "mummy": { items: [["leather cloak", 0.5]] },
+  "ogre": { items: [["morning star", 0.35], ["mace", 0.25]], gold: [4, 30] },
+  "troll": { items: [["two-handed sword", 0.15], ["food ration", 0.3]], gold: [3, 30], goldP: 0.5 },
+  "hill giant": { items: [["*ring", 0.1]], gold: [6, 30] },
+  "vampire": { items: [["cloak of displacement", 0.25], ["*potion", 0.3]], gold: [3, 40] },
+  "lich": { items: [["*wand", 0.6], ["*scroll", 0.5], ["*amulet", 0.25]], gold: [5, 40] },
+  "minotaur": { items: [["battle-axe", 0.3]] },
+  "stone golem": { items: [], gold: [3, 10], goldP: 0.3 },
+  "white dragon": { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] },
+  "red dragon": { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] },
+  "blue dragon": { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] },
+};
+
+// ----------------------------------------------------------------- traps --
+// Hidden until stepped on or found by searching (resting next to them).
+export const TRAPS = [
+  { id: "arrow trap", min: 1, prob: 8, color: 0x8a6a4a, desc: "Shoots an arrow at whoever steps on it." },
+  { id: "dart trap", min: 1, prob: 6, color: 0x6a8a4a, desc: "Fires a dart that may be poisoned." },
+  { id: "squeaky board", min: 1, prob: 6, color: 0xa08050, desc: "Squeaks loudly and wakes the monsters." },
+  { id: "bear trap", min: 1, prob: 6, color: 0x9aa0a8, desc: "Steel jaws that hold you in place for a while." },
+  { id: "pit", min: 1, prob: 6, color: 0x2a1a10, desc: "You fall in, get hurt and must climb out." },
+  { id: "sleeping gas trap", min: 2, prob: 5, color: 0x9a70d0, desc: "A cloud of gas puts you to sleep." },
+  { id: "teleport trap", min: 2, prob: 4, color: 0xd060ff, desc: "Whisks you away to somewhere else on the level." },
+  { id: "trap door", min: 2, prob: 4, color: 0x6a4424, desc: "Drops you down to the next level." },
+  { id: "magic trap", min: 4, prob: 3, color: 0x60c0ff, desc: "Something unpredictable happens." },
+  { id: "fire trap", min: 5, prob: 3, color: 0xff6020, desc: "A tower of flame erupts. Scrolls may burn." },
+  { id: "land mine", min: 7, prob: 3, color: 0x7a7a6a, desc: "Explodes for heavy damage and wounds your legs." },
+];
+
+// Readable names for intrinsics (race, role, corpses).
+export const INTRINSICS = {
+  poisonres: ["Poison resistance", "Poison and poisonous food barely hurt you."],
+  sleepres: ["Sleep resistance", "Sleeping gas and potions can't put you to sleep."],
+  keen: ["Keen eyes", "You see farther in the dark."],
+  displace: ["Displacement", "Monsters often miss you."],
+  speed: ["Speed", "You are intrinsically fast."],
+  thrower: ["Expert thrower", "Thrown weapons hit more often and harder."],
+  bucsight: ["Holy sight", "You see whether items are blessed or cursed."],
+  searching: ["Searching", "You notice hidden traps around you by yourself."],
+  teleportitis: ["Teleportitis", "Now and then you teleport without warning."],
+  freeaction: ["Free action", "Paralysis and gazes can't hold you."],
+  fireres: ["Fire resistance", "Fire hurts you much less."],
+  coldres: ["Cold resistance", "Cold hurts you much less."],
+  shockres: ["Shock resistance", "Lightning hurts you much less."],
 };

@@ -1,7 +1,7 @@
 // Game rules: the hero, monsters, items, turns. No rendering here: the view
 // reads the state and plays the one-shot effects queued in `game.fx`.
 import {
-  RACES, ROLES, CORPSE_FX, GIFT_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
+  RACES, ROLES, DEATH_DROPS, TRAPS, CORPSE_FX, GIFT_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
   makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle,
 } from "./data.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, WALL, CORRIDOR } from "./dungeon.js";
@@ -98,6 +98,7 @@ export class Game {
     this.log = [];
     this.looks = makeAppearances();
     this.known = new Set();
+    this.knownTraps = new Set();
     this.turn = 0;
     this.over = false;
     this.pendingIdentify = 0;
@@ -109,7 +110,7 @@ export class Game {
     this.p = {
       uid: "P", x: 0, y: 0, hp: role.hp + race.hp, maxhp: role.hp + race.hp, lvl: 1, xp: 0, gold: role.gold || 0, nutrition: 900, abil: role.abil,
       intr: [...race.intr, ...role.intr], natAC: race.nat || 0,
-      conf: 0, blind: 0, para: 0, fast: 0, strangle: 0, sick: 0, held: null, faced: [0, 1], kills: 0,
+      conf: 0, blind: 0, para: 0, fast: 0, strangle: 0, sick: 0, trapped: 0, held: null, faced: [0, 1], kills: 0,
     };
     this.depth = 1;
     this.newLevel(1);
@@ -138,8 +139,9 @@ export class Game {
     this.depth = depth;
     this.maxDepth = Math.max(this.maxDepth, depth);
     const L = this.level = new Level(depth);
+    L.traps = [];
     [this.p.x, this.p.y] = L.start;
-    this.p.held = null;
+    this.p.held = null; this.p.trapped = 0;
     const final = depth >= MAX_DEPTH;
     if (final) {
       // no way further down: the Hollow King waits where the stairs would be
@@ -155,12 +157,13 @@ export class Game {
       const [x, y] = L.randomFloor();
       L.items.push({ x, y, item: this.randomItem() });
     }
+    this.placeTraps();
     const nGold = 3 + rn(3);
     for (let i = 0; i < nGold; i++) {
       const [x, y] = L.randomFloor();
       L.gold.push({ x, y, amount: dice(depth + 2, 25) });
     }
-    if (depth > 1) this.msg(final ? `You reach the bottom of the caves (level ${depth}). Something ancient stirs.` : `You climb down to cave level ${depth}.`, final ? "bad" : "");
+    if (depth > 1) this.msg(final ? `You reach the bottom of the dungeon (level ${depth}). Something ancient stirs.` : `You climb down to dungeon level ${depth}.`, final ? "bad" : "");
     this.emit({ t: "level" });
   }
 
@@ -330,6 +333,11 @@ export class Game {
       if (p.conf > 0) { this.msg("You stumble into the rock."); return true; }
       return false;
     }
+    if (p.trapped > 0) {
+      p.trapped--;
+      this.msg(p.trapped ? (p.trapKind === "pit" ? "You are still in a pit." : "You are caught in a bear trap.") : (p.trapKind === "pit" ? "You crawl to the edge of the pit." : "You pull your foot out of the bear trap."));
+      return true;
+    }
     if (p.held) {
       const h = L.monsters.find((o) => o.uid === p.held && o.hp > 0);
       if (h && cheb(h.x, h.y, p.x, p.y) <= 1) { this.msg(`You are stuck to the ${h.def.n}!`, "bad"); return true; }
@@ -337,6 +345,8 @@ export class Game {
     }
     this.emit({ t: "move", who: "P", from: [p.x, p.y], to: [nx, ny] });
     p.x = nx; p.y = ny;
+    const trap = this.trapAt(nx, ny);
+    if (trap) { const d0 = this.depth; this.springTrap(trap); if (this.over || this.depth !== d0) return true; }
     this.arrive();
     return true;
   }
@@ -356,7 +366,8 @@ export class Game {
     if (L.tile(p.x, p.y) === STAIRS) this.msg("There is a staircase down here. Press Enter to descend.", "hint");
   }
 
-  rest() { return true; }
+  // Waiting a turn also searches the squares around you.
+  rest() { this.search(0.3); return true; }
 
   descend() {
     if (this.level.tile(this.p.x, this.p.y) !== STAIRS) { this.msg("There are no stairs here."); return false; }
@@ -886,6 +897,121 @@ export class Game {
     if (n === "newt") this.msg("You feel a mild buzz.");
   }
 
+  // --------------------------------------------------------------- traps ----
+  trapAt(x, y) { return this.level.traps.find((t) => t.x === x && t.y === y); }
+
+  placeTraps() {
+    const L = this.level, d = this.depth;
+    const pool = TRAPS.filter((t) => t.min <= d && !(t.id === "trap door" && d >= MAX_DEPTH));
+    const n = 2 + Math.floor(d * 0.6) + rn(2);
+    for (let i = 0; i < n; i++) {
+      for (let tries = 0; tries < 50; tries++) {
+        const x = rn(L.w), y = rn(L.h), t = L.tile(x, y);
+        if ((t !== FLOOR && t !== CORRIDOR) || cheb(x, y, ...L.start) < 4 || this.trapAt(x, y)) continue;
+        if (L.items.some((it) => it.x === x && it.y === y)) continue;
+        L.traps.push({ x, y, kind: weighted(pool).id, seen: false });
+        break;
+      }
+    }
+  }
+
+  discoverTrap(t, quiet = false) {
+    if (t.seen) return;
+    t.seen = true;
+    this.knownTraps.add(t.kind);
+    if (!quiet) this.msg(`You find ${/^[aeiou]/.test(t.kind) ? "an" : "a"} ${t.kind}.`, "hint");
+    this.emit({ t: "trap", x: t.x, y: t.y });
+  }
+
+  // Look for hidden traps next to you. chance per trap.
+  search(chance) {
+    const p = this.p;
+    for (const t of this.level.traps) if (!t.seen && cheb(t.x, t.y, p.x, p.y) <= 1 && rand() < chance) this.discoverTrap(t);
+  }
+
+  // The hero steps onto a trap.
+  springTrap(t) {
+    const p = this.p, wasSeen = t.seen;
+    if (wasSeen && t.kind !== "trap door" && t.kind !== "teleport trap" && rand() < 0.5) { this.msg(`You escape ${/^[aeiou]/.test(t.kind) ? "an" : "a"} ${t.kind}.`); return; }
+    this.discoverTrap(t, true);
+    this.emit({ t: "trap", x: t.x, y: t.y, sprung: true, kind: t.kind });
+    switch (t.kind) {
+      case "arrow trap":
+        if (rand() < 0.75 - (10 - this.ac()) * 0.03) { this.msg("An arrow shoots out at you! You are hit by an arrow.", "bad"); this.hurtPlayer(rnd(6), "an arrow trap"); }
+        else this.msg("An arrow shoots out at you! It misses.");
+        break;
+      case "dart trap":
+        if (rand() < 0.75 - (10 - this.ac()) * 0.03) {
+          this.msg("A little dart shoots out at you! You are hit by a little dart.", "bad");
+          this.hurtPlayer(rnd(3), "a dart trap");
+          if (rand() < 0.3 && !this.over) { if (this.poisonRes()) this.msg("The dart was poisoned! The poison doesn't seem to affect you."); else { this.msg("The dart was poisoned!", "bad"); this.hurtPlayer(rnd(8), "a poisoned dart"); } }
+        } else this.msg("A little dart shoots out at you! It misses.");
+        break;
+      case "squeaky board":
+        this.msg("A board beneath you squeaks loudly.", "bad");
+        for (const m of this.level.monsters) if (cheb(m.x, m.y, p.x, p.y) < 20) { m.asleep = false; m.aware = true; }
+        break;
+      case "bear trap":
+        this.msg("A bear trap closes on your foot!", "bad");
+        this.hurtPlayer(rnd(4), "a bear trap"); p.trapped = 4 + rn(4); p.trapKind = "bear trap";
+        break;
+      case "pit":
+        this.msg("There is a pit here. You fall into the pit!", "bad");
+        this.hurtPlayer(rnd(6), "falling into a pit"); p.trapped = 3 + rn(3); p.trapKind = "pit";
+        break;
+      case "sleeping gas trap":
+        if (this.has("sleepres") || this.has("freeaction")) this.msg("You are enveloped in a cloud of gas! You don't feel sleepy.");
+        else { this.msg("A cloud of gas puts you to sleep!", "bad"); p.para += 4 + rnd(8); }
+        break;
+      case "teleport trap": this.teleportPlayer(); break;
+      case "trap door":
+        this.msg("A trap door opens up under you! You fall through...", "bad");
+        this.newLevel(this.depth + 1);
+        break;
+      case "magic trap": {
+        const r = rand();
+        if (r < 0.35) { this.msg("You are momentarily blinded by a flash of light! You hear a deafening roar!", "bad"); p.blind += rnd(5); for (let i = 0; i < 2; i++) this.spawnRandomMonster(false, [p.x, p.y]); }
+        else if (r < 0.65) { this.msg("You feel oddly refreshed.", "good"); this.heal(rnd(10) + 5); }
+        else if (r < 0.85) { this.msg("Your pack shakes violently!"); }
+        else { this.msg("A tower of sparks erupts around you!", "bad"); this.hurtPlayer(rnd(8), "a magic trap"); }
+        break;
+      }
+      case "fire trap": {
+        let dmg = dice(2, 4) + 2;
+        if (this.has("fireres")) { dmg = 1; this.msg("A tower of flame erupts from the floor! It feels mildly warm."); }
+        else this.msg("A tower of flame erupts from the floor!", "bad");
+        this.hurtPlayer(dmg, "a fire trap");
+        const sc = this.inv.filter((i) => i.def.cat === "scroll");
+        if (sc.length && rand() < 0.5 && !this.has("fireres")) { const s = pick(sc); this.msg(`Your ${this.baseName({ ...s, qty: 1 })} catches fire and burns!`, "bad"); this.removeOne(s); }
+        break;
+      }
+      case "land mine":
+        this.msg("KAABLAMM!!! You triggered a land mine!", "bad");
+        this.hurtPlayer(rnd(16) + 4, "a land mine");
+        p.trapped = 3; p.trapKind = "pit"; t.kind = "pit"; this.knownTraps.add("pit");
+        break;
+    }
+  }
+
+  // A monster steps onto a trap (monsters mostly know where they are).
+  monsterTrap(m, t) {
+    const L = this.level, seen = !!L.lit[L.idx(m.x, m.y)], n = m.def.n;
+    if (m.def.fx?.fly && (t.kind === "pit" || t.kind === "bear trap" || t.kind === "trap door" || t.kind === "land mine")) return;
+    if (seen) this.discoverTrap(t, true);
+    const say = (s, k = "") => { if (seen) this.msg(s, k); };
+    switch (t.kind) {
+      case "arrow trap": case "dart trap": say(`The ${n} is hit by a${t.kind === "arrow trap" ? "n arrow" : " dart"}!`); this.hurtMonster(m, rnd(6), "killed"); break;
+      case "bear trap": say(`The ${n} is caught in a bear trap!`); m.trappedT = 4 + rn(4); break;
+      case "pit": say(`The ${n} falls into a pit!`); this.hurtMonster(m, rnd(6), "killed"); m.trappedT = 3 + rn(3); break;
+      case "sleeping gas trap": say(`The ${n} falls asleep in a cloud of gas.`); m.sleepT = 6 + rnd(10); break;
+      case "teleport trap": { const [x, y] = L.randomFloor((x2, y2) => !this.occupied(x2, y2)); this.emit({ t: "teleport", who: m.uid }); m.x = x; m.y = y; say(`The ${n} vanishes!`); break; }
+      case "trap door": say(`The ${n} falls through a trap door!`); this.emit({ t: "die", who: m.uid }); L.monsters = L.monsters.filter((o) => o !== m); break;
+      case "fire trap": say(`A tower of flame engulfs the ${n}!`); this.hurtMonster(m, dice(2, 4) + 2, "burned"); break;
+      case "land mine": say(`KAABLAMM!!! The ${n} triggers a land mine!`, "bad"); this.hurtMonster(m, rnd(16) + 4, "killed"); t.kind = "pit"; break;
+      case "squeaky board": say(`A board beneath the ${n} squeaks loudly.`); break;
+    }
+  }
+
   teleportPlayer() {
     const [x, y] = this.level.randomFloor((x2, y2) => !this.occupied(x2, y2));
     this.p.x = x; this.p.y = y; this.p.held = null;
@@ -952,9 +1078,31 @@ export class Game {
       L.items.push({ x: m.x, y: m.y, item: c, dropped: true });
     }
     if (m.carries) { L.items.push({ x: m.x, y: m.y, item: m.carries }); this.msg("Something glitters where it fell...", "gold"); }
-    else if (rand() < 0.12 + lv * 0.01) L.items.push({ x: m.x, y: m.y, item: this.randomItem() });
+    this.deathDrops(m);
     if (p.held === m.uid) p.held = null;
     L.monsters = L.monsters.filter((o) => o !== m);
+  }
+
+  // Monsters drop what they carried: weapons, armor, gold... (see DEATH_DROPS).
+  deathDrops(m) {
+    const L = this.level, d = m.def, table = DEATH_DROPS[d.n];
+    const dropped = [];
+    const make = (id) => {
+      if (id === "*any") return this.randomItem();
+      if (id.startsWith("*")) { const cat = id.slice(1); return this.makeItem(weighted(ITEMS.filter((i) => i.cat === cat))); }
+      return this.makeItem(ITEM[id]);
+    };
+    if (table) {
+      for (const [id, chance] of table.items) if (rand() < chance) dropped.push(make(id));
+      if (table.gold && rand() < (table.goldP ?? 1)) {
+        const amount = dice(...table.gold);
+        const g = L.gold.find((o) => o.x === m.x && o.y === m.y);
+        if (g) g.amount += amount; else L.gold.push({ x: m.x, y: m.y, amount });
+        if (L.lit[L.idx(m.x, m.y)]) this.msg(`The ${d.n} drops ${amount} gold pieces.`, "gold");
+      }
+    } else if (d.b === "humanoid" && rand() < 0.1 + d.lv * 0.01) dropped.push(this.randomItem());
+    for (const it of dropped) L.items.push({ x: m.x, y: m.y, item: it, dropped: true });
+    if (dropped.length && L.lit[L.idx(m.x, m.y)]) this.msg(`The ${d.n} drops ${dropped.map((it) => this.itemName(it, true)).join(" and ")}.`, "gold");
   }
 
   gainXp(n) {
@@ -1061,6 +1209,7 @@ export class Game {
     if (m.hp <= 0) return;
     if (fx.regen && m.hp < m.maxhp) m.hp++;
     if (m.sleepT > 0) { m.sleepT--; return; }
+    if (m.trappedT > 0) { m.trappedT--; if (cheb(m.x, m.y, this.p.x, this.p.y) === 1 && m.def.at[0]) this.monsterHits(m); return; }
     if (m.conf > 0) { m.conf--; if (rand() < 0.6) { this.stepMonster(m, () => rand()); return; } }
     if (m.blindT > 0) { m.blindT--; m.aware = false; }
     const dist = cheb(m.x, m.y, p.x, p.y);
@@ -1109,6 +1258,7 @@ export class Game {
     for (const [dx, dy] of DIR8) {
       const nx = m.x + dx, ny = m.y + dy;
       if (!L.canStep(m.x, m.y, dx, dy) || this.occupied(nx, ny)) continue;
+      if (this.trapAt(nx, ny) && rand() < 0.8) continue; // monsters mostly know their traps
       const s = score(nx, ny);
       if (s > bestS) { bestS = s; best = [dx, dy]; }
     }
@@ -1117,6 +1267,8 @@ export class Game {
     this.emit({ t: "move", who: m.uid, from: [m.x, m.y], to: [m.x + dx, m.y + dy] });
     m.faced = [dx, dy];
     m.x += dx; m.y += dy;
+    const t = this.trapAt(m.x, m.y);
+    if (t) this.monsterTrap(m, t);
   }
 
   // ------------------------------------------------------------- turns ----
@@ -1171,6 +1323,8 @@ export class Game {
       if (p.sick === 0) { this.die(`died of food poisoning from ${p.sickCause}`); return; }
       if (p.sick % 4 === 0) this.msg(`You feel deathly sick. (${p.sick})`, "bad");
     }
+    if (this.has("searching")) this.search(0.25);
+    else this.search(0.04);
     // corpses on the floor rot away
     if (this.turn % 10 === 0) L.items = L.items.filter((fi) => !fi.item.def.corpse || CORPSE_FX[fi.item.def.corpse.n]?.fresh || this.corpseAge(fi.item) < 260);
     // new monsters now and then

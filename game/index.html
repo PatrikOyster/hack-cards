@@ -23,11 +23,11 @@
     </div>
     <div class="stats">
       <div title="Armor class (lower is better)"><i>AC</i><b id="stat-ac">0</b></div>
-      <div title="Cave level"><i>Depth</i><b id="stat-depth">1</b></div>
+      <div title="Dungeon level"><i>Depth</i><b id="stat-depth">1</b></div>
       <div title="Gold"><i>Gold</i><b id="stat-gold">0</b></div>
       <div title="Turns"><i>Turn</i><b id="stat-turn">0</b></div>
     </div>
-    <div id="chips"></div>
+    <div class="hud-row"><div id="chips"></div><button id="journal-btn" title="Journal (J)">📖 Journal <kbd>J</kbd></button></div>
   </div>
   <div id="equip" class="side-panel"></div>
   </div>
@@ -43,7 +43,7 @@
   </div>
   <div id="messages"></div>
   <div id="prompt"></div>
-  <div id="help">WASD + QEZX move/attack · Space wait · Enter descend · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · F eat / G pick up what you stand on · wheel: zoom</div>
+  <div id="help">WASD + QEZX move/attack · Space wait · Enter descend · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · F eat / G pick up what you stand on · J journal · wheel: zoom</div>
   <div id="autoplay-tag">AUTOPLAY</div>
 
   <div id="loading" class="overlay show"><div class="panel"><h1>Hack Cards</h1><p>Lighting the torches…</p></div></div>
@@ -70,6 +70,16 @@
       </ul>
       <div class="cc-buttons"><button id="cc-random" class="ghost">Random</button>
       <button id="start-btn">Begin the adventure</button></div>
+    </div>
+  </div>
+  <div id="journal" class="overlay">
+    <div class="panel journal-panel">
+      <div class="j-head"><h2 id="j-title">Journal</h2><button id="j-close" class="ghost" title="Close (J or Esc)">✕</button></div>
+      <div class="j-cols">
+        <section><h3>Abilities</h3><div id="j-intr"></div><h3>Known traps</h3><div id="j-traps"></div></section>
+        <section><h3>Discoveries</h3><div id="j-disc"></div></section>
+      </div>
+      <p class="j-foot">J or Esc to close</p>
     </div>
   </div>
   <div id="end" class="overlay">

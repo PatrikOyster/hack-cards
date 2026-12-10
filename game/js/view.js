@@ -3,7 +3,8 @@ import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { WALL, STAIRS, DIR8, DOOR, CORRIDOR } from "./dungeon.js";
 import { ROLES } from "./data.js";
-import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, mat } from "./models.js";
+import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, makeTrap, mat } from "./models.js";
+import { TRAPS } from "./data.js";
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpC = new THREE.Color();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -279,6 +280,13 @@ export class View {
       }
       o.visible = !!L.seen[L.idx(fi.x, fi.y)] && !(this.inFlight?.has(fi.item.uid));
     }
+    for (const t of L.traps || []) {
+      if (!t.seen) continue;
+      const key = "t" + t.x + "," + t.y + t.kind; keep.add(key);
+      let o = this.floorItems.get(key);
+      if (!o) { o = makeTrap(t.kind); o.position.set(t.x, 0, t.y); o.rotation.y = hash(t.x, t.y, 5) * 6.28; this.entityGroup.add(o); this.floorItems.set(key, o); }
+      o.visible = true;
+    }
     for (const g of L.gold) {
       g.id ??= Math.random();
       const key = "g" + g.id; keep.add(key);
@@ -336,6 +344,13 @@ export class View {
         break;
       }
       case "ray": this.ray(e); break;
+      case "trap": {
+        this.syncFloorItems(game);
+        const c = TRAPS.find((t) => t.id === e.kind)?.color ?? 0xff50d0;
+        if (e.sprung) { this.particles(e.x, 0.3, e.y, c, 16, 0.9); if (/fire|mine|magic|teleport|gas/.test(e.kind)) this.burst(e.x, e.y, c, 1.2); if (/mine/.test(e.kind)) this.shake = 0.5; }
+        else this.burst(e.x, e.y, 0xff60e0, 0.5);
+        break;
+      }
       case "throw": this.throwFx(game, e); break;
       case "shatter": {
         const c = e.look?.hex ?? 0xffffff, [x, y] = e.at;
@@ -519,7 +534,7 @@ export class View {
     }
 
     // items
-    for (const [, o] of this.floorItems) if (o.userData.spin) { o.rotation.y += dt; o.position.y = 0.2 + Math.sin(t * 2) * 0.08; }
+    for (const [, o] of this.floorItems) { if (o.userData.spin) { o.rotation.y += dt; o.position.y = 0.2 + Math.sin(t * 2) * 0.08; } else if (o.userData.turn) o.rotation.y += dt * 0.7; }
     if (this.stairs) this.stairs.children[this.stairs.children.length - 9].material.emissiveIntensity = 1.2 + Math.sin(t * 3) * 0.5;
 
     // dir picker
