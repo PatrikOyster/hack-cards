@@ -1,7 +1,7 @@
 // Dungeon levels: rooms joined by corridors, and field of view (shadowcasting).
 import { rand, rn, shuffle } from "./data.js";
 
-export const WALL = 0, FLOOR = 1, STAIRS = 2, DOOR = 3, CORRIDOR = 4;
+export const WALL = 0, FLOOR = 1, STAIRS = 2, DOOR = 3, CORRIDOR = 4, UPSTAIRS = 5;
 export const W = 56, H = 34;
 // Door states (for DOOR tiles): an empty doorway, an open door, closed, locked, or smashed.
 export const D_NONE = 0, D_OPEN = 1, D_CLOSED = 2, D_LOCKED = 3, D_BROKEN = 4;
@@ -121,6 +121,9 @@ function generate(L) {
     for (const r of L.rooms) { const v = ds[L.idx(r.x + (r.w >> 1), r.y + (r.h >> 1))]; if (r !== startRoom && v > fd) { fd = v; far = r; } }
     L.stairs = [far.x + rn(far.w), far.y + rn(far.h)];
     L.tiles[L.idx(...L.stairs)] = STAIRS;
+    // you arrive on the stairs up, as in NetHack
+    L.upstairs = [...L.start];
+    L.tiles[L.idx(...L.upstairs)] = UPSTAIRS;
     return;
   }
 }

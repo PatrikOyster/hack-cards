@@ -4,7 +4,7 @@ import {
   RACES, ROLES, DEATH_DROPS, TRAPS, CORPSE_FX, GIFT_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
   makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle, ATTRS,
 } from "./data.js";
-import { Level, computeFOV, DIR8, FLOOR, STAIRS, WALL, CORRIDOR, DOOR, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
+import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
 // "potion of sickness" -> "potions of sickness", "dagger" -> "daggers"
@@ -120,6 +120,7 @@ export class Game {
     this.p.attrMax = { ...this.p.attr };
     this.p.attrCap = Object.fromEntries(ATTRS.map(([k], i) => [k, race.max?.[i] ?? 18]));
     this.depth = 1;
+    this.levels = {}; this.level = null;
     this.newLevel(1);
     // starting kit: known, uncursed (unless the role says otherwise)
     const good = (cat, extra = () => true) => weighted(ITEMS.filter((i) => i.cat === cat && !i.bad && extra(i)));
@@ -142,13 +143,29 @@ export class Game {
   emit(e) { this.fx.push(e); }
 
   // ------------------------------------------------------------ levels ----
-  newLevel(depth) {
+  // Levels you leave are kept, so you can climb back to them. how: "down" (stairs down:
+  // arrive on the stairs up), "up" (arrive on the stairs down), "fall" (anywhere).
+  newLevel(depth, how = "down") {
+    if (this.level) this.levels[this.depth] = this.level;
+    const from = this.depth;
     this.depth = depth;
     this.maxDepth = Math.max(this.maxDepth, depth);
+    this.p.held = null; this.p.trapped = 0;
+    const old = this.levels[depth];
+    if (old) {
+      const L = this.level = old;
+      const at = how === "up" && L.tile(...L.stairs) === STAIRS ? L.stairs : how === "down" ? L.upstairs : L.randomFloor((x, y) => !L.monsterAt(x, y));
+      [this.p.x, this.p.y] = at;
+      // whoever stands on the stairs steps aside
+      const m = L.monsterAt(...at);
+      if (m) { const free = DIR8.map(([dx, dy]) => [at[0] + dx, at[1] + dy]).find(([x, y]) => L.open(x, y) && !L.monsterAt(x, y)); if (free) [m.x, m.y] = free; else L.monsters = L.monsters.filter((o) => o !== m); }
+      this.msg(depth < from ? `You climb up to dungeon level ${depth}.` : `You are back on dungeon level ${depth}.`);
+      this.emit({ t: "level" });
+      return;
+    }
     const L = this.level = new Level(depth);
     L.traps = [];
-    [this.p.x, this.p.y] = L.start;
-    this.p.held = null; this.p.trapped = 0;
+    [this.p.x, this.p.y] = how === "fall" ? L.randomFloor(() => true) : L.start;
     const final = depth >= MAX_DEPTH;
     if (final) {
       // no way further down: the Hollow King waits where the stairs would be
@@ -491,12 +508,23 @@ export class Game {
       if (fi.item.def.cat === "goal") return this.win();
     }
     if (L.tile(p.x, p.y) === STAIRS) this.msg("There is a staircase down here. Press Enter to descend.", "hint");
+    if (L.tile(p.x, p.y) === UPSTAIRS) this.msg(this.depth === 1 ? "There is a staircase up here, out of the dungeon." : "There is a staircase up here. Press Enter (or <) to climb.", "hint");
   }
 
   // Waiting a turn also searches the squares around you.
   rest() { this.search(0.3); return true; }
 
+  // Stairs up: back to the level above. On level 1 they lead out of the dungeon.
+  ascend() {
+    const p = this.p;
+    if (this.level.tile(p.x, p.y) !== UPSTAIRS) { this.msg("There are no stairs up here."); return false; }
+    if (this.depth === 1) { this.msg("Daylight shines down the stairs. You will not leave without the Ember Crown.", "hint"); return false; }
+    if (p.trapped) { this.msg("You are stuck and cannot climb."); return false; }
+    this.newLevel(this.depth - 1, "up");
+    return true;
+  }
   descend() {
+    if (this.level.tile(this.p.x, this.p.y) === UPSTAIRS) return this.ascend();
     if (this.has("levitation") && this.level.tile(this.p.x, this.p.y) === STAIRS) { this.msg("You are floating high above the stairs."); return false; }
     if (this.level.tile(this.p.x, this.p.y) !== STAIRS) { this.msg("There are no stairs here."); return false; }
     this.newLevel(this.depth + 1);
@@ -742,7 +770,7 @@ export class Game {
         if (b < 0 && this.depth < MAX_DEPTH) {
           const to = Math.min(MAX_DEPTH, this.depth + rnd(2));
           this.msg("You fall through a hole in reality!", "bad");
-          this.newLevel(to);
+          this.newLevel(to, "fall");
         } else this.teleportPlayer();
         break;
       case "scroll of magic mapping":
@@ -1673,7 +1701,7 @@ export class Game {
       case "teleport trap": this.teleportPlayer(); break;
       case "trap door":
         this.msg("A trap door opens up under you! You fall through...", "bad");
-        this.newLevel(this.depth + 1);
+        this.newLevel(this.depth + 1, "fall");
         break;
       case "magic trap": {
         const r = rand();

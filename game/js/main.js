@@ -270,6 +270,7 @@ addEventListener("keydown", (e) => {
   if (DIRS[k]) { e.preventDefault(); game.act("move", ...DIRS[k]); after(); return; }
   if (k === " " || k === ".") { e.preventDefault(); game.act("rest"); after(); return; }
   if (k === "enter" || k === ">") { game.act("descend"); after(); return; }
+  if (k === "<") { game.act("ascend"); after(); return; }
   if (/^[0-9]$/.test(k)) {
     const idx = (parseInt(k, 10) + 9) % 10;
     const it = ui.sortedInv(game)[idx];

@@ -1,9 +1,9 @@
 // three.js view: the cave, the hero, monsters, items and effects.
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { WALL, STAIRS, DIR8, DOOR, CORRIDOR } from "./dungeon.js";
+import { WALL, STAIRS, UPSTAIRS, DIR8, DOOR, CORRIDOR } from "./dungeon.js";
 import { ROLES } from "./data.js";
-import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, makeTrap, mat } from "./models.js";
+import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, makeUpStairs, makeTrap, mat } from "./models.js";
 import { TRAPS } from "./data.js";
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpC = new THREE.Color();
@@ -224,6 +224,12 @@ export class View {
       this.stairs.visible = false;
       this.levelGroup.add(this.stairs);
     }
+    this.upstairs = null;
+    if (L.upstairs && L.tile(...L.upstairs) === UPSTAIRS) {
+      this.upstairs = makeUpStairs(); this.upstairs.position.set(L.upstairs[0], 0, L.upstairs[1]);
+      this.upstairs.visible = false;
+      this.levelGroup.add(this.upstairs);
+    }
     // forget entities of the old level
     for (const [, r] of this.mons) r.obj.removeFromParent();
     this.mons.clear();
@@ -277,6 +283,7 @@ export class View {
       if (dirtyC && m.instanceColor) m.instanceColor.needsUpdate = true;
     }
     if (this.stairs) this.stairs.visible = !!L.seen[L.idx(...L.stairs)];
+    if (this.upstairs) this.upstairs.visible = !!L.seen[L.idx(...L.upstairs)];
     this.syncFloorItems(game);
   }
 
@@ -564,6 +571,7 @@ export class View {
 
     // items
     for (const [, o] of this.floorItems) { if (o.userData.spin) { o.rotation.y += dt; o.position.y = 0.2 + Math.sin(t * 2) * 0.08; } else if (o.userData.turn) o.rotation.y += dt * 0.7; }
+    if (this.upstairs) this.upstairs.userData.beam.material.opacity = 0.28 + Math.sin(t * 1.7) * 0.08;
     if (this.stairs) this.stairs.children[this.stairs.children.length - 9].material.emissiveIntensity = 1.2 + Math.sin(t * 3) * 0.5;
 
     // dir picker

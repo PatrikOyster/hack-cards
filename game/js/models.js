@@ -677,6 +677,25 @@ export function makeStairs() {
   return g;
 }
 
+// Stairs up: stone steps rising into a cold, pale light.
+export function makeUpStairs() {
+  const g = new THREE.Group();
+  const stone = mat(0x6a6058), edge = mat(0x857a70);
+  for (let i = 0; i < 4; i++) {
+    const h = 0.09 + i * 0.09;
+    g.add(box(0.62, h, 0.2, stone, 0, h / 2, 0.3 - i * 0.2));
+    g.add(box(0.64, 0.02, 0.05, edge, 0, h + 0.01, 0.38 - i * 0.2));
+  }
+  for (const s of [-1, 1]) g.add(box(0.06, 0.5, 0.82, mat(0x4a4038), s * 0.34, 0.25, 0));
+  const glow = mat(0xbfe4ff, { glow: 0x9ad0ff, glowI: 1.4 });
+  glow.transparent = true; glow.opacity = 0.35; glow.depthWrite = false;
+  const beam = cyl(0.22, 0.3, 1.1, glow, 0, 0.9, -0.3, 10); g.add(beam);
+  const ring = torus(0.47, 0.04, mat(0x9ad0ff, { glow: 0x60b0ff, glowI: 1.2 }), 0, 0.03, 0, 14);
+  ring.rotation.x = Math.PI / 2; g.add(ring);
+  g.userData.beam = beam;
+  return g;
+}
+
 // ----------------------------------------------------------------- traps --
 export function makeTrap(kind) {
   const g = new THREE.Group();

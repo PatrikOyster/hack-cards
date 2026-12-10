@@ -1,7 +1,7 @@
 // DOM interface: the backpack list, equipment panel, HUD, messages, minimap, overlays.
 import { itemIcon } from "./view.js";
 import { CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH, RACES, ROLES, INTRINSICS, TRAPS, ITEMS, ATTRS } from "./data.js";
-import { WALL, STAIRS, DOOR, CORRIDOR } from "./dungeon.js";
+import { WALL, STAIRS, UPSTAIRS, DOOR, CORRIDOR } from "./dungeon.js";
 import { MAX_INV } from "./game.js";
 
 const CAT_ORDER = ["goal", "weapon", "armor", "ring", "amulet", "wand", "potion", "scroll", "food"];
@@ -413,7 +413,7 @@ export class UI {
       if (!L.seen[k]) continue;
       const t = L.tiles[k];
       if (t === WALL) continue;
-      ctx.fillStyle = t === STAIRS ? "#ff9a40" : t === DOOR ? "#b0702a" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
+      ctx.fillStyle = t === STAIRS ? "#ff9a40" : t === UPSTAIRS ? "#a0ff80" : t === DOOR ? "#b0702a" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
       ctx.fillRect(x * s, y * s, s, s);
     }
     for (const it of L.items) if (L.seen[L.idx(it.x, it.y)]) { ctx.fillStyle = it.item.def.cat === "goal" ? "#ff4020" : "#7ad0ff"; ctx.fillRect(it.x * s + 1, it.y * s + 1, 2, 2); }
