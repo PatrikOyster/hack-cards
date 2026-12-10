@@ -1,0 +1,31 @@
+# Shipped as .gitignore in the starter kit (the team repository's root).
+# Keep game/vendor/ and game/thumbnail.png committed: `git archive HEAD:game`
+# only zips committed files.
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*~
+
+# Dependencies and build output (submit the built game, not these)
+node_modules/
+dist/
+build/
+
+# Submission leftovers, if they end up inside the repository
+*.zip
+stats.json
+# The stats script is a tool, not our work: keep it out of git and the stats.
+/gitstats.sh
+
+# Secrets
+.env
+.env.*
+
+# Holds the team token: never commit it
+CLAUDE.md
+.claude/
