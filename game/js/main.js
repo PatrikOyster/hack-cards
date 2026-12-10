@@ -22,6 +22,8 @@ let paraTimer = 0;
 
 const ui = new UI({
   useCard: (uid) => { if (!canAct()) return; if (pendingThrow === "card") chooseThrow(uid); else useCard(uid); },
+  eatFloor: (uid) => { if (canAct()) { game.act("eatFloor", uid); after(); } },
+  pickUp: (uid) => { if (canAct()) { game.act("pickUp", uid); after(); } },
   throwCard: (uid, dir) => { if (canAct()) throwCard(uid, dir); },
   throwDir: (x, y) => view.dirToward(x, y),
   aim: (dir) => view.setDirPicker(!!dir, dir),
@@ -146,6 +148,8 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (k === "t") { startThrow(); return; }
+  if (k === "f") { game.act("eatFloor"); after(); return; }
+  if (k === "g" || k === ",") { game.act("pickUp"); after(); return; }
   if (pendingWand) {
     if (k === "escape") { cancelWand(); return; }
     if (DIRS[k]) { const uid = pendingWand; cancelWand(); useCard(uid, DIRS[k]); }
@@ -191,6 +195,7 @@ function botTick() {
   }
   if (a.kind === "move") game.act("move", a.dx, a.dy);
   else if (a.kind === "descend") game.act("descend");
+  else if (a.kind === "eatFloor") game.act("eatFloor");
   else game.act("rest");
   after();
   const busy = game.level.monsters.some((m) => game.level.lit[game.level.idx(m.x, m.y)]);

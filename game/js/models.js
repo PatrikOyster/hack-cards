@@ -442,7 +442,7 @@ export function makeItemModel(def, looks) {
       for (const x of [-0.2, -0.12]) { const b = cyl(0.033, 0.033, 0.02, gold(), x, 0.03, 0, 6); b.rotation.z = Math.PI / 2; g.add(b); }
       break;
     }
-    case "food": foodModel(g, def); break;
+    case "food": if (def.corpse) corpseModel(g, def.corpse); else foodModel(g, def); break;
     case "goal": {
       const gm = mat(0xffb030, { metal: 0.9, rough: 0.25, glow: 0xff5010, glowI: 0.8 });
       g.add(cyl(0.2, 0.2, 0.1, gm, 0, 0.1, 0, 10));
@@ -519,6 +519,17 @@ function armorModel(g, def) {
       for (const sx of [-1, 1]) { g.add(box(0.12, 0.05, 0.16, m, sx * 0.1, 0.03, 0)); g.add(box(0.04, 0.04, 0.07, m, sx * 0.1 + sx * 0.07, 0.03, 0.04)); }
       break;
   }
+}
+
+// A dead monster lying on its side in a small pool of blood.
+function corpseModel(g, mdef) {
+  const m = makeMonster(mdef);
+  const lie = new THREE.Group(); lie.add(m);
+  lie.rotation.z = Math.PI / 2; lie.position.y = 0.12 * mdef.s;
+  if (m.userData.fly) m.position.y = 0;
+  g.add(lie);
+  const pool = cyl(0.3 * mdef.s + 0.12, 0.3 * mdef.s + 0.12, 0.01, mat(0x5a0a0a, { rough: 0.3 }), 0.1, 0.006, 0, 9);
+  g.add(pool);
 }
 
 function foodModel(g, def) {

@@ -305,3 +305,42 @@ export const ROLES = [
     desc: "An explorer who digs through anything.", perk: "Fast · wand of digging",
     kit: [["dagger", { equip: true, ench: 2 }], ["leather armor", { equip: true }], ["leather cap", { equip: true }], ["wand of digging", {}], ["scroll of magic mapping", {}], ["food ration", { qty: 2 }]] },
 ];
+
+// ---------------------------------------------------------------- corpses --
+// What eating a monster does. poison: hurts unless resistant. gift: [intrinsic, chance].
+// tainted: undead flesh, always deadly. fresh: never rots. none: leaves no corpse.
+export const CORPSE_FX = {
+  "kobold": { poison: true }, "large kobold": { poison: true },
+  "lichen": { fresh: true }, "acid blob": { acid: true, fresh: true },
+  "yellow mold": { poison: true },
+  "killer bee": { poison: true, gift: ["poisonres", 0.3] },
+  "soldier ant": { poison: true, gift: ["poisonres", 0.15] },
+  "giant beetle": { poison: true, gift: ["poisonres", 0.35] },
+  "cave spider": { poison: true },
+  "giant spider": { poison: true, gift: ["poisonres", 0.4] },
+  "garter snake": {},
+  "water moccasin": { poison: true, gift: ["poisonres", 0.25] },
+  "snake": { poison: true, gift: ["poisonres", 0.3] },
+  "cobra": { poison: true, gift: ["poisonres", 0.4] },
+  "homunculus": { poison: true, gift: ["sleepres", 0.3] },
+  "floating eye": { gift: ["keen", 1] },
+  "leprechaun": { gift: ["teleportitis", 0.5] },
+  "gelatinous cube": { acid: true, gift: ["freeaction", 0.3] },
+  "hill giant": { gift: ["strength", 1] },
+  "wraith": { gift: ["level", 1] },
+  "red dragon": { gift: ["fireres", 1] },
+  "white dragon": { gift: ["coldres", 1] },
+  "blue dragon": { gift: ["shockres", 1] },
+  "zombie": { tainted: true }, "mummy": { tainted: true }, "vampire": { tainted: true }, "lich": { tainted: true },
+  "stone golem": { none: true },
+};
+export const GIFT_TEXT = {
+  poisonres: ["You feel healthy.", "Poison resistant"],
+  sleepres: ["You feel wide awake.", "Sleep resistant"],
+  keen: ["Your eyes feel sharper. You can see farther!", "Keen eyes"],
+  teleportitis: ["You feel very jumpy.", "Teleportitis"],
+  freeaction: ["You feel limber.", "Free action"],
+  fireres: ["You feel a momentary chill.", "Fire resistant"],
+  coldres: ["You feel full of hot air.", "Cold resistant"],
+  shockres: ["Your health currently feels amplified!", "Shock resistant"],
+};

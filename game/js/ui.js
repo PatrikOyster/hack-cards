@@ -2,6 +2,7 @@
 import { itemIcon } from "./view.js";
 import { CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH } from "./data.js";
 import { WALL, STAIRS, DOOR, CORRIDOR } from "./dungeon.js";
+import { MAX_INV } from "./game.js";
 
 const CAT_ORDER = ["goal", "weapon", "armor", "ring", "amulet", "wand", "potion", "scroll", "food"];
 const $ = (id) => document.getElementById(id);
@@ -14,6 +15,21 @@ const SLOTS = [
   ["gloves", "Gloves"], ["boots", "Boots"],
   ["ringL", "Left ring"], ["ringR", "Right ring"],
 ];
+
+// Faint outlines shown in empty equipment slots.
+const P = (d) => `<svg viewBox="0 0 24 24" class="eq-ghost"><path d="${d}"/></svg>`;
+const SLOT_GHOST = {
+  head: P("M4 15c0-5 3.5-9 8-9s8 4 8 9v2H4zM10 17v3h4v-3"),
+  amulet: P("M6 3c0 6 2 9 6 10 4-1 6-4 6-10M12 13v2M9.5 18a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0"),
+  weapon: P("M19 3l-9 9M19 3h2v2l-9 9M8 12l4 4M6 18l2-2M4 20l3-3"),
+  shield: P("M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"),
+  body: P("M8 4l-4 3 2 4 2-1v10h8V10l2 1 2-4-4-3c-1 2-2 3-4 3S9 6 8 4z"),
+  cloak: P("M9 4h6l1 3 3 13H5L8 7zM9 4c1 2 5 2 6 0"),
+  gloves: P("M7 21v-9l-2-3 1-1 3 2V5h2v5V4h2v6V5h2v6l1-3h2l-2 7v6z"),
+  boots: P("M8 3h5v11l6 2v4H6v-4l2-2z"),
+  ringL: P("M7 15a5 5 0 1 0 10 0 5 5 0 1 0-10 0M10 7l2-3 2 3-2 2z"),
+  ringR: P("M7 15a5 5 0 1 0 10 0 5 5 0 1 0-10 0M10 7l2-3 2 3-2 2z"),
+};
 
 // The card face, shared by the hand, drag ghosts and the slot preview.
 function cardHTML(game, it, key = -1) {
@@ -108,7 +124,9 @@ export class UI {
     for (const [uid] of this.rows) if (!keep.has(uid)) { this.rows.delete(uid); if (this.hover === uid) this.hover = null; }
     if (!inv.length) { const e = document.createElement("div"); e.className = "inv-empty"; e.textContent = "Your backpack is empty."; nodes.push(e); }
     this.list.replaceChildren(...nodes);
-    $("inv-count").textContent = inv.length;
+    $("inv-count").textContent = `${game.inv.length}/${MAX_INV}`;
+    $("inv-count").classList.toggle("full", game.inv.length >= MAX_INV);
+    this.renderFloor(game);
     document.body.classList.toggle("picking-id", !!game.pendingIdentify);
     this.layout();
     this.renderEquip(game);
@@ -125,13 +143,35 @@ export class UI {
   }
 
   // --------------------------------------------------------- equipment ----
+  // What lies under the hero (corpses mostly): eat it there or pick it up.
+  renderFloor(game) {
+    const el = $("floor"), here = game.over ? [] : game.floorHere();
+    const sig = here.map((f) => f.item.uid + (f.item.def.corpse ? game.freshness(f.item) : "")).join() + "|" + game.inv.length;
+    if (el.dataset.sig === sig) return;
+    el.dataset.sig = sig;
+    el.classList.toggle("show", here.length > 0);
+    if (!here.length) { el.replaceChildren(); return; }
+    const head = document.createElement("div");
+    head.className = "inv-title"; head.textContent = "On the floor";
+    const rows = here.slice(0, 3).map((f) => {
+      const it = f.item, info = game.cardInfo(it);
+      const row = document.createElement("div");
+      row.className = "floor-row"; row.dataset.cat = it.def.cat;
+      const fresh = it.def.corpse ? game.freshness(it) : "";
+      row.innerHTML = `<img class="inv-art" src="${itemIcon(it.def, game.looks)}" alt=""><div class="inv-text"><div class="inv-name">${info.full}</div><div class="inv-sub ${fresh}">${info.stat || ""}${game.heavy(it) ? " · too heavy to lift" : ""}</div></div>`;
+      if (it.def.cat === "food") { const b = document.createElement("button"); b.textContent = "Eat"; b.title = "F"; b.onclick = () => this.h.eatFloor(it.uid); row.append(b); }
+      if (!game.heavy(it)) { const b = document.createElement("button"); b.textContent = "Take"; b.title = "G"; b.className = "ghost"; b.disabled = !game.canCarry(it); b.onclick = () => this.h.pickUp(it.uid); row.append(b); }
+      return row;
+    });
+    el.replaceChildren(head, ...rows);
+  }
+
   buildEquipPanel() {
     const panel = $("equip");
     panel.innerHTML = `<div class="eq-title">Equipment</div><div class="eq-grid">${SLOTS.map(([s, label]) => `
       <div class="eq-slot empty" data-slot="${s}">
-        <div class="eq-icon"></div>
-        <div class="eq-text"><div class="eq-label">${label}</div><div class="eq-name">—</div></div>
-        <div class="eq-stat"></div>
+        <div class="eq-icon">${SLOT_GHOST[s]}</div>
+        <div class="eq-text"><div class="eq-top"><span class="eq-label">${label}</span><span class="eq-stat"></span></div><div class="eq-name"></div></div>
       </div>`).join("")}</div>`;
     this.slotEls = {};
     for (const el of panel.querySelectorAll(".eq-slot")) {
@@ -155,8 +195,8 @@ export class UI {
       el.classList.remove("cursed", "blessed");
       if (!it) {
         delete el.dataset.cat;
-        el.querySelector(".eq-icon").innerHTML = "";
-        el.querySelector(".eq-name").textContent = "—";
+        el.querySelector(".eq-icon").innerHTML = SLOT_GHOST[slot];
+        el.querySelector(".eq-name").textContent = "";
         el.querySelector(".eq-stat").textContent = "";
         continue;
       }
@@ -336,6 +376,7 @@ export class UI {
     if (p.para) chips.push(["Can't move", "bad"]);
     if (p.held) chips.push(["Stuck", "bad"]);
     if (p.strangle) chips.push([`Choking ${p.strangle}`, "bad"]);
+    if (p.sick) chips.push([`Food poisoning ${p.sick}`, "bad"]);
     if (game.speed() > 12) chips.push(["Fast", "ok"]);
     $("chips").innerHTML = chips.map(([t, c]) => `<span class="chip ${c}">${t}</span>`).join("");
   }

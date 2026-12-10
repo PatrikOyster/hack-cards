@@ -1,7 +1,7 @@
 // Game rules: the hero, monsters, items, turns. No rendering here: the view
 // reads the state and plays the one-shot effects queued in `game.fx`.
 import {
-  RACES, ROLES, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
+  RACES, ROLES, CORPSE_FX, GIFT_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
   makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle,
 } from "./data.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, WALL, CORRIDOR } from "./dungeon.js";
@@ -9,6 +9,13 @@ import { Level, computeFOV, DIR8, FLOOR, STAIRS, WALL, CORRIDOR } from "./dungeo
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
 // "potion of sickness" -> "potions of sickness", "dagger" -> "daggers"
 const plural = (s) => { const m = s.match(/^(.*?)( of .*| "[^"]*")$/); const pl = (w) => /holy water$/.test(w) ? "flasks of " + w : w.endsWith("water") ? w : w.endsWith("s") ? w : w + "s"; return m ? pl(m[1]) + m[2] : pl(s); };
+export const MAX_INV = 50;
+// One food "item" per kind of monster, made on first use.
+const corpseDefs = new Map();
+export function corpseDef(m) {
+  if (!corpseDefs.has(m.n)) corpseDefs.set(m.n, { id: m.n + " corpse", cat: "food", name: m.n + " corpse", nutrition: Math.round(20 + 380 * m.s * m.s + m.lv * 20), corpse: m, shape: "corpse" });
+  return corpseDefs.get(m.n);
+}
 const cheb = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -102,7 +109,7 @@ export class Game {
     this.p = {
       uid: "P", x: 0, y: 0, hp: role.hp + race.hp, maxhp: role.hp + race.hp, lvl: 1, xp: 0, gold: role.gold || 0, nutrition: 900, abil: role.abil,
       intr: [...race.intr, ...role.intr], natAC: race.nat || 0,
-      conf: 0, blind: 0, para: 0, fast: 0, strangle: 0, held: null, faced: [0, 1], kills: 0,
+      conf: 0, blind: 0, para: 0, fast: 0, strangle: 0, sick: 0, held: null, faced: [0, 1], kills: 0,
     };
     this.depth = 1;
     this.newLevel(1);
@@ -110,7 +117,7 @@ export class Game {
     const good = (cat, extra = () => true) => weighted(ITEMS.filter((i) => i.cat === cat && !i.bad && extra(i)));
     for (const [id, o] of role.kit) {
       const def = id === "*potion" ? good("potion", (i) => i.id !== "potion of water" && i.id !== "potion of booze") : id === "*scroll" ? good("scroll")
-        : id === "*ring" ? good("ring", (i) => i.effect !== "teleport") : id === "*attackwand" ? good("wand", (i) => ["force", "magic", "fire", "cold", "sleep", "lightning"].includes(i.ray))
+        : id === "*ring" ? good("ring", (i) => i.effect !== "teleportitis") : id === "*attackwand" ? good("wand", (i) => ["force", "magic", "fire", "cold", "sleep", "lightning"].includes(i.ray))
         : ITEM[id];
       const it = this.makeItem(def, { buc: o.buc || "u", ench: o.ench || (def.cat === "ring" && def.charged ? 1 : 0) });
       it.qty = o.qty || 1; it.bucKnown = true; it.enchKnown = true;
@@ -254,6 +261,11 @@ export class Game {
       stat = `${d.nutrition}`;
       desc = d.id === "fortune cookie" ? "A crunchy cookie with a message inside." : d.id === "carrot" ? `Food worth ${d.nutrition}. Good for the eyes.` : `Food worth ${d.nutrition} turns. Eat when hungry.`;
     }
+    if (d.corpse) {
+      const f = this.freshness(it);
+      stat = { fresh: "Fresh", stale: "Stale", rotten: "Rotten" }[f];
+      desc = `The corpse of a ${d.corpse.n}, worth ${d.nutrition}. ` + (f === "fresh" ? "Eat it while it is fresh." : f === "stale" ? "It smells a bit off…" : "It reeks. Eating it could kill you!");
+    }
     if (it.worn) action = it.worn === "weapon" ? "Wielded" : "Worn";
     if (it.worn && d.cat !== "weapon") action = "Take off";
     if (it.worn === "weapon") action = "Unwield";
@@ -267,7 +279,7 @@ export class Game {
 
   addToInv(it, silent = false) {
     if (this.has("bucsight")) it.bucKnown = true;
-    if (STACKS.has(it.def.cat) || it.def.thrown) {
+    if ((STACKS.has(it.def.cat) || it.def.thrown) && !it.def.corpse) {
       const same = this.inv.find((o) => o.def.id === it.def.id && o.buc === it.buc && o.bucKnown === it.bucKnown && o.ench === it.ench && o.enchKnown === it.enchKnown);
       if (same) { same.qty += it.qty; if (!silent) this.emit({ t: "pickup", uid: same.uid }); return same; }
     }
@@ -334,6 +346,8 @@ export class Game {
     const g = L.gold.find((o) => o.x === p.x && o.y === p.y);
     if (g) { p.gold += g.amount; L.gold = L.gold.filter((o) => o !== g); this.msg(`You pick up ${g.amount} gold pieces.`, "gold"); this.emit({ t: "gold", amount: g.amount }); }
     for (const fi of L.itemsAt(p.x, p.y)) {
+      if (fi.item.def.corpse) { this.msg(`There is ${this.itemName(fi.item, true)} here. Click it on the floor card (or F) to eat it.`, "hint"); continue; }
+      if (!this.canCarry(fi.item)) { this.msg(`You see ${this.itemName(fi.item, true)} here, but your backpack is full.`, "bad"); continue; }
       L.items = L.items.filter((o) => o !== fi);
       const it = this.addToInv(fi.item);
       this.msg(`You pick up ${this.itemName(fi.item, true)}.`);
@@ -484,9 +498,9 @@ export class Game {
     const p = this.p, id = it.def.id, b = it.buc === "b" ? 1 : it.buc === "c" ? -1 : 0;
     let ident = true;
     switch (id) {
-      case "potion of healing": this.heal(dice(6 + 2 * b, 4), 1); p.blind = 0; this.msg("You feel better.", "good"); break;
-      case "potion of extra healing": this.heal(dice(6 + 2 * b, 8), b + 2); p.blind = 0; this.msg("You feel much better.", "good"); break;
-      case "potion of full healing": this.heal(400, 4 + 4 * b); p.blind = 0; this.msg("You feel completely healed.", "good"); break;
+      case "potion of healing": this.heal(dice(6 + 2 * b, 4), 1); p.blind = 0; if (p.sick && b >= 0) { p.sick = 0; this.msg("Your stomach settles.", "good"); } this.msg("You feel better.", "good"); break;
+      case "potion of extra healing": this.heal(dice(6 + 2 * b, 8), b + 2); p.blind = 0; if (p.sick) { p.sick = 0; this.msg("Your stomach settles.", "good"); } this.msg("You feel much better.", "good"); break;
+      case "potion of full healing": this.heal(400, 4 + 4 * b); p.blind = 0; p.sick = 0; this.msg("You feel completely healed.", "good"); break;
       case "potion of gain level": this.msg("You feel more experienced.", "good"); this.gainLevel(); break;
       case "potion of gain ability": p.abil += b > 0 ? 2 : 1; this.msg("You feel strong!", "good"); break;
       case "potion of speed": p.fast += rnd(80) + 60; this.msg("You are suddenly moving much faster.", "good"); break;
@@ -614,8 +628,9 @@ export class Game {
     this.pendingIdentify = 0;
   }
 
-  eat(it) {
+  eat(it, floor = null) {
     const p = this.p, d = it.def;
+    if (d.corpse) { if (p.nutrition > 1800) { this.msg("You're too full to eat it."); if (floor) this.level.items.push(floor); else this.addToInv({ ...it, uid: uidCounter++, qty: 1 }, true); return; } this.eatCorpse(it, floor); return; }
     if (p.nutrition > 1800) { this.msg("You're having a hard time getting all of it down. You stop eating."); this.addToInv({ ...it, uid: uidCounter++, qty: 1 }, true); return; }
     p.nutrition += d.nutrition;
     if (d.id === "fortune cookie") this.msg(`This cookie has a scrap of paper inside. It reads: "${pick(FORTUNES)}"`, "hint");
@@ -662,6 +677,8 @@ export class Game {
       if (h === "P") {
         let dmg = { magic: dice(2, 6), fire: dice(6, 6), cold: dice(6, 6), lightning: dice(6, 6) }[kind] || 0;
         if (kind === "fire" && this.has("fireres")) dmg = Math.ceil(dmg / 2);
+        if (kind === "cold" && this.has("coldres")) dmg = Math.ceil(dmg / 4);
+        if (kind === "lightning" && this.has("shockres")) dmg = Math.ceil(dmg / 4);
         if (by !== "P" && by.def.lv < 10) dmg = Math.ceil(dmg * 0.6);
         this.msg(`The ${name} hits you!`, "bad");
         if (kind === "lightning") { p.blind = Math.max(p.blind, rnd(10)); this.msg("You are blinded by the flash!", "bad"); }
@@ -793,6 +810,82 @@ export class Game {
     if (seen && this.identifyType(id)) this.msg(`(That was ${this.itemName({ ...it, qty: 1 }, true)}.)`, "ident");
   }
 
+  // ------------------------------------------------------------- corpses ----
+  corpseAge(it) { return this.turn - (it.born ?? this.turn); }
+  // "fresh", "stale" (may make you ill) or "rotten" (poisons, maybe deadly).
+  freshness(it) {
+    const fx = CORPSE_FX[it.def.corpse.n] || {};
+    if (fx.fresh) return "fresh";
+    const a = this.corpseAge(it);
+    return a < 50 ? "fresh" : a < 120 ? "stale" : "rotten";
+  }
+  heavy(it) { return !!it.def.corpse && it.def.corpse.s > 1.05; }
+  canCarry(it) {
+    if (this.heavy(it)) return false;
+    if (this.inv.length < MAX_INV) return true;
+    return !it.def.corpse && (STACKS.has(it.def.cat) || it.def.thrown) && this.inv.some((o) => o.def.id === it.def.id && o.buc === it.buc && o.bucKnown === it.bucKnown && o.ench === it.ench);
+  }
+  floorHere() { return this.level.itemsAt(this.p.x, this.p.y); }
+
+  // Eat what lies at your feet (a corpse, usually).
+  eatFloor(uid) {
+    const fi = this.floorHere().find((f) => (uid == null || f.item.uid === uid) && f.item.def.cat === "food");
+    if (!fi) { this.msg("There is nothing here to eat."); return false; }
+    this.level.items = this.level.items.filter((o) => o !== fi);
+    this.emit({ t: "floor" });
+    this.eat(fi.item, fi);
+    return true;
+  }
+
+  // Pick something up from the floor.
+  pickUp(uid) {
+    const fi = this.floorHere().find((f) => uid == null || f.item.uid === uid);
+    if (!fi) { this.msg("There is nothing here to pick up."); return false; }
+    if (this.heavy(fi.item)) { this.msg(`The ${this.baseName(fi.item)} is too heavy to lift. You could eat it here, though.`); return false; }
+    if (!this.canCarry(fi.item)) { this.msg(`Your backpack is full (${MAX_INV} things). Drop something first.`, "bad"); return false; }
+    this.level.items = this.level.items.filter((o) => o !== fi);
+    this.addToInv(fi.item);
+    this.msg(`You pick up ${this.itemName(fi.item, true)}.`);
+    if (fi.item.def.cat === "goal") this.win();
+    return true;
+  }
+
+  eatCorpse(it, floor) {
+    const p = this.p, m = it.def.corpse, fx = CORPSE_FX[m.n] || {}, n = m.n;
+    const state = fx.tainted ? "tainted" : this.freshness(it);
+    if (state === "tainted" || (state === "rotten" && this.corpseAge(it) > 200)) {
+      this.msg(`Ulch — that meat was tainted! You feel deathly sick.`, "bad");
+      if (!p.sick) p.sick = 12 + rn(8);
+      p.sickCause = `a tainted ${n} corpse`;
+      return;
+    }
+    if (state === "rotten" || (state === "stale" && rand() < (this.corpseAge(it) - 50) / 90)) {
+      this.msg(`Ulch — that ${n} corpse was rotten!`, "bad");
+      if (this.poisonRes() && rand() < 0.5) this.msg("You feel a little queasy, but it passes.");
+      else { this.msg("You feel very sick.", "bad"); this.hurtPlayer(rnd(8) + 2, `a rotten ${n} corpse`, true); if (rand() < 0.4) { p.conf += rnd(6); this.msg("You feel rather light headed.", "bad"); } }
+      p.nutrition += Math.floor(it.def.nutrition / 4);
+      return;
+    }
+    p.nutrition += it.def.nutrition;
+    const race = this.char.race;
+    if ((race === "dwarf" && /dwarf/.test(n)) || (race === "gnome" && /gnome/.test(n)) || (race === "orc" && /orc/.test(n))) {
+      this.msg("You cannibal! You will regret this!", "bad"); p.abil = Math.max(-3, p.abil - 1);
+    } else this.msg(fx.poison ? `This ${n} corpse tastes terrible!` : `This ${n} corpse tastes ${rand() < 0.5 ? "okay" : "like chicken"}.`);
+    if (fx.acid) { this.msg("You have a very bad case of stomach acid.", "bad"); this.hurtPlayer(rnd(10), `an acidic ${n} corpse`, true); }
+    if (fx.poison) {
+      if (this.poisonRes()) this.msg("You seem unaffected by the poison.");
+      else { this.msg("Ecch — that must have been poisonous!", "bad"); this.hurtPlayer(rnd(12), `a poisonous ${n} corpse`, true); if (rand() < 0.3) { p.abil = Math.max(-3, p.abil - 1); this.msg("You feel weaker.", "bad"); } }
+    }
+    const gift = fx.gift;
+    if (gift && rand() < gift[1]) {
+      const [g] = gift;
+      if (g === "level") { this.msg("You feel that was a smart thing to eat.", "good"); this.gainLevel(); }
+      else if (g === "strength") { p.abil = Math.min(5, p.abil + 1); this.msg("You feel strong!", "good"); }
+      else if (!p.intr.includes(g)) { p.intr.push(g); this.msg(GIFT_TEXT[g][0], "good"); this.emit({ t: "glow", color: 0xffe080 }); }
+    }
+    if (n === "newt") this.msg("You feel a mild buzz.");
+  }
+
   teleportPlayer() {
     const [x, y] = this.level.randomFloor((x2, y2) => !this.occupied(x2, y2));
     this.p.x = x; this.p.y = y; this.p.held = null;
@@ -853,6 +946,11 @@ export class Game {
     this.emit({ t: "die", who: m.uid });
     const lv = m.def.lv;
     this.gainXp(1 + lv * lv + 4 * lv + (m.def.sp > 12 ? 5 : 0));
+    const cfx = CORPSE_FX[m.def.n] || {};
+    if (!cfx.none && (m.def.s >= 1 || rand() < 0.6)) {
+      const c = this.makeItem(corpseDef(m.def), { buc: "u" }); c.born = this.turn;
+      L.items.push({ x: m.x, y: m.y, item: c, dropped: true });
+    }
     if (m.carries) { L.items.push({ x: m.x, y: m.y, item: m.carries }); this.msg("Something glitters where it fell...", "gold"); }
     else if (rand() < 0.12 + lv * 0.01) L.items.push({ x: m.x, y: m.y, item: this.randomItem() });
     if (p.held === m.uid) p.held = null;
@@ -930,14 +1028,14 @@ export class Game {
       this.msg("But wait... Your medallion begins to glow! You feel much better! The medallion crumbles to dust!", "good");
       this.identifyType(a.def.id);
       this.removeOne(a);
-      p.hp = p.maxhp; p.nutrition = Math.max(p.nutrition, 900); p.strangle = 0;
+      p.hp = p.maxhp; p.nutrition = Math.max(p.nutrition, 900); p.strangle = 0; p.sick = 0;
       this.emit({ t: "glow", color: 0xffe060 });
       return;
     }
     p.hp = 0;
     this.over = true;
     this.deathReason = `killed by ${cause}`;
-    if (cause.startsWith("starv") || cause.startsWith("strang")) this.deathReason = cause;
+    if (cause.startsWith("starv") || cause.startsWith("strang") || cause.startsWith("died")) this.deathReason = cause;
     this.msg(`You die... (${this.deathReason})`, "bad");
     this.emit({ t: "dead" });
   }
@@ -1066,8 +1164,15 @@ export class Game {
     }
     if (this.has("teleportitis") && rand() < 0.02) {
       const r = [this.gear.ringL, this.gear.ringR].find((i) => i?.def.effect === "teleportitis");
-      this.teleportPlayer(); this.identifyType(r.def.id);
+      this.teleportPlayer(); if (r) this.identifyType(r.def.id);
     }
+    if (p.sick > 0) {
+      p.sick--;
+      if (p.sick === 0) { this.die(`died of food poisoning from ${p.sickCause}`); return; }
+      if (p.sick % 4 === 0) this.msg(`You feel deathly sick. (${p.sick})`, "bad");
+    }
+    // corpses on the floor rot away
+    if (this.turn % 10 === 0) L.items = L.items.filter((fi) => !fi.item.def.corpse || CORPSE_FX[fi.item.def.corpse.n]?.fresh || this.corpseAge(fi.item) < 260);
     // new monsters now and then
     if (rand() < 1 / 60) this.spawnRandomMonster();
     this.updateFOV();

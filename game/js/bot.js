@@ -1,4 +1,5 @@
 // Autoplay bot: explores, fights, plays its cards and takes the stairs.
+import { CORPSE_FX } from "./data.js";
 import { DIR8, STAIRS } from "./dungeon.js";
 import { rand, pick } from "./data.js";
 
@@ -42,8 +43,20 @@ export class Bot {
       const tele = find((i) => game.isKnown(i) && i.def.id === "scroll of teleportation");
       if (tele && adjacent.length) return { kind: "use", uid: tele.uid };
     }
+    // food poisoning: any healing potion cures it
+    if (p.sick) { const cure = find((i) => game.isKnown(i) && /healing/.test(i.def.id)) || find((i) => i.def.cat === "potion" && !game.isKnown(i)); if (cure) return { kind: "use", uid: cure.uid }; }
+    // eat a safe, fresh corpse at our feet when peckish (or when it grants something)
+    if (!adjacent.length) {
+      const c = game.floorHere().map((f) => f.item).find((it) => {
+        if (!it.def.corpse) return false;
+        const fx = CORPSE_FX[it.def.corpse.n] || {};
+        if (fx.tainted || fx.acid || game.freshness(it) !== "fresh" || (fx.poison && !game.poisonRes())) return false;
+        return p.nutrition < 1300 || (fx.gift && p.nutrition < 1700);
+      });
+      if (c) return { kind: "eatFloor" };
+    }
     if (["Hungry", "Weak", "Fainting"].includes(game.nutritionState())) {
-      const food = find((i) => i.def.cat === "food");
+      const food = find((i) => i.def.cat === "food" && !(i.def.corpse && game.freshness(i) !== "fresh"));
       if (food) return { kind: "use", uid: food.uid };
     }
 
