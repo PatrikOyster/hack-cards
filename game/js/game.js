@@ -1051,7 +1051,7 @@ export class Game {
     if (offer <= 0) { this.msg(`${m.shkName} cannot pay you at present.`); return; }
     m.gold -= offer; this.p.gold += offer;
     fi.price = this.priceOf(it); fi.dropped = false;
-    this.msg(`${m.shkName} gives you ${offer} gold for your ${this.baseName(it)}.`, "gold");
+    this.msg(`${m.shkName} gives you ${offer} gold for ${it.qty > 1 ? "your " + this.itemName(it) : "your " + this.baseName(it)}.`, "gold");
     this.emit({ t: "gold", amount: offer });
   }
   // Buy the item at your feet.
@@ -1099,7 +1099,7 @@ export class Game {
     const m = this.shopkeeper(), here = this.shopAt(p.x, p.y);
     if (here && !s.inside) {
       s.inside = true;
-      if (m && m.peaceful) this.msg(`"Hello, ${this.char.name || "adventurer"}! Welcome to ${s.name}!"`);
+      if (m && m.peaceful) this.msg(`"Hello, ${this.char.name || "adventurer"}! Welcome to ${s.name}!" (Drop or toss things to ${m.shkName} to sell them; B buys, P pays.)`);
     } else if (!here && s.inside) {
       s.inside = false;
       const owed = this.unpaid();
@@ -1352,6 +1352,16 @@ export class Game {
       if (m) { target = m; break; }
     }
     const end = path.length ? path[path.length - 1] : [p.x, p.y];
+    // tossing something to a shopkeeper offers it for sale
+    if (target && target.shk && target.peaceful && !fired && this.shopAt(target.x, target.y) && !this.level.shop.dead) {
+      this.msg(`${target.shkName} catches ${this.itemName(it, true)}.`);
+      const fi = { x: target.x, y: target.y, item: it, dropped: true };
+      L.items.push(fi);
+      if (it.unpaid) { delete it.unpaid; fi.price = this.priceOf(it); fi.dropped = false; this.msg(`"Thank you for returning that."`); }
+      else this.sell(fi);
+      this.emit({ t: "drop", uid: it.uid });
+      return true;
+    }
     this.msg(fired ? `You shoot ${this.itemName(it, true)}.` : `You throw ${this.itemName(it, true)}.`);
     let hit = false;
     if (target) {
