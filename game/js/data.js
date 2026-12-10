@@ -140,7 +140,7 @@ export const ITEMS = [
   { id: "fumble boots", cat: "armor", slot: "boots", name: "fumble boots", ac: 1, prob: 1, shape: "boots", tint: 0x8a6a3a, effect: "fumble", bad: true, autocurse: true },
   { id: "leather gloves", cat: "armor", slot: "gloves", name: "leather gloves", ac: 1, prob: 5, shape: "gloves", tint: 0x7a4a2a },
   { id: "gauntlets of power", cat: "armor", slot: "gloves", name: "gauntlets of power", ac: 1, prob: 1, shape: "gloves", tint: 0xc0a040, effect: "power" },
-  { id: "gauntlets of dexterity", cat: "armor", slot: "gloves", name: "gauntlets of dexterity", ac: 1, prob: 1, shape: "gloves", tint: 0x4a8ac0, effect: "accuracy", charged: true },
+  { id: "gauntlets of dexterity", cat: "armor", slot: "gloves", name: "gauntlets of dexterity", ac: 1, prob: 1, shape: "gloves", tint: 0x4a8ac0, effect: "dexterity", charged: true },
   { id: "gauntlets of fumbling", cat: "armor", slot: "gloves", name: "gauntlets of fumbling", ac: 1, prob: 1, shape: "gloves", tint: 0x8a7a5a, effect: "fumble", bad: true, autocurse: true },
 
   // rings: unidentified until worn and noticed (or identified)
@@ -184,6 +184,7 @@ export const ITEMS = [
   { id: "potion of full healing", cat: "potion", name: "potion of full healing", prob: 1 },
   { id: "potion of gain level", cat: "potion", name: "potion of gain level", prob: 2 },
   { id: "potion of gain ability", cat: "potion", name: "potion of gain ability", prob: 3 },
+  { id: "potion of restore ability", cat: "potion", name: "potion of restore ability", prob: 4 },
   { id: "potion of speed", cat: "potion", name: "potion of speed", prob: 4 },
   { id: "potion of see invisible", cat: "potion", name: "potion of see invisible", prob: 3 },
   { id: "potion of sickness", cat: "potion", name: "potion of sickness", prob: 4, bad: true },
@@ -348,40 +349,40 @@ export const XP_LEVELS = [0, 20, 40, 80, 160, 320, 640, 1280, 2560, 5120, 10000,
 // ------------------------------------------------------------ characters --
 // Races change the body and give a small gift; roles decide the starting kit.
 export const RACES = [
-  { id: "human", name: "Human", hp: 2, intr: [], desc: "Hardy and adaptable.", perk: "+2 max HP" },
-  { id: "elf", name: "Elf", hp: 0, intr: ["sleepres", "keen"], desc: "Slender, sharp-eyed folk of the old woods.", perk: "Can't be put to sleep · sees farther" },
-  { id: "dwarf", name: "Dwarf", hp: 3, nat: 1, intr: [], desc: "Stout miners, at home under the mountain.", perk: "+3 max HP · thick skin (AC −1)" },
-  { id: "gnome", name: "Gnome", hp: -1, intr: ["displace"], desc: "Small, quick and hard to pin down.", perk: "Monsters miss you more" },
-  { id: "orc", name: "Orc", hp: 1, intr: ["poisonres"], desc: "Tough raiders with iron stomachs.", perk: "Poison resistant · +1 max HP" },
+  { id: "human", max: [18, 18, 18, 18, 18, 18], name: "Human", hp: 2, intr: [], desc: "Hardy and adaptable.", perk: "+2 max HP" },
+  { id: "elf", max: [18, 18, 16, 20, 20, 18], name: "Elf", hp: 0, intr: ["sleepres", "keen"], desc: "Slender, sharp-eyed folk of the old woods.", perk: "Can't be put to sleep · sees farther" },
+  { id: "dwarf", max: [18, 20, 20, 16, 16, 16], name: "Dwarf", hp: 3, nat: 1, intr: [], desc: "Stout miners, at home under the mountain.", perk: "+3 max HP · thick skin (AC −1)" },
+  { id: "gnome", max: [18, 18, 18, 19, 18, 18], name: "Gnome", hp: -1, intr: ["displace"], desc: "Small, quick and hard to pin down.", perk: "Monsters miss you more" },
+  { id: "orc", max: [18, 18, 18, 16, 16, 16], name: "Orc", hp: 1, intr: ["poisonres"], desc: "Tough raiders with iron stomachs.", perk: "Poison resistant · +1 max HP" },
 ];
 
 // kit entries: [item id, { qty, ench, buc, equip, known }] — "*potion" etc. picks a random good one.
 export const ROLES = [
-  { id: "barbarian", name: "Barbarian", hp: 20, abil: 1, intr: ["poisonres"], color: 0x8a3a2a,
+  { id: "barbarian", name: "Barbarian", hp: 20, attr: [16, 15, 16, 7, 7, 6], dist: [30, 20, 30, 6, 7, 7], intr: ["poisonres"], color: 0x8a3a2a,
     desc: "A mighty warrior with a huge blade.", perk: "Poison resistant · strong",
     kit: [["two-handed sword", { equip: true }], ["ring mail", { equip: true }], ["food ration", { qty: 2 }]] },
-  { id: "valkyrie", name: "Valkyrie", hp: 18, abil: 1, intr: [], color: 0x3a6aa0,
+  { id: "valkyrie", name: "Valkyrie", hp: 18, attr: [10, 7, 10, 7, 7, 7], dist: [30, 20, 30, 6, 7, 7], intr: [], color: 0x3a6aa0,
     desc: "A shield-maiden of the north, hard to bring down.", perk: "Strong · well armed",
     kit: [["long sword", { equip: true, ench: 1 }], ["dagger", { qty: 2 }], ["small shield", { equip: true, ench: 1 }], ["food ration", {}]] },
-  { id: "samurai", name: "Samurai", hp: 16, abil: 1, intr: ["speed"], color: 0x9a2a3a,
+  { id: "samurai", name: "Samurai", hp: 16, attr: [10, 10, 17, 8, 7, 6], dist: [30, 30, 14, 10, 8, 8], intr: ["speed"], color: 0x9a2a3a,
     desc: "A swift swordmaster from a distant land.", perk: "Fast · keen katana",
     kit: [["katana", { equip: true }], ["studded leather armor", { equip: true }], ["dagger", { qty: 3 }], ["travel bread", { qty: 2 }]] },
-  { id: "rogue", name: "Rogue", hp: 14, abil: 0, intr: ["thrower", "searching"], color: 0x3a3a3a,
+  { id: "rogue", name: "Rogue", hp: 14, attr: [7, 10, 7, 7, 7, 6], dist: [20, 30, 20, 10, 10, 10], intr: ["thrower", "searching"], color: 0x3a3a3a,
     desc: "A sneak who never runs out of knives.", perk: "Throws with deadly aim · finds traps",
     kit: [["short sword", { equip: true }], ["dagger", { qty: 8, ench: 1 }], ["leather armor", { equip: true }], ["potion of sickness", { qty: 2 }], ["food ration", {}]] },
-  { id: "wizard", name: "Wizard", hp: 11, abil: 0, intr: [], color: 0x5a3aa0,
+  { id: "wizard", name: "Wizard", hp: 11, attr: [7, 7, 7, 10, 7, 7], dist: [10, 20, 20, 30, 10, 10], intr: [], color: 0x5a3aa0,
     desc: "Frail, but steeped in magic.", perk: "Starts with a wand, a ring and magic",
     kit: [["quarterstaff", { equip: true }], ["cloak of protection", { equip: true }], ["*attackwand", {}], ["*ring", { equip: true }], ["*potion", {}], ["*scroll", { qty: 2 }], ["apple", { qty: 2 }]] },
-  { id: "priest", name: "Priest", fem: "Priestess", hp: 15, abil: 0, intr: ["bucsight"], color: 0xd0c8a0,
+  { id: "priest", name: "Priest", fem: "Priestess", hp: 15, attr: [7, 7, 7, 7, 10, 7], dist: [15, 15, 20, 10, 30, 10], intr: ["bucsight"], color: 0xd0c8a0,
     desc: "A servant of the light who can sense blessings and curses.", perk: "Sees if items are blessed or cursed",
     kit: [["mace", { equip: true, buc: "b" }], ["leather cloak", { equip: true }], ["potion of water", { qty: 4, buc: "b", name: "holy water" }], ["potion of healing", {}], ["carrot", { qty: 2 }], ["apple", {}]] },
-  { id: "healer", name: "Healer", hp: 12, abil: 0, intr: ["poisonres"], color: 0xf0f0f0, gold: 500,
+  { id: "healer", name: "Healer", hp: 12, attr: [7, 7, 11, 7, 13, 16], dist: [15, 15, 25, 20, 20, 5], intr: ["poisonres"], color: 0xf0f0f0, gold: 500,
     desc: "A physician with a bag full of potions.", perk: "Poison resistant · rich",
     kit: [["dagger", { equip: true }], ["leather gloves", { equip: true, ench: 1 }], ["potion of healing", { qty: 4 }], ["potion of extra healing", { qty: 3 }], ["wand of sleep", {}], ["apple", { qty: 3 }]] },
-  { id: "ranger", name: "Ranger", hp: 14, abil: 0, intr: ["archer", "keen"], color: 0x3a6a3a,
+  { id: "ranger", name: "Ranger", hp: 14, attr: [13, 9, 13, 13, 13, 7], dist: [30, 20, 20, 10, 10, 10], intr: ["archer", "keen"], color: 0x3a6a3a,
     desc: "A hunter of the wilds who strikes from afar.", perk: "Fires several arrows at once · keen eyes",
     kit: [["dagger", { ench: 1 }], ["bow", { equip: true, ench: 1 }], ["arrow", { qty: 40, ench: 2 }], ["leather cloak", { equip: true }], ["travel bread", { qty: 3 }]] },
-  { id: "archeologist", name: "Archeologist", hp: 14, abil: 0, intr: ["speed", "searching"], color: 0x8a6a3a,
+  { id: "archeologist", name: "Archeologist", hp: 14, attr: [7, 7, 7, 10, 10, 7], dist: [20, 10, 20, 20, 20, 10], intr: ["speed", "searching"], color: 0x8a6a3a,
     desc: "An explorer who digs through anything.", perk: "Fast · finds traps · wand of digging",
     kit: [["dagger", { equip: true, ench: 2 }], ["leather armor", { equip: true }], ["leather cap", { equip: true }], ["wand of digging", {}], ["scroll of magic mapping", {}], ["food ration", { qty: 2 }]] },
 ];
@@ -503,7 +504,7 @@ export const INTRINSICS = {
   restful: ["Restful sleep", "You fall asleep now and then."],
   fumble: ["Fumbling", "You trip over your own feet now and then."],
   kick: ["Mighty kicks", "Your kicks break doors and boxes easily."],
-  brilliance: ["Brilliance", "Your wands hit harder."],
+  brilliance: ["Brilliance", "Raises your Intelligence and Wisdom."],
   dunce: ["Dunce", "You feel very stupid."],
 };
 
@@ -513,3 +514,13 @@ for (const m of MONSTER_LIST) {
   if (m.drops && !DEATH_DROPS[m.n]) DEATH_DROPS[m.n] = m.drops;
   if (m.fx?.nocorpse && !CORPSE_FX[m.n]) CORPSE_FX[m.n] = { none: true };
 }
+
+// The six attributes, as NetHack names them.
+export const ATTRS = [
+  ["str", "St", "Strength", "Hits harder and more often; kicks doors and forces locks."],
+  ["dex", "Dx", "Dexterity", "Hits and throws more accurately."],
+  ["con", "Co", "Constitution", "More hit points each level."],
+  ["int", "In", "Intelligence", "Wands hit harder; you forget less."],
+  ["wis", "Wi", "Wisdom", "Confusion, blindness and sleep wear off sooner."],
+  ["cha", "Ch", "Charisma", "Shopkeepers give you better prices."],
+];

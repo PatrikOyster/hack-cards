@@ -2,7 +2,7 @@
 // reads the state and plays the one-shot effects queued in `game.fx`.
 import {
   RACES, ROLES, DEATH_DROPS, TRAPS, CORPSE_FX, GIFT_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
-  makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle,
+  makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle, ATTRS,
 } from "./data.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, WALL, CORRIDOR, DOOR, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
@@ -37,7 +37,10 @@ const DESCRIPTIONS = {
   "potion of extra healing": "Heals many of your wounds.",
   "potion of full healing": "Heals all of your wounds.",
   "potion of gain level": "You become one level more experienced.",
-  "potion of gain ability": "You get stronger for good.",
+  "potion of gain ability": "Raises one of your attributes for good (all of them if blessed).",
+  "potion of restore ability": "Restores attributes you have lost to poison and the like.",
+  "ring of gain strength": "Adds its enchantment to your Strength.",
+  "ring of adornment": "Adds its enchantment to your Charisma, so shops are cheaper.",
   "potion of speed": "You move fast for a while.",
   "potion of see invisible": "Clears your sight and cures blindness.",
   "potion of sickness": "Poisonous. Don't drink it.",
@@ -77,6 +80,8 @@ const UNKNOWN_HINT = {
 
 let uidCounter = 1;
 
+const ADJ = { str: ["strong", "weak"], dex: ["agile", "clumsy"], con: ["tough", "fragile"], int: ["smart", "stupid"], wis: ["wise", "foolish"], cha: ["charismatic", "repulsive"] };
+
 export class Game {
   constructor() { this.reset(); }
 
@@ -108,10 +113,12 @@ export class Game {
     this.inv = [];
     this.gear = { weapon: null, body: null, head: null, shield: null, cloak: null, boots: null, gloves: null, ringL: null, ringR: null, amulet: null };
     this.p = {
-      uid: "P", x: 0, y: 0, hp: role.hp + race.hp, maxhp: role.hp + race.hp, lvl: 1, xp: 0, gold: role.gold || 0, nutrition: 900, abil: role.abil,
+      uid: "P", x: 0, y: 0, hp: role.hp + race.hp, maxhp: role.hp + race.hp, lvl: 1, xp: 0, gold: role.gold || 0, nutrition: 900, attr: Game.rollAttrs(role, race),
       intr: [...race.intr, ...role.intr], natAC: race.nat || 0,
       conf: 0, blind: 0, para: 0, fast: 0, strangle: 0, sick: 0, trapped: 0, held: null, faced: [0, 1], kills: 0,
     };
+    this.p.attrMax = { ...this.p.attr };
+    this.p.attrCap = Object.fromEntries(ATTRS.map(([k], i) => [k, race.max?.[i] ?? 18]));
     this.depth = 1;
     this.newLevel(1);
     // starting kit: known, uncursed (unless the role says otherwise)
@@ -268,7 +275,7 @@ export class Game {
     if (d.container) return { full: this.itemName(it), stat: it.opened ? "empty" : it.lockKnown && it.locked ? "locked" : "", desc: "A box. Open it to see what is inside.", action: "" };
     let action = { weapon: "Wield", armor: "Wear", ring: "Put on", amulet: "Put on", potion: "Drink", scroll: "Read", wand: "Zap", food: "Eat", goal: "" }[d.cat];
     if (d.cat === "weapon") { stat = `${d.dmg[0]}d${d.dmg[1]}${it.enchKnown && it.ench ? (it.ench > 0 ? "+" : "") + it.ench : ""}`; desc = d.launcher ? `A bow. Wield it, then shoot arrows (click them, or V). Bashing with it does ${stat}.` : d.ammo ? `Arrows: ${stat} when shot from a bow. Click to fire if you wield one.` : `A weapon. Damage ${stat}.` + (d.thrown ? " Made for throwing." : ""); }
-    if (d.cat === "armor") { const ac = d.ac + (it.enchKnown ? it.ench : 0); stat = `AC ${ac}`; desc = `Armor for your ${d.slot}. Protects ${ac}.` + (d.effect === "speed" ? " Makes you fast." : d.effect === "power" ? " Makes you hit much harder." : d.effect === "displace" ? " Monsters miss you more." : ""); }
+    if (d.cat === "armor") { const ac = d.ac + (it.enchKnown ? it.ench : 0); stat = `AC ${ac}`; desc = `Armor for your ${d.slot}. Protects ${ac}.` + (d.effect === "speed" ? " Makes you fast." : d.effect === "power" ? " Sets your Strength to 25." : d.effect === "dexterity" ? " Adds its enchantment to your Dexterity." : d.effect === "brilliance" ? " Adds its enchantment to your Intelligence and Wisdom." : d.effect === "displace" ? " Monsters miss you more." : ""); }
     if (d.cat === "wand" && known) stat = `${it.charges} ch`;
     if (d.cat === "food") {
       stat = `${d.nutrition}`;
@@ -319,6 +326,58 @@ export class Game {
   has(effect) {
     const g = this.gear;
     return this.p.intr.includes(effect) || Object.values(g).some((i) => i?.def.effect === effect);
+  }
+  // NetHack's way: start from the role's base and hand out the rest of 75 points by its odds.
+  static rollAttrs(role, race) {
+    const keys = ATTRS.map(([k]) => k), base = role.attr || [10, 10, 10, 10, 10, 10], dist = role.dist || [1, 1, 1, 1, 1, 1];
+    const max = race.max || [18, 18, 18, 18, 18, 18];
+    const a = base.map((v, i) => Math.min(v, max[i]));
+    let left = 75 - a.reduce((s, v) => s + v, 0);
+    for (let guard = 0; left > 0 && guard < 1000; guard++) {
+      let r = rand() * dist.reduce((s, v) => s + v, 0), i = 0;
+      while (r >= dist[i]) r -= dist[i++];
+      if (a[i] < max[i]) { a[i]++; left--; }
+    }
+    // a little luck either way, like NetHack's final shuffle
+    for (let i = 0; i < 6; i++) if (rand() < 0.25) a[i] = Math.max(3, Math.min(max[i], a[i] + (rand() < 0.5 ? -1 : 1)));
+    return Object.fromEntries(keys.map((k, i) => [k, a[i]]));
+  }
+  // The value you play with: base plus rings, gauntlets and helms.
+  stat(k) {
+    const p = this.p, g = this.gear;
+    let v = p.attr[k];
+    if (k === "str") { if (g.gloves?.def.effect === "power") return 25; v += this.ringBonus("strength"); }
+    if (k === "dex" && g.gloves?.def.effect === "dexterity") v += g.gloves.ench;
+    if ((k === "int" || k === "wis") && g.head?.def.effect === "brilliance") v += g.head.ench;
+    if (k === "cha") v += this.ringBonus("adorn");
+    if (k === "str" && this.nutritionState() === "Weak") v -= 1;
+    return Math.max(3, Math.min(25, v));
+  }
+  // To-hit from Strength and Dexterity, damage from Strength (NetHack's abon/dbon).
+  hitBonus() {
+    const s = this.stat("str"), d = this.stat("dex");
+    const sb = s < 6 ? -2 : s < 8 ? -1 : s < 17 ? 0 : s <= 18 ? 1 : s <= 21 ? 2 : 3;
+    const db = d < 4 ? -3 : d < 6 ? -2 : d < 8 ? -1 : d < 14 ? 0 : d - 14;
+    return sb + db + (this.p.lvl < 3 ? 1 : 0);
+  }
+  dmgBonus() {
+    const s = this.stat("str");
+    return s < 6 ? -1 : s < 16 ? 0 : s < 18 ? 1 : s === 18 ? 2 : s <= 20 ? 3 : s <= 22 ? 4 : s <= 24 ? 5 : 6;
+  }
+  conHp() { const c = this.stat("con"); return c <= 3 ? -2 : c <= 6 ? -1 : c <= 14 ? 0 : c <= 16 ? 1 : c === 17 ? 2 : c === 18 ? 3 : 4; }
+  // Wisdom shortens confusion, blindness and sleep.
+  wisCut(n) { const w = this.stat("wis"); return Math.max(1, Math.round(n * (w >= 18 ? 0.6 : w >= 15 ? 0.8 : w <= 6 ? 1.3 : 1))); }
+  intBonus() { const i = this.stat("int"); return i >= 18 ? 3 : i >= 15 ? 2 : i >= 12 ? 1 : i <= 6 ? -1 : 0; }
+  // Raise or lower one attribute. Returns true if it changed.
+  changeAttr(k, n, msg = true) {
+    const p = this.p, name = ATTRS.find(([a]) => a === k)[2];
+    const before = p.attr[k];
+    p.attr[k] = Math.max(3, Math.min(p.attrCap[k], p.attr[k] + n));
+    if (n > 0) p.attrMax[k] = Math.max(p.attrMax[k], p.attr[k]);
+    if (p.attr[k] === before) { if (msg) this.msg(n > 0 ? `You're already as ${ADJ[k][0]} as you can get.` : "You feel a strange numbness."); return false; }
+    if (msg) this.msg(n > 0 ? `You feel ${ADJ[k][0]}!` : `You feel ${ADJ[k][1]}!`, n > 0 ? "good" : "bad");
+    this.emit({ t: "attr", k, n });
+    return true;
   }
   ringBonus(effect) { let b = 0; for (const r of Object.values(this.gear)) if (r?.def.effect === effect && (r.def.cat === "ring" || r.def.charged)) b += r.ench; return b; }
   speed() { return 12 + (this.p.fast > 0 ? 6 : 0) + (this.has("speed") ? 6 : 0) - (this.p.punished ? 4 : 0); }
@@ -381,7 +440,7 @@ export class Game {
   }
   kickDoor(x, y) {
     const L = this.level, p = this.p, k = L.idx(x, y);
-    const chance = 0.22 + p.abil * 0.05 + (this.has("kick") ? 0.45 : 0) + (this.has("power") ? 0.3 : 0) + this.ringBonus("strength") * 0.05;
+    const chance = 0.12 + this.dmgBonus() * 0.07 + (this.stat("dex") - 10) * 0.01 + (this.has("kick") ? 0.45 : 0);
     if (this.has("levitation")) { this.msg("You flail in the air but can't kick with any force."); return true; }
     if (rand() < chance) {
       L.doors[k] = rand() < 0.5 ? D_BROKEN : D_OPEN;
@@ -594,7 +653,21 @@ export class Game {
       case "potion of extra healing": this.heal(dice(6 + 2 * b, 8), b + 2); p.blind = 0; if (p.sick) { p.sick = 0; this.msg("Your stomach settles.", "good"); } this.msg("You feel much better.", "good"); break;
       case "potion of full healing": this.heal(400, 4 + 4 * b); p.blind = 0; p.sick = 0; this.msg("You feel completely healed.", "good"); break;
       case "potion of gain level": this.msg("You feel more experienced.", "good"); this.gainLevel(); break;
-      case "potion of gain ability": p.abil += b > 0 ? 2 : 1; this.msg("You feel strong!", "good"); break;
+      case "potion of gain ability": {
+        if (b < 0) { this.msg("Ulch! That potion tasted foul!"); break; }
+        if (b > 0) { let any = false; for (const [k] of ATTRS) any = this.changeAttr(k, 1, false) || any; this.msg(any ? "You feel great all over!" : "You feel strangely unchanged.", "good"); break; }
+        const keys = shuffle(ATTRS.map(([k]) => k));
+        if (!keys.some((k) => this.changeAttr(k, 1))) this.msg("You're already as fine as you can get.");
+        break;
+      }
+      case "potion of restore ability": {
+        if (b < 0) { this.msg("Ulch! This makes you feel mediocre!"); break; }
+        let any = false;
+        for (const [k] of ATTRS) if (p.attr[k] < p.attrMax[k]) { p.attr[k] = b > 0 ? p.attrMax[k] : Math.min(p.attrMax[k], p.attr[k] + Math.max(1, rnd(3))); any = true; }
+        this.msg(any ? "Wow! This makes you feel great!" : "Wow! This makes you feel good!", "good");
+        if (any) this.emit({ t: "attr" });
+        break;
+      }
       case "potion of speed": p.fast += rnd(80) + 60; this.msg("You are suddenly moving much faster.", "good"); break;
       case "potion of see invisible": p.blind = 0; this.msg("Your vision clears. You feel watched."); ident = false; break;
       case "potion of sickness": if (this.poisonRes()) this.msg("(But in fact it was mildly stale fruit juice.)"); else { this.msg("Yecch! This stuff tastes like poison.", "bad"); this.hurtPlayer(rnd(10), "a potion of sickness", true); } break;
@@ -912,7 +985,7 @@ export class Game {
       const blade = /dagger|knife|sword|saber|scimitar|katana|athame|tsurugi|axe/.test(w.def.id);
       box.forceTries = (box.forceTries || 0) + 1;
       this.emit({ t: "door", x: p.x, y: p.y, kind: blade ? "lock" : "kick" });
-      if (rand() < (blade ? 0.3 : 0.4) + p.abil * 0.04) {
+      if (rand() < (blade ? 0.3 : 0.35) + this.dmgBonus() * 0.05) {
         box.locked = false;
         this.msg(blade ? `You pry the ${name} open with your ${this.baseName(w)}.` : `You bash the ${name} open!`);
         if (!blade) { const broke = box.contents.filter((c) => c.def.cat === "potion"); if (broke.length) { box.contents = box.contents.filter((c) => !broke.includes(c)); this.msg(`You hear ${broke.length > 1 ? "bottles" : "a bottle"} shatter inside.`); this.emit({ t: "shatter" }); } }
@@ -938,7 +1011,7 @@ export class Game {
     switch (box.trap) {
       case "needle":
         this.msg("A tiny needle pricks your finger!", "bad");
-        if (!this.has("poisonres")) { p.hp -= rnd(6); this.msg("You feel weaker. The needle was poisoned!", "bad"); if (p.hp <= 0) this.die("a poisoned needle"); }
+        if (!this.has("poisonres")) { p.hp -= rnd(6); this.msg("The needle was poisoned!", "bad"); this.changeAttr("str", -1); if (p.hp <= 0) this.die("a poisoned needle"); }
         break;
       case "gas": this.msg("A cloud of gas billows out of the box!", "bad"); if (!this.has("sleepres")) { p.para += rnd(4) + 1; this.msg("You fall asleep.", "bad"); } else p.conf += rnd(5); break;
       case "shock": if (this.has("shockres")) this.msg("You feel a mild tingle."); else { p.hp -= dice(4, 4); this.msg("You are jolted by a surge of electricity!", "bad"); if (p.hp <= 0) this.die("a booby-trapped box"); } break;
@@ -1032,7 +1105,8 @@ export class Game {
   priceOf(it) {
     let p = this.basePrice(it) * (it.qty || 1) + Math.max(0, it.ench) * 10;
     if (this.p.lvl < 3) p *= 1.33;
-    if (this.has("adorn")) p *= 0.67;
+    const c = this.stat("cha");
+    p *= c > 18 ? 0.5 : c === 18 ? 0.67 : c >= 16 ? 0.75 : c <= 5 ? 2 : c <= 7 ? 1.5 : c <= 10 ? 1.33 : 1;
     return Math.max(1, Math.round(p));
   }
   shopAt(x, y) { const s = this.level.shop; return s && this.level.roomOf[this.level.idx(x, y)] === s.room ? s : null; }
@@ -1240,7 +1314,7 @@ export class Game {
     if (kind === "dig") { this.msg(path.length ? "You dig a tunnel through the rock." : "You dig a little hole."); this.emit({ t: "map" }); return; }
     const name = { force: "force bolt", magic: "magic missile", fire: "bolt of fire", cold: "bolt of cold", lightning: "bolt of lightning", sleep: "sleep ray", acid: "blast of acid", poison: "blast of poison gas", death: "death ray" }[kind] || "ray";
     if (["open", "lock"].includes(kind)) { this.doorRay(path, kind); return; }
-    const boost = by === "P" && this.has("brilliance") ? 4 : 0;
+    const boost = by === "P" ? Math.max(0, this.intBonus()) + (this.has("brilliance") ? 2 : 0) : 0;
     for (const h of hits) {
       if (h === "P") {
         if (this.has("reflect") && ["magic", "fire", "cold", "lightning", "sleep", "acid", "poison", "death", "poly"].includes(kind)) {
@@ -1367,7 +1441,7 @@ export class Game {
     if (target) {
       const m = target;
       const w = d.cat === "weapon";
-      const tmp = 3 + this.ringBonus("accuracy") + p.abil + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown && !d.ammo ? 3 : 0) + (potion ? 4 : 0) + (this.has("thrower") ? 3 : 0) + (fired ? 4 + bow.ench + (bow.def.bonus || 0) + (this.has("archer") ? 3 : 0) : d.ammo ? -4 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
+      const tmp = 3 + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown && !d.ammo ? 3 : 0) + (potion ? 4 : 0) + (this.has("thrower") ? 3 : 0) + (fired ? 4 + bow.ench + (bow.def.bonus || 0) + (this.has("archer") ? 3 : 0) : d.ammo ? -4 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
       hit = tmp > rnd(20);
       m.aware = true; m.asleep = false;
     }
@@ -1379,7 +1453,7 @@ export class Game {
       if (d.cat === "weapon") {
         dmg = fired ? dice(...d.dmg) + (d.dmgBonus || 0) + (bow.def.bonus || 0) + it.ench + this.ringBonus("damage") + (this.has("archer") ? 2 : 0)
           : d.ammo ? rnd(2)
-          : d.thrown ? dice(...d.dmg) + it.ench + this.ringBonus("damage") + p.abil + (this.has("thrower") ? 2 : 0) : Math.ceil(dice(...d.dmg) / 2) + it.ench;
+          : d.thrown ? dice(...d.dmg) + it.ench + this.ringBonus("damage") + this.dmgBonus() + (this.has("thrower") ? 2 : 0) : Math.ceil(dice(...d.dmg) / 2) + it.ench;
       } else dmg = rnd(2);
       this.msg(`The ${this.baseName(it)} hits the ${m.def.n}.`);
       this.hurtMonster(m, Math.max(1, dmg), "killed");
@@ -1502,20 +1576,20 @@ export class Game {
     p.nutrition += it.def.nutrition;
     const race = this.char.race;
     if ((race === "dwarf" && /dwarf/.test(n)) || (race === "gnome" && /gnome/.test(n)) || (race === "orc" && /orc/.test(n))) {
-      this.msg("You cannibal! You will regret this!", "bad"); p.abil = Math.max(-3, p.abil - 1);
+      this.msg("You cannibal! You will regret this!", "bad"); this.changeAttr("cha", -2, false); this.changeAttr("wis", -1);
     } else this.msg(fx.poison ? `This ${n} corpse tastes terrible!` : `This ${n} corpse tastes ${rand() < 0.5 ? "okay" : "like chicken"}.`);
     if (fx.acid) { this.msg("You have a very bad case of stomach acid.", "bad"); this.hurtPlayer(rnd(10), `an acidic ${n} corpse`, true); this.cureStoning("Your stomach burns."); }
     if (/lizard|newt|gecko/.test(n) && this.p.stoned) this.cureStoning("You feel the stiffness leave you.");
     if (fx.stone) { this.msg(`Tasting ${n} meat was not a good idea.`, "bad"); this.startStoning(`eating a ${n} corpse`); }
     if (fx.poison) {
       if (this.poisonRes()) this.msg("You seem unaffected by the poison.");
-      else { this.msg("Ecch — that must have been poisonous!", "bad"); this.hurtPlayer(rnd(12), `a poisonous ${n} corpse`, true); if (rand() < 0.3) { p.abil = Math.max(-3, p.abil - 1); this.msg("You feel weaker.", "bad"); } }
+      else { this.msg("Ecch — that must have been poisonous!", "bad"); this.hurtPlayer(rnd(12), `a poisonous ${n} corpse`, true); this.changeAttr("str", -rnd(3)); }
     }
     const gift = fx.gift;
     if (gift && rand() < gift[1]) {
       const [g] = gift;
       if (g === "level") { this.msg("You feel that was a smart thing to eat.", "good"); this.gainLevel(); }
-      else if (g === "strength") { p.abil = Math.min(5, p.abil + 1); this.msg("You feel strong!", "good"); }
+      else if (g === "strength") this.changeAttr("str", 1);
       else if (!p.intr.includes(g)) { p.intr.push(g); this.msg(GIFT_TEXT[g][0], "good"); this.emit({ t: "glow", color: 0xffe080 }); }
     }
     if (n === "newt") this.msg("You feel a mild buzz.");
@@ -1649,7 +1723,7 @@ export class Game {
   attack(m) {
     const p = this.p, w = this.gear.weapon;
     if (m.flee && m.asleep) m.asleep = false;
-    const tmp = 3 + this.ringBonus("accuracy") + p.abil + m.def.ac + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0);
+    const tmp = 3 + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0);
     if (m.mimic) {
       m.mimic = false; m.asleep = false; m.aware = true;
       this.msg(`Wait! That's a ${m.def.n}!`, "bad");
@@ -1662,7 +1736,7 @@ export class Game {
     if (m.peaceful) this.provoke(m);
     if (tmp > rnd(20)) {
       let dmg = w ? dice(...w.def.dmg) + (w.def.dmgBonus || 0) + w.ench : rnd(2);
-      dmg += this.ringBonus("damage") + this.ringBonus("strength") + p.abil + (this.has("power") ? 3 : 0) + Math.floor(p.lvl / 4);
+      dmg += this.ringBonus("damage") + this.dmgBonus() + Math.floor(p.lvl / 4);
       if (p.confTouch > 0 && m.hp > dmg) { p.confTouch--; m.conf = 10 + rn(10); this.msg(`Your hands stop glowing. The ${m.def.n} appears confused.`); }
       dmg = Math.max(1, dmg);
       if (this.nutritionState() === "Weak") dmg = Math.max(1, dmg - 1);
@@ -1764,7 +1838,7 @@ export class Game {
     const p = this.p;
     if (!fromXp) p.xp = Math.max(p.xp, XP_LEVELS[p.lvl]);
     p.lvl++;
-    const up = rnd(8) + 1;
+    const up = Math.max(1, rnd(8) + 1 + this.conHp());
     p.maxhp += up; p.hp += up;
     this.msg(`Welcome to experience level ${p.lvl}!`, "good");
     this.emit({ t: "levelup" });
@@ -1837,13 +1911,14 @@ export class Game {
     if (fx.para && rand() < 0.4) { if (this.has("freeaction")) this.msg("You momentarily stiffen."); else { p.para += rnd(4); this.msg("You are frozen!", "bad"); } }
     if (fx.stone && rand() < 0.35 && !p.stoned) this.startStoning(`a ${d.n}`);
     if (fx.blind && rand() < 0.4) { p.blind = Math.max(p.blind, 5 + rnd(10)); this.msg("You can't see!", "bad"); }
-    if (fx.conf && rand() < 0.4) { p.conf = Math.max(p.conf, 5 + rnd(6)); this.msg("You are confused by its gaze!", "bad"); }
+    if (fx.conf && rand() < 0.4) { p.conf = Math.max(p.conf, this.wisCut(5 + rnd(6))); this.msg("You are confused by its gaze!", "bad"); }
     if (fx.disease && rand() < 0.15 && !p.sick) { p.sick = 25; p.sickCause = `a ${d.n}'s disease`; this.msg("You feel very sick.", "bad"); }
     if (fx.poison && rand() < 0.25) {
       if (this.poisonRes()) this.msg("The poison doesn't seem to affect you.");
+      else if (rand() < 0.5) { this.msg(`The ${d.n}'s bite was poisoned!`, "bad"); this.changeAttr(rand() < 0.8 ? "str" : "con", -1); }
       else { this.msg("You feel very sick!", "bad"); dmg += rnd(6); }
     }
-    if (fx.sleep && rand() < 0.33 && !this.has("freeaction") && !this.has("sleepres")) { p.para += rnd(5); this.msg("You suddenly fall asleep!", "bad"); }
+    if (fx.sleep && rand() < 0.33 && !this.has("freeaction") && !this.has("sleepres")) { p.para += this.wisCut(rnd(5)); this.msg("You suddenly fall asleep!", "bad"); }
     if (fx.drain && rand() < 0.3) this.loseLevel();
     this.hurtPlayer(dmg, `a ${d.n}`);
   }

@@ -410,3 +410,10 @@ body.autoplay #sound-btn { display: none; }
 #wish-list button:hover { background: #4a3420; border-color: #e0b060; }
 
 .floor-row .price { color: #ffd060; }
+
+.stats.attrs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-top: 6px; }
+.stats.attrs b { font-size: 14px; }
+.stats.attrs .up b { color: #ffd060; }
+.stats.attrs .down b { color: #ff7060; }
+.j-attr .j-attr-v { min-width: 30px; font-size: 20px; font-weight: 700; text-align: center; color: #f0d8a0; }
+.j-item .src.down { color: #ff7060; }

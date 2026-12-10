@@ -1,6 +1,6 @@
 // DOM interface: the backpack list, equipment panel, HUD, messages, minimap, overlays.
 import { itemIcon } from "./view.js";
-import { CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH, RACES, ROLES, INTRINSICS, TRAPS, ITEMS } from "./data.js";
+import { CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH, RACES, ROLES, INTRINSICS, TRAPS, ITEMS, ATTRS } from "./data.js";
 import { WALL, STAIRS, DOOR, CORRIDOR } from "./dungeon.js";
 import { MAX_INV } from "./game.js";
 
@@ -374,6 +374,11 @@ export class UI {
     $("stat-depth").textContent = `${game.depth}/${MAX_DEPTH}`;
     $("stat-gold").textContent = p.gold;
     $("stat-turn").textContent = game.turn;
+    // attributes: gold when raised by gear, red when below your best
+    $("attrs").innerHTML = ATTRS.map(([k, ab, name, what]) => {
+      const v = game.stat(k), base = p.attr[k], cls = v > base ? "up" : base < p.attrMax[k] || v < base ? "down" : "";
+      return `<div class="${cls}" title="${name} ${v}: ${what}"><i>${ab}</i><b>${v}</b></div>`;
+    }).join("");
     const chips = [];
     const hs = game.nutritionState();
     if (hs) chips.push([hs, hs === "Satiated" ? "ok" : "bad"]);
@@ -444,6 +449,12 @@ export class UI {
     // abilities from worn things
     const worn = Object.values(game.gear).filter((it) => it && it.def.effect && game.isKnown(it) && !it.def.bad);
     for (const it of worn) rows.push(`<div class="j-item"><img src="${itemIcon(it.def, game.looks)}" alt=""><div><b>${cap(game.baseName(it))}</b><small>${(game.cardInfo(it).desc || "").split(".")[0]}.</small></div><span class="src">worn</span></div>`);
+    const bonus = (n) => (n >= 0 ? "+" : "") + n;
+    rows.unshift(...ATTRS.map(([k, ab, name, what]) => {
+      const v = game.stat(k);
+      const eff = k === "str" ? `To-hit ${bonus(game.hitBonus())} (with Dx), damage ${bonus(game.dmgBonus())}.` : k === "con" ? `${bonus(game.conHp())} HP each level.` : k === "cha" ? `Prices ×${({ 0.5: "½", 0.67: "⅔", 0.75: "¾", 1: "1", 1.33: "1⅓", 1.5: "1½", 2: "2" })[v > 18 ? 0.5 : v === 18 ? 0.67 : v >= 16 ? 0.75 : v <= 5 ? 2 : v <= 7 ? 1.5 : v <= 10 ? 1.33 : 1]}.` : k === "int" ? `Wands ${bonus(Math.max(0, game.intBonus()))} damage.` : k === "wis" ? (v >= 15 ? "Bad spells wear off sooner." : v <= 6 ? "Bad spells last longer." : "No effect at this level.") : what;
+      return `<div class="j-item j-attr"><span class="j-attr-v">${v}</span><div><b>${name}</b><small>${eff}</small></div>${p.attr[k] < p.attrMax[k] ? `<span class="src down">lost ${p.attrMax[k] - p.attr[k]}</span>` : ""}</div>`;
+    }));
     if (p.natAC) rows.push(`<div class="j-item"><div><b>Thick skin</b><small>Your armor class is ${p.natAC} better.</small></div><span class="src">${race.name}</span></div>`);
     $("j-intr").innerHTML = rows.join("") || `<div class="j-empty">No special abilities yet. Some monsters grant them when eaten…</div>`;
     const traps = TRAPS.filter((t) => game.knownTraps.has(t.id));
