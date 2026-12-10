@@ -1,4 +1,4 @@
-// DOM interface: the hand of item cards, the HUD, messages, minimap, overlays.
+// DOM interface: the backpack list, equipment panel, HUD, messages, minimap, overlays.
 import { itemIcon } from "./view.js";
 import { CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH } from "./data.js";
 import { WALL, STAIRS } from "./dungeon.js";
@@ -40,16 +40,29 @@ function styleCard(el, game, it) {
   el.classList.toggle("unknown", !info.known);
 }
 
+function rowHTML(game, it, key) {
+  const info = game.cardInfo(it);
+  const ench = info.ench ? `<span class="ench">${info.ench > 0 ? "+" : ""}${info.ench}</span> ` : "";
+  const sub = [info.cursed ? `<span class="bad">cursed</span>` : info.blessed ? `<span class="good">blessed</span>` : "", info.stat].filter(Boolean).join(" · ");
+  return `
+    <div class="inv-art"><img src="${itemIcon(it.def, game.looks)}" alt="" draggable="false">${!info.known ? `<span class="inv-q">?</span>` : ""}</div>
+    <div class="inv-text"><div class="inv-name">${ench}${info.title}</div><div class="inv-sub">${sub || info.action}</div></div>
+    ${info.qty > 1 ? `<div class="inv-qty">×${info.qty}</div>` : ""}
+    ${key >= 0 ? `<div class="inv-key">${(key + 1) % 10}</div>` : ""}`;
+}
+
+const CAT_HEADINGS = { goal: "Relic", weapon: "Weapons", armor: "Armor", ring: "Rings", amulet: "Amulets", wand: "Wands", potion: "Potions", scroll: "Scrolls", food: "Food" };
+
 export class UI {
   constructor(handlers) {
     this.h = handlers;
-    this.hand = $("hand");
-    this.cards = new Map();   // uid -> { el, sig }
+    this.list = $("inv-list");
+    this.rows = new Map();    // uid -> { el, sig }
     this.msgBox = $("messages");
-    this.shownMsgs = 0;
     this.mini = $("minimap").getContext("2d");
-    this.hover = null;
+    this.hover = null;        // uid of a highlighted backpack card (mouse or bot)
     this.drag = null;
+    this.preview = $("eq-preview");
     this.buildEquipPanel();
     addEventListener("pointermove", (e) => this.dragMove(e));
     addEventListener("pointerup", (e) => this.dragEnd(e));
@@ -61,38 +74,54 @@ export class UI {
     return game.inv.filter((i) => !i.worn).sort((a, b) => CAT_ORDER.indexOf(a.def.cat) - CAT_ORDER.indexOf(b.def.cat) || a.uid - b.uid);
   }
 
-  // ------------------------------------------------------------- cards ----
+  // ---------------------------------------------------------- backpack ----
   renderHand(game) {
     this.game = game;
     const inv = this.sortedInv(game);
-    const keep = new Set();
+    const keep = new Set(), nodes = [];
+    let lastCat = null;
     inv.forEach((it, i) => {
       keep.add(it.uid);
-      const sig = JSON.stringify(game.cardInfo(it)) + i;
-      let rec = this.cards.get(it.uid);
+      if (it.def.cat !== lastCat) {
+        lastCat = it.def.cat;
+        const h = document.createElement("div");
+        h.className = "inv-head"; h.textContent = CAT_HEADINGS[lastCat];
+        nodes.push(h);
+      }
+      let rec = this.rows.get(it.uid);
       if (!rec) {
         const el = document.createElement("div");
-        el.className = "card enter";
+        el.className = "inv-row enter";
         el.addEventListener("pointerdown", (e) => this.dragStart(e, it.uid, null));
-        el.addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); this.h.dropCard(it.uid); });
+        el.addEventListener("contextmenu", (e) => { e.preventDefault(); this.h.dropCard(it.uid); });
         el.addEventListener("pointerenter", () => { if (!this.drag?.started) { this.hover = it.uid; this.layout(); } });
-        el.addEventListener("pointerleave", () => { if (this.hover === it.uid) this.hover = null; this.layout(); });
-        setTimeout(() => el.classList.remove("enter"), 450);
-        this.hand.append(el);
+        el.addEventListener("pointerleave", () => { if (this.hover === it.uid) { this.hover = null; this.layout(); } });
+        setTimeout(() => el.classList.remove("enter"), 500);
         rec = { el, sig: "" };
-        this.cards.set(it.uid, rec);
+        this.rows.set(it.uid, rec);
       }
-      if (rec.sig !== sig) {
-        rec.sig = sig;
-        styleCard(rec.el, game, it);
-        rec.el.innerHTML = cardHTML(game, it, i < 10 ? i : -1);
-      }
-      rec.index = i;
+      const sig = JSON.stringify(game.cardInfo(it)) + i;
+      if (rec.sig !== sig) { rec.sig = sig; styleCard(rec.el, game, it); rec.el.innerHTML = rowHTML(game, it, i < 10 ? i : -1); }
+      rec.el.classList.toggle("pickable", !!game.pendingIdentify && game.canIdentify(it));
+      nodes.push(rec.el);
     });
-    for (const [uid, rec] of this.cards) if (!keep.has(uid)) { rec.el.remove(); this.cards.delete(uid); if (this.hover === uid) this.hover = null; }
-    this.count = inv.length;
+    for (const [uid] of this.rows) if (!keep.has(uid)) { this.rows.delete(uid); if (this.hover === uid) this.hover = null; }
+    if (!inv.length) { const e = document.createElement("div"); e.className = "inv-empty"; e.textContent = "Your backpack is empty."; nodes.push(e); }
+    this.list.replaceChildren(...nodes);
+    $("inv-count").textContent = inv.length;
+    document.body.classList.toggle("picking-id", !!game.pendingIdentify);
     this.layout();
     this.renderEquip(game);
+  }
+
+  // Highlight the hovered backpack card and show it as a full card.
+  layout() {
+    for (const [uid, rec] of this.rows) rec.el.classList.toggle("hovered", uid === this.hover);
+    if (this.hover && this.rows.has(this.hover)) {
+      const rec = this.rows.get(this.hover);
+      rec.el.scrollIntoView({ block: "nearest" });
+      this.showPreview(this.hover, rec.el, "left");
+    } else if (!this.previewSlot) this.hidePreview();
   }
 
   // --------------------------------------------------------- equipment ----
@@ -105,20 +134,20 @@ export class UI {
         <div class="eq-stat"></div>
       </div>`).join("")}</div>`;
     this.slotEls = {};
-    this.preview = $("eq-preview");
     for (const el of panel.querySelectorAll(".eq-slot")) {
       const slot = el.dataset.slot;
       this.slotEls[slot] = el;
       el.addEventListener("pointerdown", (e) => { const it = this.game?.gear[slot]; if (it) this.dragStart(e, it.uid, slot); });
       el.addEventListener("contextmenu", (e) => { e.preventDefault(); const it = this.game?.gear[slot]; if (it) this.h.dropCard(it.uid); });
-      el.addEventListener("pointerenter", () => this.showPreview(slot));
-      el.addEventListener("pointerleave", () => this.showPreview(null));
+      el.addEventListener("pointerenter", () => { this.previewSlot = slot; const it = this.game?.gear[slot]; if (it && !this.drag?.started) this.showPreview(it.uid, el, "right"); });
+      el.addEventListener("pointerleave", () => { this.previewSlot = null; this.layout(); });
     }
   }
 
   renderEquip(game) {
-    for (const [slot, label] of SLOTS) {
+    for (const [slot] of SLOTS) {
       const el = this.slotEls[slot], it = game.gear[slot];
+      el.classList.toggle("pickable", !!(it && game.pendingIdentify && game.canIdentify(it)));
       const sig = it ? JSON.stringify(game.cardInfo(it)) : "";
       if (el.dataset.sig === sig) continue;
       el.dataset.sig = sig;
@@ -140,29 +169,29 @@ export class UI {
       el.querySelector(".eq-stat").textContent = info.stat;
       el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
     }
-    if (this.previewSlot) this.showPreview(this.previewSlot);
+    if (this.previewSlot) { const it = game.gear[this.previewSlot]; if (it) this.showPreview(it.uid, this.slotEls[this.previewSlot], "right"); else this.hidePreview(); }
   }
 
-  // Hovering a slot shows its item as a full card next to the panel.
-  showPreview(slot) {
-    this.previewSlot = slot;
-    const it = slot && this.game?.gear[slot];
-    if (!it || this.drag?.started) { this.preview.classList.remove("show"); return; }
-    const r = this.slotEls[slot].getBoundingClientRect();
-    const panel = $("equip").getBoundingClientRect();
+  // A full-size card next to a panel row: side "left" or "right" of the anchor's panel.
+  showPreview(uid, anchor, side) {
+    const it = this.game?.inv.find((i) => i.uid === uid);
+    if (!it || this.drag?.started) return this.hidePreview();
     this.preview.className = "card preview show";
     styleCard(this.preview, this.game, it);
     this.preview.innerHTML = cardHTML(this.game, it);
-    const h = this.preview.offsetHeight;
-    this.preview.style.left = panel.right + 12 + "px";
+    const r = anchor.getBoundingClientRect();
+    const panel = anchor.closest(".side-panel").getBoundingClientRect();
+    const w = this.preview.offsetWidth, h = this.preview.offsetHeight;
+    this.preview.style.left = (side === "left" ? panel.left - w - 14 : panel.right + 14) + "px";
     this.preview.style.top = Math.max(8, Math.min(innerHeight - h - 8, r.top + r.height / 2 - h / 2)) + "px";
   }
+  hidePreview() { this.preview.classList.remove("show"); }
 
   // ------------------------------------------------------ drag and drop ----
   // Drag a card onto a slot to put it on (swapping what was there), a slot
-  // back onto the hand to take it off, or anything out into the cave to drop it.
+  // onto the backpack to take it off, or anything out into the cave to drop it.
   dragStart(e, uid, fromSlot) {
-    if (e.button !== 0 || !this.h.canAct()) return;
+    if (e.button !== 0) return;
     e.preventDefault();
     this.drag = { uid, fromSlot, x0: e.clientX, y0: e.clientY, started: false };
   }
@@ -171,11 +200,11 @@ export class UI {
     const d = this.drag;
     if (!d) return;
     if (!d.started) {
-      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 8) return;
+      if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) < 8 || !this.h.canAct() || this.game.pendingIdentify) return;
       const it = this.game.inv.find((i) => i.uid === d.uid);
       if (!it) { this.drag = null; return; }
       d.started = true;
-      this.hover = null; this.layout(); this.showPreview(null);
+      this.hover = null; this.previewSlot = null; this.layout(); this.hidePreview();
       const g = d.ghost = document.createElement("div");
       g.className = "card dragghost";
       styleCard(g, this.game, it);
@@ -185,12 +214,13 @@ export class UI {
       for (const [s, el] of Object.entries(this.slotEls)) el.classList.toggle("valid", fits.includes(s) && s !== d.fromSlot);
       document.body.classList.add("dragging");
       if (d.fromSlot) document.body.classList.add("drag-from-slot");
-      this.cards.get(d.uid)?.el.classList.add("lifted");
+      this.rows.get(d.uid)?.el.classList.add("lifted");
     }
     d.ghost.style.left = e.clientX + "px";
     d.ghost.style.top = e.clientY + "px";
     const target = this.dropTarget(e);
     for (const el of Object.values(this.slotEls)) el.classList.toggle("over", target.slot === el.dataset.slot);
+    $("inventory").classList.toggle("over", target.kind === "pack" && !!d.fromSlot);
     d.ghost.classList.toggle("todrop", target.kind === "drop");
     d.ghost.classList.toggle("toslot", target.kind === "slot" && this.slotEls[target.slot].classList.contains("valid"));
   }
@@ -199,9 +229,8 @@ export class UI {
     const el = document.elementFromPoint(e.clientX, e.clientY);
     const slotEl = el?.closest(".eq-slot");
     if (slotEl) return { kind: "slot", slot: slotEl.dataset.slot };
-    if (el?.closest("#equip")) return { kind: "panel" };
-    const handTop = innerHeight - this.hand.offsetHeight * 0.95;
-    if (el?.closest("#hand") || e.clientY > handTop) return { kind: "hand" };
+    if (el?.closest("#equip") || el?.closest("#hud")) return { kind: "panel" };
+    if (el?.closest("#rightcol")) return { kind: "pack" };
     return { kind: "drop" };
   }
 
@@ -210,85 +239,71 @@ export class UI {
     if (!d) return;
     this.drag = null;
     if (!d.started) {
-      // a plain click
-      if (d.fromSlot) this.h.useCard(d.uid); // takes it off
+      // a plain click: pick it for identification, or use it
+      if (this.game?.pendingIdentify) this.h.pick(d.uid);
       else this.h.useCard(d.uid);
       return;
     }
     const t = this.dropTarget(e);
     this.dragCleanup(d);
-    if (t.kind === "slot") {
-      if (t.slot !== d.fromSlot) this.h.equipTo(d.uid, t.slot);
-    } else if (t.kind === "panel") {
-      if (!d.fromSlot) this.h.useCard(d.uid);
-    } else if (t.kind === "hand") {
-      if (d.fromSlot) this.h.useCard(d.uid);
-    } else {
-      this.h.dropCard(d.uid);
-    }
+    if (t.kind === "slot") { if (t.slot !== d.fromSlot) this.h.equipTo(d.uid, t.slot); }
+    else if (t.kind === "panel") { if (!d.fromSlot) this.h.useCard(d.uid); }
+    else if (t.kind === "pack") { if (d.fromSlot) this.h.useCard(d.uid); }
+    else this.h.dropCard(d.uid);
   }
 
-  dragCancel() { if (this.drag) { this.dragCleanup(this.drag); this.drag = null; } }
+  dragCancel() { if (this.drag) { if (this.drag.started) this.dragCleanup(this.drag); this.drag = null; } }
 
   dragCleanup(d) {
     d.ghost?.remove();
     document.body.classList.remove("dragging", "drag-from-slot");
+    $("inventory").classList.remove("over");
     for (const el of Object.values(this.slotEls)) el.classList.remove("valid", "over");
-    this.cards.get(d.uid)?.el.classList.remove("lifted");
+    this.rows.get(d.uid)?.el.classList.remove("lifted");
   }
 
-  // A card flies from the hand into its slot (clicks and the bot).
+  // ---------------------------------------------------------- animation ----
+  // A small copy of a backpack row flies to a slot (clicks and the bot).
   flyToSlot(uid, slot) {
-    const rec = this.cards.get(uid), target = this.slotEls[slot];
+    const rec = this.rows.get(uid), target = this.slotEls[slot];
     if (!rec || !target) return;
     const a = rec.el.getBoundingClientRect(), b = target.getBoundingClientRect();
     const g = rec.el.cloneNode(true);
-    g.className = rec.el.className + " flyer";
-    Object.assign(g.style, { left: a.left + "px", top: a.top + "px", width: a.width + "px", height: a.height + "px", transform: "none" });
+    g.classList.add("flyer");
+    Object.assign(g.style, { left: a.left + "px", top: a.top + "px", width: a.width + "px", height: a.height + "px" });
     document.body.append(g);
-    const dx = b.left + b.width / 2 - (a.left + a.width / 2), dy = b.top + b.height / 2 - (a.top + a.height / 2);
+    const dx = b.left - a.left, dy = b.top - a.top;
     g.animate([
       { transform: "translate(0,0) scale(1)", opacity: 1 },
-      { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 60}px) scale(0.8) rotate(-6deg)`, opacity: 1, offset: 0.5 },
-      { transform: `translate(${dx}px, ${dy}px) scale(0.25)`, opacity: 0.2 },
-    ], { duration: 520, easing: "ease-in-out" }).onfinish = () => g.remove();
+      { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 50}px) scale(0.9) rotate(-4deg)`, opacity: 1, offset: 0.5 },
+      { transform: `translate(${dx}px, ${dy}px) scale(${b.width / a.width})`, opacity: 0.3 },
+    ], { duration: 600, easing: "ease-in-out" }).onfinish = () => g.remove();
   }
 
-  // Fan the cards like a hand, the hovered one lifted.
-  layout() {
-    const n = this.count || 0;
-    const cardW = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--card-w")) || 130;
-    const maxW = Math.min(innerWidth * 0.86, n * cardW * 0.82);
-    const step = n > 1 ? Math.min(cardW * 0.82, maxW / (n - 1)) : 0;
-    const spread = Math.min(4.5, 40 / Math.max(1, n));
-    for (const [uid, rec] of this.cards) {
-      const i = rec.index, c = i - (n - 1) / 2;
-      const hov = this.hover === uid;
-      const rot = hov ? 0 : c * spread;
-      const y = hov ? -cardW * 0.62 : Math.abs(c) * Math.abs(c) * 1.6 * spread * 0.5;
-      const s = hov ? 1.45 : 1;
-      rec.el.style.transform = `translateX(${c * step}px) translateY(${y}px) rotate(${rot}deg) scale(${s})`;
-      rec.el.style.zIndex = hov ? 100 : 10 + i;
-    }
-  }
-
+  // Using or dropping a card: the full card pops out of the backpack.
   flyCard(uid, kind = "use") {
-    const rec = this.cards.get(uid);
-    if (!rec) return;
-    const ghost = rec.el.cloneNode(true);
+    const rec = this.rows.get(uid);
+    const it = this.game?.inv.find((i) => i.uid === uid);
+    if (!rec || !it) return;
     const r = rec.el.getBoundingClientRect();
-    ghost.classList.add("ghost", kind);
-    ghost.style.left = r.left + "px"; ghost.style.top = r.top + "px";
-    ghost.style.width = r.width + "px"; ghost.style.height = r.height + "px";
-    ghost.style.transform = "none";
-    document.body.append(ghost);
-    setTimeout(() => ghost.remove(), 700);
+    const g = document.createElement("div");
+    g.className = "card flyer";
+    styleCard(g, this.game, it);
+    g.innerHTML = cardHTML(this.game, it);
+    document.body.append(g);
+    const w = g.offsetWidth, h = g.offsetHeight;
+    g.style.left = r.left - w * 0.6 + "px"; g.style.top = r.top + r.height / 2 - h / 2 + "px";
+    const frames = kind === "drop"
+      ? [{ transform: "scale(.5) rotate(0)", opacity: 0 }, { transform: "scale(.9) rotate(-4deg)", opacity: 1, offset: 0.25 }, { transform: "translate(-80px, 220px) scale(.5) rotate(-30deg)", opacity: 0 }]
+      : [{ transform: "scale(.5)", opacity: 0 }, { transform: "translate(-40px, -10px) scale(1)", opacity: 1, offset: 0.3 }, { transform: "translate(-120px, -10px) scale(1.05)", opacity: 1, filter: "brightness(1.8)", offset: 0.6 }, { transform: "translate(-200px, -40px) scale(.4)", opacity: 0 }];
+    g.animate(frames, { duration: 800, easing: "ease-out" }).onfinish = () => g.remove();
   }
 
   pulseCard(uid) {
-    const rec = this.cards.get(uid);
-    if (!rec) return;
-    rec.el.classList.remove("pulse"); void rec.el.offsetWidth; rec.el.classList.add("pulse");
+    const rec = this.rows.get(uid);
+    const el = rec?.el || Object.values(this.slotEls).find((s) => this.game?.gear[s.dataset.slot]?.uid === uid);
+    if (!el) return;
+    el.classList.remove("pulse"); void el.offsetWidth; el.classList.add("pulse");
   }
 
   // --------------------------------------------------------------- HUD ----

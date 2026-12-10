@@ -78,6 +78,7 @@ export class Game {
     this.known = new Set();
     this.turn = 0;
     this.over = false;
+    this.pendingIdentify = 0;
     this.won = false;
     this.deathReason = "";
     this.maxDepth = 1;
@@ -281,7 +282,7 @@ export class Game {
   // ----------------------------------------------------------- actions ----
   // Every action returns true when it took a turn.
   act(kind, ...args) {
-    if (this.over || this.p.para > 0) return false;
+    if (this.over || this.p.para > 0 || this.pendingIdentify > 0) return false;
     const took = this[kind](...args);
     if (took) this.endTurn();
     return took;
@@ -490,14 +491,16 @@ export class Game {
     this.identifyType(id);
     switch (id) {
       case "scroll of identify": {
-        const unknown = shuffle(this.inv.filter((i) => !this.isKnown(i) || !i.bucKnown || (!i.enchKnown && (i.def.cat === "weapon" || i.def.cat === "armor"))));
-        const n = b > 0 ? unknown.length : b < 0 ? 1 : rnd(2);
+        const unknown = this.identifiable();
         if (!unknown.length) { this.msg("You feel self-knowledgeable."); break; }
-        this.msg("This is an identify scroll.", "ident");
-        for (const u of unknown.slice(0, n)) {
-          this.known.add(u.def.id); u.bucKnown = true; u.enchKnown = true;
-          this.emit({ t: "identify", uid: u.uid });
-          this.msg(`It is ${this.itemName(u, true)}.`, "ident");
+        const n = b > 0 ? unknown.length : b < 0 ? 1 : rand() < 0.2 ? 2 : 1;
+        if (n >= unknown.length) {
+          this.msg("This is an identify scroll.", "ident");
+          for (const u of unknown) this.identifyItem(u);
+        } else {
+          // the player picks which cards to identify (see identifyPick)
+          this.pendingIdentify = n;
+          this.msg(`This is an identify scroll. Choose ${n === 1 ? "an item" : n + " items"} to identify.`, "ident");
         }
         break;
       }
@@ -561,6 +564,35 @@ export class Game {
         break;
       }
     }
+  }
+
+  // Items with something left to learn: what they are, curse status or enchantment.
+  identifiable() {
+    return this.inv.filter((i) => i.def.cat !== "goal" && (!this.isKnown(i) || !i.bucKnown || (!i.enchKnown && (i.def.cat === "weapon" || i.def.cat === "armor" || i.def.charged))));
+  }
+  canIdentify(it) { return this.identifiable().includes(it); }
+
+  identifyItem(u) {
+    this.known.add(u.def.id); u.bucKnown = true; u.enchKnown = true;
+    this.emit({ t: "identify", uid: u.uid });
+    this.msg(`It is ${this.itemName(u, true)}.`, "ident");
+  }
+
+  // The player chose a card while an identify scroll is pending (free action).
+  identifyPick(uid) {
+    if (!this.pendingIdentify) return false;
+    const it = this.inv.find((i) => i.uid === uid);
+    if (!it || !this.canIdentify(it)) return false;
+    this.identifyItem(it);
+    this.pendingIdentify--;
+    if (!this.identifiable().length) this.pendingIdentify = 0;
+    return true;
+  }
+
+  // Escape: the scroll picks for you.
+  identifyRandom() {
+    while (this.pendingIdentify > 0 && this.identifiable().length) this.identifyPick(pick(this.identifiable()).uid);
+    this.pendingIdentify = 0;
   }
 
   eat(it) {

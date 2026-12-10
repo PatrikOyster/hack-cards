@@ -19,6 +19,13 @@ export class Bot {
     this.still = pos === this.lastPos ? this.still + 1 : 0;
     this.lastPos = pos;
 
+    // an identify scroll waits for a choice: unknown kinds first, then gear
+    if (game.pendingIdentify) {
+      const c = game.identifiable();
+      const best = c.find((i) => !game.isKnown(i) && i.def.cat === "wand") || c.find((i) => !game.isKnown(i)) || c.find((i) => i.worn) || c[0];
+      if (best) return { kind: "pick", uid: best.uid };
+    }
+
     const visible = L.monsters.filter((m) => m.hp > 0 && L.lit[L.idx(m.x, m.y)]);
     const adjacent = visible.filter((m) => cheb(m.x, m.y, p.x, p.y) === 1 && L.canStep(p.x, p.y, Math.sign(m.x - p.x), Math.sign(m.y - p.y)));
     const find = (pred) => inv.find(pred);

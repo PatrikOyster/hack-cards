@@ -23,6 +23,7 @@ const ui = new UI({
   dropCard: (uid) => { if (canAct()) { ui.flyCard(uid, "drop"); game.act("drop", uid); after(); } },
   equipTo: (uid, slot) => { if (canAct()) { skipFly = uid; game.act("equipTo", uid, slot); after(); skipFly = null; } },
   canAct: () => canAct(),
+  pick: (uid) => { if (!autoplay && game.pendingIdentify && game.identifyPick(uid)) after(); },
 });
 let skipFly = null; // a dragged card is already where it was dropped
 
@@ -63,8 +64,19 @@ function after() {
   }
   view.refresh(game);
   ui.renderHand(game);
+  updateIdentifyPrompt();
   for (const uid of pulses) if (uid) ui.pulseCard(uid);
   ui.render(game);
+}
+
+// While an identify scroll waits for a choice, say so above the cave.
+let identifyPrompt = false;
+function updateIdentifyPrompt() {
+  const n = game.pendingIdentify;
+  if (n > 0) {
+    identifyPrompt = true;
+    ui.setPrompt(`Identify: click ${n === 1 ? "the item" : n + " items"} you want to know more about (glowing cards). Esc lets the scroll choose.`);
+  } else if (identifyPrompt) { identifyPrompt = false; ui.setPrompt(""); }
 }
 
 function restart() {
@@ -82,6 +94,11 @@ addEventListener("keydown", (e) => {
   const k = e.key.toLowerCase();
   if (!started) { if (k === "enter" || k === " ") begin(); return; }
   if (game.over) { if (endShown && (k === "enter" || k === " ")) restart(); return; }
+  if (game.pendingIdentify) {
+    if (k === "escape") { game.identifyRandom(); after(); return; }
+    if (/^[0-9]$/.test(k)) { const it = ui.sortedInv(game)[(parseInt(k, 10) + 9) % 10]; if (it && game.identifyPick(it.uid)) after(); }
+    return;
+  }
   if (game.p.para > 0) return;
   if (pendingWand) {
     if (k === "escape") { cancelWand(); return; }
@@ -114,11 +131,12 @@ function botTick() {
     const a = botPending; botPending = null; ui.hover = null;
     if (a.kind === "use") { const it = game.inv.find((i) => i.uid === a.uid); if (it && ["potion", "scroll", "food", "wand"].includes(it.def.cat)) ui.flyCard(a.uid, "use"); game.act("use", a.uid, a.dir); }
     if (a.kind === "drop") { ui.flyCard(a.uid, "drop"); game.act("drop", a.uid); }
+    if (a.kind === "pick") game.identifyPick(a.uid);
     after();
     return 0.25;
   }
   const a = bot.decide(game);
-  if (a.kind === "use" || a.kind === "drop") {
+  if (a.kind === "use" || a.kind === "drop" || a.kind === "pick") {
     botPending = a; ui.hover = a.uid; ui.layout();
     if (a.dir) { view.setDirPicker(true); setTimeout(() => view.setDirPicker(false), 450); }
     return 0.55;
