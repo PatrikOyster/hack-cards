@@ -360,21 +360,61 @@ export class Game {
     return true;
   }
 
-  equip(it, silent = false) {
+  // The equipment slots an item fits in.
+  slotsFor(it) {
+    const d = it.def;
+    if (d.cat === "weapon") return ["weapon"];
+    if (d.cat === "armor") return [d.slot];
+    if (d.cat === "ring") return ["ringL", "ringR"];
+    if (d.cat === "amulet") return ["amulet"];
+    return [];
+  }
+
+  // Drag-and-drop: put an item into a given slot, swapping out what was there.
+  equipTo(uid, slot) {
+    const it = this.inv.find((i) => i.uid === uid);
+    if (!it) return false;
+    if (!this.slotsFor(it).includes(slot)) { this.msg(`The ${this.baseName(it)} doesn't go there.`); return false; }
+    if (it.worn === slot) return false;
+    if (it.worn) {
+      // moving a ring from one hand to the other
+      if (it.buc === "c") { it.bucKnown = true; this.msg(`You can't. Your ${this.baseName(it)} is cursed!`, "bad"); return true; }
+      const other = this.gear[slot];
+      if (other?.buc === "c") { other.bucKnown = true; this.msg(`You can't. Your ${this.baseName(other)} is cursed!`, "bad"); return true; }
+      this.gear[it.worn] = other; if (other) other.worn = it.worn;
+      this.gear[slot] = it; it.worn = slot;
+      this.emit({ t: "gear" });
+      this.msg(`You move the ${this.baseName(it)} to your other hand.`);
+      return true;
+    }
+    return this.equip(it, false, slot);
+  }
+
+  equip(it, silent = false, slot = null) {
     const d = it.def, g = this.gear;
-    let slot = d.cat === "weapon" ? "weapon" : d.cat === "armor" ? d.slot : d.cat === "amulet" ? "amulet" : null;
-    if (d.cat === "ring") slot = !g.ringL ? "ringL" : !g.ringR ? "ringR" : null;
-    if (!slot) { this.msg("You are already wearing two rings."); return false; }
-    if (slot === "body" && g.cloak) { this.msg("You must take off your cloak first."); return false; }
+    if (!slot) {
+      const slots = this.slotsFor(it);
+      // first free slot, else the first one whose item can come off
+      slot = slots.find((s) => !g[s]) || slots.find((s) => g[s].buc !== "c") || slots[0];
+    }
     const old = g[slot];
+    if (old?.buc === "c") { old.bucKnown = true; this.msg(`You can't. Your ${this.baseName(old)} is cursed!`, "bad"); return true; }
+    // body armor goes under the cloak: take the cloak off and back on
+    let cloakDance = false;
+    if (slot === "body" && g.cloak) {
+      if (g.cloak.buc === "c") { g.cloak.bucKnown = true; this.msg("You can't get your cloak off. It is cursed!", "bad"); return true; }
+      cloakDance = true;
+    }
     if (old) {
-      if (old.buc === "c") { old.bucKnown = true; this.msg(`You can't. Your ${this.baseName(old)} is cursed!`, "bad"); return false; }
       old.worn = null;
       if (old.def.effect === "strangle") this.p.strangle = 0;
     }
     g[slot] = it; it.worn = slot;
     this.emit({ t: "gear" });
+    this.emit({ t: "equip", uid: it.uid, slot });
     if (silent) return true;
+    if (cloakDance) this.msg("You take off your cloak, change armor and put the cloak back on.");
+    if (old) this.msg(`You ${slot === "weapon" ? "put away" : "take off"} the ${this.baseName(old)}.`);
     if (d.cat === "weapon") {
       this.msg(`You wield ${this.itemName(it, true)}.`);
       if (it.buc === "c") { it.bucKnown = true; this.msg(`The ${d.name} welds itself to your hand!`, "bad"); }
@@ -399,10 +439,14 @@ export class Game {
 
   unequip(it) {
     if (it.buc === "c") { it.bucKnown = true; this.msg(`You can't. Your ${this.baseName(it)} is cursed!`, "bad"); return true; }
-    if (it.worn === "body" && this.gear.cloak) { this.msg("You must take off your cloak first."); return false; }
+    if (it.worn === "body" && this.gear.cloak) {
+      if (this.gear.cloak.buc === "c") { this.gear.cloak.bucKnown = true; this.msg("You can't get your cloak off. It is cursed!", "bad"); return true; }
+      this.msg("You take off your cloak first, then put it back on.");
+    }
     const slot = it.worn;
     this.gear[slot] = null; it.worn = null;
     this.emit({ t: "gear" });
+    this.emit({ t: "unequip", uid: it.uid, slot });
     this.msg(slot === "weapon" ? `You stop wielding the ${this.baseName(it)}.` : `You take off the ${this.baseName(it)}.`);
     if (it.def.effect === "strangle") { this.p.strangle = 0; this.msg("You can breathe again.", "good"); }
     if (it.def.effect === "protection") this.noticeAccessory(it, false);

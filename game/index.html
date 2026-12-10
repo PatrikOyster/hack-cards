@@ -12,6 +12,7 @@
   <div id="stage"></div>
   <div id="floaters"></div>
 
+  <div id="leftcol">
   <div id="hud">
     <div class="hud-top">
       <div class="lvl-badge"><span id="lvl">1</span><small>LVL</small></div>
@@ -28,12 +29,15 @@
     </div>
     <div id="chips"></div>
   </div>
+  <div id="equip"></div>
+  </div>
+  <div id="eq-preview" class="card preview"></div>
 
   <canvas id="minimap" width="184" height="120"></canvas>
   <div id="messages"></div>
   <div id="prompt"></div>
   <div id="hand"></div>
-  <div id="help">WASD + QEZX move/attack · Space wait · Enter descend · 1–0 or click: use card · right-click: drop · wheel: zoom</div>
+  <div id="help">WASD + QEZX move/attack · Space wait · Enter descend · 1–0 or click: use card · drag a card onto your equipment to put it on, into the cave to drop it · wheel: zoom</div>
   <div id="autoplay-tag">AUTOPLAY</div>
 
   <div id="loading" class="overlay show"><div class="panel"><h1>Hack Cards</h1><p>Lighting the torches…</p></div></div>
@@ -49,7 +53,7 @@
         </div>
         <ul>
           <li><b>Move</b> with WASD, <b>diagonally</b> with Q E Z X. Walk into monsters to fight.</li>
-          <li>Everything you pick up becomes a <b>card</b>. Click a card (or press 1–0) to use it, right-click to drop it.</li>
+          <li>Everything you pick up becomes a <b>card</b>. Click a card (or press 1–0) to use it. <b>Drag</b> gear onto the equipment panel to put it on, or swap it for what you wear.</li>
           <li>Potions, scrolls, rings and wands are <b>unknown</b> until you try them.</li>
           <li><b>Space</b> waits a turn, <b>Enter</b> takes the stairs down. Keep an eye on your hunger.</li>
         </ul>

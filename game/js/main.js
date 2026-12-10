@@ -21,7 +21,10 @@ let paraTimer = 0;
 const ui = new UI({
   useCard: (uid) => { if (canAct()) useCard(uid); },
   dropCard: (uid) => { if (canAct()) { ui.flyCard(uid, "drop"); game.act("drop", uid); after(); } },
+  equipTo: (uid, slot) => { if (canAct()) { skipFly = uid; game.act("equipTo", uid, slot); after(); skipFly = null; } },
+  canAct: () => canAct(),
 });
+let skipFly = null; // a dragged card is already where it was dropped
 
 function canAct() { return started && !autoplay && !game.over && game.p.para <= 0; }
 
@@ -54,6 +57,7 @@ function after() {
   const pulses = [];
   for (const e of fx) {
     view.handle(game, e);
+    if (e.t === "equip" && e.uid !== skipFly) ui.flyToSlot(e.uid, e.slot);
     if (e.t === "pickup" || e.t === "identify") pulses.push(e.uid ?? null);
     if (e.t === "identify" && e.id) for (const it of game.inv) if (it.def.id === e.id) pulses.push(it.uid);
   }

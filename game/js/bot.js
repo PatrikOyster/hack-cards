@@ -63,7 +63,6 @@ export class Bot {
       if (bestW && bestW !== g.weapon && (!g.weapon || (g.weapon.buc !== "c" && avgDmg(bestW) > avgDmg(g.weapon) + 0.4))) return { kind: "use", uid: bestW.uid };
       for (const a of inv.filter((i) => i.def.cat === "armor" && !i.worn)) {
         const cur = g[a.def.slot];
-        if (a.def.slot === "body" && g.cloak) continue;
         if (!cur || (cur.buc !== "c" && a.def.ac > cur.def.ac + (cur.enchKnown ? cur.ench : 0))) return { kind: "use", uid: a.uid };
       }
       if (this.experimentCooldown <= 0 && !visible.length) {
