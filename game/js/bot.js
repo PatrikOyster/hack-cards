@@ -9,7 +9,7 @@ const isEye = (m) => m.def.fx?.passive === "paralyze" && m.def.b === "eye";
 
 export class Bot {
   constructor() { this.reset(); }
-  reset() { this.levelTurns = 0; this.lastDepth = 0; this.lastPos = ""; this.still = 0; this.experimentCooldown = 8; }
+  reset() { this.levelTurns = 0; this.lastDepth = 0; this.lastPos = ""; this.still = 0; this.experimentCooldown = 8; this.hist = []; this.calm = 0; }
 
   decide(game) {
     const p = game.p, L = game.level, inv = game.inv;
@@ -18,6 +18,11 @@ export class Bot {
     this.experimentCooldown--;
     const pos = p.x + "," + p.y;
     this.still = pos === this.lastPos ? this.still + 1 : 0;
+    // pacing back and forth between two squares (a monster seen from one but not the other):
+    // forget about hunting for a while and get on with the level
+    this.hist = [...(this.hist || []).slice(-9), pos];
+    if (this.calm > 0) this.calm--;
+    else if (this.hist.length >= 10 && new Set(this.hist).size <= 3) { this.calm = 40; this.hist = []; }
     this.lastPos = pos;
 
     // an identify scroll waits for a choice: unknown kinds first, then gear
@@ -143,7 +148,7 @@ export class Bot {
 
     // where to go
     const goals = [];
-    const hunt = visible.filter((m) => !isEye(m) && cheb(m.x, m.y, p.x, p.y) <= 8);
+    const hunt = visible.filter((m) => !isEye(m) && cheb(m.x, m.y, p.x, p.y) <= (this.calm > 0 ? 1 : 8));
     if (hunt.length) goals.push(...hunt.map((m) => [m.x, m.y]));
     else {
       for (const it of L.items) if (L.seen[L.idx(it.x, it.y)] && !it.dropped && !it.price && !(it.item.def.container && (it.item.opened || (it.item.forceTries || 0) >= 8))) goals.push([it.x, it.y]);

@@ -174,7 +174,9 @@ export class Game {
       boss.carries = this.makeItem(ITEM["ember crown"]);
       boss.asleep = false;
     }
-    const nMon = 5 + Math.floor(depth * 0.8) + rn(3);
+    // like NetHack: each room has a 1/3 chance of a monster (more come later, 1 in 70 turns)
+    let nMon = L.rooms.filter(() => rand() < 1 / 3).length;
+    if (!nMon) nMon = 1;
     for (let i = 0; i < nMon; i++) this.spawnRandomMonster(true);
     // like NetHack: each room has a 1/3 chance of an object, and each further one 1/5;
     // a 1/3 chance of a pile of gold; boxes are rare (about 2 levels in 5)
@@ -196,10 +198,27 @@ export class Game {
     this.emit({ t: "level" });
   }
 
+  // How dangerous a monster is, like NetHack's difficulty: its level, plus a bit for
+  // poison, elemental or hard hits, speed, packs and nasty tricks.
+  static difficulty(d) {
+    const fx = d.fx || {};
+    let n = d.lv;
+    if (d.at[0] * d.at[1] >= 12) n++;
+    if (d.at[0] * d.at[1] >= 24) n++;
+    if (fx.poison || fx.el || fx.drain || fx.stone || fx.disease || fx.breath || fx.para || fx.summon || fx.passive) n++;
+    if (d.sp >= 18) n++;
+    if (fx.group) n++;
+    if (d.ac <= 0) n++;
+    return n;
+  }
+  // NetHack's rule: nothing harder than (dungeon level + your level) / 2, nothing easier than dungeon level / 6.
   monsterPool() {
-    const d = this.depth;
-    const max = d <= 2 ? d - 1 + (rand() < 0.3 ? 1 : 0) : d + 1 + (d >= 11 ? 3 : 0);
-    return MONSTERS.filter((m) => m.lv <= max && m.lv >= Math.floor(d / 3) - 1 && !this.genocided.has(m.n));
+    const d = this.depth, max = Math.max(1, Math.floor((d + this.p.lvl) / 2)), min = Math.floor(d / 6);
+    const ok = MONSTERS.filter((m) => !this.genocided.has(m.n));
+    const pool = ok.filter((m) => { const k = Game.difficulty(m); return k <= max && k >= min; });
+    if (pool.length) return pool;
+    const lo = Math.min(...ok.map((m) => Game.difficulty(m)));
+    return ok.filter((m) => Game.difficulty(m) === lo);
   }
 
   spawnMonster(def, x, y) {
@@ -2209,7 +2228,7 @@ export class Game {
     // corpses on the floor rot away
     if (this.turn % 10 === 0) L.items = L.items.filter((fi) => !fi.item.def.corpse || CORPSE_FX[fi.item.def.corpse.n]?.fresh || this.corpseAge(fi.item) < 260);
     // new monsters now and then
-    if (rand() < 1 / 60) this.spawnRandomMonster();
+    if (rand() < 1 / 70) this.spawnRandomMonster();
     this.updateFOV();
   }
 
