@@ -215,6 +215,7 @@ export class Game {
       if (def.charged && it.ench === 0) it.ench = it.buc === "c" ? -1 : 1;
     }
     if (def.cat === "wand") it.charges = 4 + rn(5);
+    if (def.ammo) it.qty = 6 + rn(12);
     if (def.bad && (def.cat === "ring" || def.cat === "amulet") && rand() < (def.effect === "strangle" ? 0.3 : 0.9)) it.buc = "c";
     if (def.cat === "goal" || def.cat === "food") it.buc = "u";
     return it;
@@ -257,7 +258,7 @@ export class Game {
     const d = it.def, known = this.isKnown(it);
     let stat = "", desc = known ? (DESCRIPTIONS[d.id] || "") : UNKNOWN_HINT[d.cat];
     let action = { weapon: "Wield", armor: "Wear", ring: "Put on", amulet: "Put on", potion: "Drink", scroll: "Read", wand: "Zap", food: "Eat", goal: "" }[d.cat];
-    if (d.cat === "weapon") { stat = `${d.dmg[0]}d${d.dmg[1]}${it.enchKnown && it.ench ? (it.ench > 0 ? "+" : "") + it.ench : ""}`; desc = `A weapon. Damage ${stat}.` + (d.thrown ? " Made for throwing." : ""); }
+    if (d.cat === "weapon") { stat = `${d.dmg[0]}d${d.dmg[1]}${it.enchKnown && it.ench ? (it.ench > 0 ? "+" : "") + it.ench : ""}`; desc = d.launcher ? `A bow. Wield it, then shoot arrows (click them, or V). Bashing with it does ${stat}.` : d.ammo ? `Arrows: ${stat} when shot from a bow. Click to fire if you wield one.` : `A weapon. Damage ${stat}.` + (d.thrown ? " Made for throwing." : ""); }
     if (d.cat === "armor") { const ac = d.ac + (it.enchKnown ? it.ench : 0); stat = `AC ${ac}`; desc = `Armor for your ${d.slot}. Protects ${ac}.` + (d.effect === "speed" ? " Makes you fast." : d.effect === "power" ? " Makes you hit much harder." : d.effect === "displace" ? " Monsters miss you more." : ""); }
     if (d.cat === "wand" && known) stat = `${it.charges} ch`;
     if (d.cat === "food") {
@@ -269,6 +270,7 @@ export class Game {
       stat = { fresh: "Fresh", stale: "Stale", rotten: "Rotten" }[f];
       desc = `The corpse of a ${d.corpse.n}, worth ${d.nutrition}. ` + (f === "fresh" ? "Eat it while it is fresh." : f === "stale" ? "It smells a bit off…" : "It reeks. Eating it could kill you!");
     }
+    if (d.ammo) action = this.gear.weapon?.def.launcher === d.ammo ? "Fire" : "Wield";
     if (it.worn) action = it.worn === "weapon" ? "Wielded" : "Worn";
     if (it.worn && d.cat !== "weapon") action = "Take off";
     if (it.worn === "weapon") action = "Unwield";
@@ -722,6 +724,19 @@ export class Game {
   // Throw one of an item in direction dir. Weapons hurt what they hit; flasks shatter.
   throw(uid, dir) {
     if (!dir) return false;
+    const first = this.throwOne(uid, dir);
+    if (!first || !first.fired) return !!first;
+    // a bow can loose more than one arrow at a time
+    let extra = (rand() < 0.3 ? 1 : 0) + (this.has("archer") ? (rand() < 0.6 ? 1 : 0) + (rand() < 0.25 ? 1 : 0) : 0);
+    while (extra-- > 0 && !this.over && first.target && first.target.hp > 0) {
+      const src = this.inv.find((i) => i.uid === uid);
+      if (!src) break;
+      this.throwOne(uid, first.dir, true);
+    }
+    return true;
+  }
+
+  throwOne(uid, dir, again = false) {
     const p = this.p, L = this.level;
     const src = this.inv.find((i) => i.uid === uid);
     if (!src) return false;
@@ -731,12 +746,14 @@ export class Game {
     let it = src;
     if (src.qty > 1) { src.qty--; it = { ...src, uid: uidCounter++, qty: 1, worn: null }; }
     else { this.unwearSilently(src); this.inv = this.inv.filter((o) => o !== src); }
-    this.emit({ t: "cardThrow", uid: src.uid });
+    const fired = !!(src.def.ammo && this.gear.weapon?.def.launcher === src.def.ammo);
+    const bow = fired ? this.gear.weapon : null;
+    if (!again) this.emit({ t: "cardThrow", uid: src.uid });
     let [dx, dy] = dir;
     if (p.conf > 0 && rand() < 0.4) [dx, dy] = pick(DIR8);
     p.faced = [dx, dy];
     const d = it.def, potion = d.cat === "potion";
-    const range = d.thrown ? 9 : d.cat === "weapon" ? (d.big ? 4 : 6) : 7;
+    const range = fired ? 12 : d.thrown ? 9 : d.cat === "weapon" ? (d.big ? 4 : 6) : 7;
     const path = [];
     let x = p.x, y = p.y, target = null;
     for (let i = 0; i < range; i++) {
@@ -746,22 +763,24 @@ export class Game {
       if (m) { target = m; break; }
     }
     const end = path.length ? path[path.length - 1] : [p.x, p.y];
-    this.msg(`You throw ${this.itemName(it, true)}.`);
+    this.msg(fired ? `You shoot ${this.itemName(it, true)}.` : `You throw ${this.itemName(it, true)}.`);
     let hit = false;
     if (target) {
       const m = target;
       const w = d.cat === "weapon";
-      const tmp = 3 + this.ringBonus("accuracy") + p.abil + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown ? 3 : 0) + (potion ? 4 : 0) + (this.has("thrower") ? 3 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
+      const tmp = 3 + this.ringBonus("accuracy") + p.abil + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown && !d.ammo ? 3 : 0) + (potion ? 4 : 0) + (this.has("thrower") ? 3 : 0) + (fired ? 4 + bow.ench + (this.has("archer") ? 3 : 0) : d.ammo ? -4 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
       hit = tmp > rnd(20);
       m.aware = true; m.asleep = false;
     }
-    this.emit({ t: "throw", uid: it.uid, item: it, from: [p.x, p.y], path, hit, shatter: potion });
+    this.emit({ t: "throw", uid: it.uid, item: it, from: [p.x, p.y], path, hit, shatter: potion, fired, target: !!target });
     if (potion) { this.shatter(it, end, hit ? target : null); return true; }
     if (target && hit) {
       const m = target;
       let dmg;
       if (d.cat === "weapon") {
-        dmg = d.thrown ? dice(...d.dmg) + it.ench + this.ringBonus("damage") + p.abil + (this.has("thrower") ? 2 : 0) : Math.ceil(dice(...d.dmg) / 2) + it.ench;
+        dmg = fired ? dice(...d.dmg) + it.ench + this.ringBonus("damage") + (this.has("archer") ? 2 : 0)
+          : d.ammo ? rnd(2)
+          : d.thrown ? dice(...d.dmg) + it.ench + this.ringBonus("damage") + p.abil + (this.has("thrower") ? 2 : 0) : Math.ceil(dice(...d.dmg) / 2) + it.ench;
       } else dmg = rnd(2);
       this.msg(`The ${this.baseName(it)} hits the ${m.def.n}.`);
       this.hurtMonster(m, Math.max(1, dmg), "killed");
@@ -769,8 +788,9 @@ export class Game {
       this.msg(`The ${this.baseName(it)} misses the ${target.def.n}.`);
       this.emit({ t: "miss", who: target.uid });
     }
-    L.items.push({ x: end[0], y: end[1], item: it, dropped: true });
-    return true;
+    // arrows that hit often break
+    if (!(d.ammo && hit && rand() < 0.35)) L.items.push({ x: end[0], y: end[1], item: it, dropped: true });
+    return { fired, target, dir: [dx, dy] };
   }
 
   // A flask breaks at `at`, splashing monster m (if it hit one); vapours reach the hero nearby.
@@ -1005,7 +1025,7 @@ export class Game {
       case "pit": say(`The ${n} falls into a pit!`); this.hurtMonster(m, rnd(6), "killed"); m.trappedT = 3 + rn(3); break;
       case "sleeping gas trap": say(`The ${n} falls asleep in a cloud of gas.`); m.sleepT = 6 + rnd(10); break;
       case "teleport trap": { const [x, y] = L.randomFloor((x2, y2) => !this.occupied(x2, y2)); this.emit({ t: "teleport", who: m.uid }); m.x = x; m.y = y; say(`The ${n} vanishes!`); break; }
-      case "trap door": say(`The ${n} falls through a trap door!`); this.emit({ t: "die", who: m.uid }); L.monsters = L.monsters.filter((o) => o !== m); break;
+      case "trap door": say(`The ${n} falls through a trap door!`); this.emit({ t: "die", who: m.uid, n: m.def.n }); L.monsters = L.monsters.filter((o) => o !== m); break;
       case "fire trap": say(`A tower of flame engulfs the ${n}!`); this.hurtMonster(m, dice(2, 4) + 2, "burned"); break;
       case "land mine": say(`KAABLAMM!!! The ${n} triggers a land mine!`, "bad"); this.hurtMonster(m, rnd(16) + 4, "killed"); t.kind = "pit"; break;
       case "squeaky board": say(`A board beneath the ${n} squeaks loudly.`); break;
@@ -1036,7 +1056,7 @@ export class Game {
       this.hurtMonster(m, dmg, "killed");
     } else {
       this.msg(`You miss the ${m.def.n}.`);
-      this.emit({ t: "miss", who: m.uid });
+      this.emit({ t: "miss", who: m.uid, n: m.def.n });
     }
     this.passive(m);
   }
@@ -1059,7 +1079,7 @@ export class Game {
   hurtMonster(m, dmg, verb) {
     if (m.hp <= 0) return;
     m.hp -= dmg;
-    this.emit({ t: "hurt", who: m.uid, amount: dmg });
+    this.emit({ t: "hurt", who: m.uid, amount: dmg, n: m.def.n });
     if (m.hp <= 0) this.killMonster(m, verb);
     else if (m.hp < m.maxhp / 4 && rand() < 0.3 && !m.def.fx?.unique) m.flee = 5 + rn(10);
   }
@@ -1069,7 +1089,7 @@ export class Game {
     m.hp = 0;
     p.kills++;
     this.msg(`You ${verb === "burned" ? "burn" : "kill"} the ${m.def.n}!`, "kill");
-    this.emit({ t: "die", who: m.uid });
+    this.emit({ t: "die", who: m.uid, n: m.def.n });
     const lv = m.def.lv;
     this.gainXp(1 + lv * lv + 4 * lv + (m.def.sp > 12 ? 5 : 0));
     const cfx = CORPSE_FX[m.def.n] || {};
@@ -1142,7 +1162,7 @@ export class Game {
   monsterHits(m) {
     const p = this.p;
     const d = m.def, fx = d.fx || {};
-    this.emit({ t: "attack", who: m.uid, to: [p.x, p.y] });
+    this.emit({ t: "attack", who: m.uid, to: [p.x, p.y], n: m.def.n });
     let ac = this.ac();
     const acv = ac >= 0 ? ac : -rnd(-ac);
     let tmp = acv + 10 + d.lv;

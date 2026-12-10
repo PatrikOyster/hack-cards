@@ -64,6 +64,9 @@ export class Bot {
     const targets = adjacent.filter((m) => !isEye(m) || p.blind);
     if (targets.length) {
       const m = targets.sort((a, b) => a.hp - b.hp)[0];
+      // with a bow in hand, shoot point blank instead of bashing
+      const bow = game.gear.weapon?.def.launcher, ar = bow && inv.find((i) => i.def.ammo === bow);
+      if (ar) return { kind: "throw", uid: ar.uid, dir: [m.x - p.x, m.y - p.y] };
       return { kind: "move", dx: m.x - p.x, dy: m.y - p.y };
     }
     // zap wands at dangerous monsters in a line
@@ -80,21 +83,25 @@ export class Bot {
     const clear = (m, dx, dy) => { let x = p.x, y = p.y; while (x !== m.x || y !== m.y) { if (!L.canStep(x, y, dx, dy)) return false; x += dx; y += dy; if ((x !== m.x || y !== m.y) && L.monsterAt(x, y)) return false; } return true; };
     for (const m of visible) {
       const dx = m.x - p.x, dy = m.y - p.y, d = cheb(m.x, m.y, p.x, p.y);
-      if (d < 2 || d > 6 || isEye(m) || m.def.sp === 0) continue;
+      const bow = game.gear.weapon?.def.launcher, arrows = bow && find((i) => i.def.ammo === bow);
+      if (d < (arrows ? 1 : 2) || d > (arrows ? 10 : 6) || isEye(m) || (m.def.sp === 0 && !arrows)) continue;
       if (!(dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy))) continue;
       const dir = [Math.sign(dx), Math.sign(dy)];
       if (!clear(m, ...dir)) continue;
       const flask = m.def.lv >= 2 && !m.sleepT && find((i) => i.def.cat === "potion" && game.isKnown(i) && ["potion of sleeping", "potion of confusion", "potion of blindness", "potion of sickness"].includes(i.def.id));
       if (flask) return { kind: "throw", uid: flask.uid, dir };
-      const missile = find((i) => i.def.cat === "weapon" && i.def.thrown && !i.worn);
+      if (arrows) return { kind: "throw", uid: arrows.uid, dir };
+      const missile = d <= 6 && find((i) => i.def.cat === "weapon" && i.def.thrown && !i.def.ammo && !i.worn);
       if (missile) return { kind: "throw", uid: missile.uid, dir };
     }
 
     // gear up when nothing is next to us
     if (!adjacent.length) {
       const g = game.gear;
-      const bestW = inv.filter((i) => i.def.cat === "weapon").sort((a, b) => avgDmg(b) - avgDmg(a))[0];
-      if (bestW && bestW !== g.weapon && (!g.weapon || (g.weapon.buc !== "c" && avgDmg(bestW) > avgDmg(g.weapon) + 0.4))) return { kind: "use", uid: bestW.uid };
+      // a bow counts as good as its arrows while we have plenty of them
+      const score = (i) => i.def.launcher ? (inv.some((a) => a.def.ammo === i.def.launcher && a.qty >= 5) ? 6 : 0) : avgDmg(i);
+      const bestW = inv.filter((i) => i.def.cat === "weapon" && !i.def.ammo).sort((a, b) => score(b) - score(a))[0];
+      if (bestW && bestW !== g.weapon && (!g.weapon || (g.weapon.buc !== "c" && score(bestW) > score(g.weapon) + 0.4))) return { kind: "use", uid: bestW.uid };
       for (const a of inv.filter((i) => i.def.cat === "armor" && !i.worn)) {
         const cur = g[a.def.slot];
         if (!cur || (cur.buc !== "c" && a.def.ac > cur.def.ac + (cur.enchKnown ? cur.ench : 0))) return { kind: "use", uid: a.uid };
@@ -109,7 +116,7 @@ export class Bot {
       }
       // keep the hand readable: drop spare gear
       if (inv.length > 12) {
-        const junk = inv.find((i) => !i.worn && (i.def.cat === "weapon" || i.def.cat === "armor"));
+        const junk = inv.find((i) => !i.worn && !i.def.ammo && !i.def.launcher && (i.def.cat === "weapon" || i.def.cat === "armor"));
         if (junk) return { kind: "drop", uid: junk.uid };
       }
       // take off a known bad ring

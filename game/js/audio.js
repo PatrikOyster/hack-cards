@@ -1,9 +1,49 @@
 // All sound is made on the fly with the Web Audio API: no sound files.
-// Ambient music (drones, slow minor chords, distant bells, dripping water)
-// darkens with depth; short synthesized effects follow what happens.
+// To sound acoustic rather than electronic it is built from physical models:
+// plucked strings (Karplus-Strong) for harp and lute, noise-driven string
+// resonators for the bowed drone, formant-filtered voices for the choir, and
+// filtered noise, clicks and struck partials for steel, wood, flesh and stone.
+import { MONSTERS } from "./data.js";
 
 const A4 = 440;
 const hz = (semi) => A4 * Math.pow(2, semi / 12); // semitones from A4
+const rnd = (a, b) => a + Math.random() * (b - a);
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+// How a monster sounds: how it attacks, what its body is made of.
+const BY_NAME = new Map(MONSTERS.map((m) => [m.n, m]));
+export function monsterSound(name) {
+  const m = BY_NAME.get(name);
+  if (!m) return { style: "claw", body: "flesh" };
+  const n = m.n, b = m.b;
+  const big = m.s >= 1.05 || /giant|troll|ogre|minotaur|dragon|worm|crocodile|golem/.test(n);
+  let style = "bite", body = "flesh";
+  if (b === "humanoid") {
+    style = m.fx?.weapon ? (/ogre|giant|troll|minotaur/.test(n) ? "blunt" : /dwarf/.test(n) ? "axe" : "blade") : /vampire/.test(n) ? "bite" : /leprechaun/.test(n) ? "fist" : "claw";
+    if (/golem/.test(n)) { style = "blunt"; body = "stone"; }
+    if (/mummy|lich|Hollow King/.test(n)) body = "bone";
+    if (/lich|Hollow King/.test(n)) style = "blade";
+    if (/wraith/.test(n)) { style = "ghost"; body = "ghost"; }
+  } else if (b === "insect") { style = /bee/.test(n) ? "sting" : "bite"; body = "chitin"; }
+  else if (b === "spider") { body = "chitin"; }
+  else if (b === "blob" || b === "cube" || b === "fungus") { style = "goo"; body = "goo"; }
+  else if (b === "ghost") { style = "ghost"; body = "ghost"; }
+  else if (b === "eye") { style = "none"; body = "goo"; }
+  return { style, body, big, armed: !!m.fx?.weapon && b === "humanoid" };
+}
+
+// The kind of sound a weapon makes.
+export function weaponKind(def) {
+  if (!def) return "fist";
+  switch (def.shape) {
+    case "sword": case "dagger": return "blade";
+    case "axe": return "axe";
+    case "spear": return "spear";
+    case "mace": case "hammer": case "staff": case "bow": return "blunt";
+    case "arrow": return "arrow";
+    default: return def.cat === "weapon" ? "blunt" : "fist";
+  }
+}
 
 export class Sound {
   constructor() {
@@ -12,32 +52,35 @@ export class Sound {
     this.depth = 1;
     this.boss = false;
     this.danger = 0;
+    this.base = 0;
+    this.plucks = new Map();
   }
 
-  // Must be called from a user gesture (click / key press).
-  start() {
+  // Must be called from a user gesture (click / key press). An offline context can be passed for tests.
+  start(testCtx = null) {
     if (this.ctx) { this.ctx.resume?.(); return; }
-    let ctx;
-    try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; }
-    this.ctx = ctx;
+    let ctx = testCtx;
+    if (!ctx) { try { ctx = new (window.AudioContext || window.webkitAudioContext)(); } catch { return; } }
+    this.ctx = ctx; this.offline = !!testCtx;
     const comp = ctx.createDynamicsCompressor();
-    comp.threshold.value = -18; comp.ratio.value = 4;
+    comp.threshold.value = -16; comp.ratio.value = 3; comp.attack.value = 0.01; comp.release.value = 0.25;
     comp.connect(ctx.destination);
-    this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.9; this.master.connect(comp);
-    this.reverb = ctx.createConvolver(); this.reverb.buffer = this.impulse(3.8, 2.2);
-    this.revGain = ctx.createGain(); this.revGain.gain.value = 0.9;
-    this.reverb.connect(this.revGain).connect(this.master);
-    this.music = ctx.createGain(); this.music.gain.value = 0.32; this.music.connect(this.master);
-    this.musicRev = ctx.createGain(); this.musicRev.gain.value = 0.55; this.music.connect(this.musicRev).connect(this.reverb);
-    this.sfx = ctx.createGain(); this.sfx.gain.value = 0.75; this.sfx.connect(this.master);
-    this.sfxRev = ctx.createGain(); this.sfxRev.gain.value = 0.18; this.sfx.connect(this.sfxRev).connect(this.reverb);
-    this.noiseBuf = this.makeNoise(2);
-    this.startMusic();
+    this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : 1; this.master.connect(comp);
+    // a dark stone hall
+    this.reverb = ctx.createConvolver(); this.reverb.buffer = this.impulse(4.2, 2.6);
+    this.reverb.connect(this.master);
+    this.music = ctx.createGain(); this.music.gain.value = 1; this.music.connect(this.master);
+    const mr = ctx.createGain(); mr.gain.value = 0.7; this.music.connect(mr).connect(this.reverb);
+    this.sfx = ctx.createGain(); this.sfx.gain.value = 1.6; this.sfx.connect(this.master);
+    const sr = ctx.createGain(); sr.gain.value = 0.22; this.sfx.connect(sr).connect(this.reverb);
+    this.white = this.makeNoise(2, false);
+    this.brown = this.makeNoise(4, true);
+    if (!testCtx) this.startMusic();
   }
 
   setMuted(m) {
     this.muted = m;
-    if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.9, this.ctx.currentTime, 0.1);
+    if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 1, this.ctx.currentTime, 0.1);
   }
 
   // ---------------------------------------------------------- building ----
@@ -45,225 +88,565 @@ export class Sound {
     const ctx = this.ctx, len = Math.floor(ctx.sampleRate * seconds), buf = ctx.createBuffer(2, len, ctx.sampleRate);
     for (let c = 0; c < 2; c++) {
       const d = buf.getChannelData(c);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, decay);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const k = 0.5 - 0.42 * (i / len); // stone swallows the highs as the tail goes on
+        lp += k * ((Math.random() * 2 - 1) - lp);
+        d[i] = lp * Math.pow(1 - i / len, decay) * (i < ctx.sampleRate * 0.012 ? 0 : 1);
+      }
     }
     return buf;
   }
-  makeNoise(seconds) {
+  makeNoise(seconds, brown) {
     const ctx = this.ctx, len = Math.floor(ctx.sampleRate * seconds), buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const w = Math.random() * 2 - 1;
+      if (brown) { last = (last + 0.02 * w) / 1.02; d[i] = last * 3.5; } else d[i] = w;
+    }
     return buf;
   }
-  env(g, t, attack, hold, release, peak) {
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(peak, t + attack);
-    g.gain.setValueAtTime(peak, t + attack + hold);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + attack + hold + release);
+  out(node, bus, pan) {
+    if (pan && this.ctx.createStereoPanner) { const p = this.ctx.createStereoPanner(); p.pan.value = pan; node.connect(p).connect(bus); }
+    else node.connect(bus);
   }
-  // A tone: type, f0 -> f1 over dur, gain, to bus. Returns stop time.
-  tone({ type = "sine", f0 = 440, f1 = null, dur = 0.2, gain = 0.2, attack = 0.005, at = 0, bus = this.sfx, detune = 0, filter = null }) {
-    const ctx = this.ctx, t = ctx.currentTime + at;
+  // attack then exponential fall
+  env(g, t, attack, release, peak) {
+    const a = Math.max(0.001, attack);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + a);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + a + Math.max(0.01, release));
+  }
+  // a tone; used sparingly, for thuds and drips
+  tone({ type = "sine", f0 = 440, f1 = null, dur = 0.2, gain = 0.2, attack = 0.003, at = 0, bus = this.sfx, filter = null, pan = 0 }) {
+    const ctx = this.ctx, t = ctx.currentTime + this.base + at;
     const o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = type; o.frequency.setValueAtTime(f0, t); o.detune.value = detune;
+    o.type = type; o.frequency.setValueAtTime(f0, t);
     if (f1) o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t + dur);
-    this.env(g, t, attack, 0, Math.max(0.01, dur - attack), gain);
+    this.env(g, t, attack, dur - attack, gain);
     let node = o;
     if (filter) { const f = ctx.createBiquadFilter(); f.type = filter.type || "lowpass"; f.frequency.value = filter.f; f.Q.value = filter.q || 0.7; node.connect(f); node = f; }
-    node.connect(g).connect(bus);
+    node.connect(g); this.out(g, bus, pan);
     o.start(t); o.stop(t + dur + 0.05);
-    return t + dur;
   }
-  // Filtered noise: type, f0 -> f1, q, dur, gain.
-  noise({ type = "bandpass", f0 = 1000, f1 = null, q = 1, dur = 0.15, gain = 0.2, attack = 0.005, at = 0, bus = this.sfx }) {
-    const ctx = this.ctx, t = ctx.currentTime + at;
-    const s = ctx.createBufferSource(); s.buffer = this.noiseBuf; s.loop = true;
+  // filtered noise
+  noise({ type = "bandpass", f0 = 1000, f1 = null, q = 1, dur = 0.15, gain = 0.2, attack = 0.002, at = 0, bus = this.sfx, brown = false, pan = 0, curve = null }) {
+    const ctx = this.ctx, t = ctx.currentTime + this.base + at;
+    const s = ctx.createBufferSource(); s.buffer = brown ? this.brown : this.white; s.loop = true;
     const f = ctx.createBiquadFilter(); f.type = type; f.Q.value = q; f.frequency.setValueAtTime(f0, t);
-    if (f1) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
-    const g = ctx.createGain(); this.env(g, t, attack, 0, Math.max(0.01, dur - attack), gain);
-    s.connect(f).connect(g).connect(bus);
+    if (curve) f.frequency.setValueCurveAtTime(curve, t, dur);
+    else if (f1) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    const g = ctx.createGain(); this.env(g, t, attack, dur - attack, gain);
+    s.connect(f).connect(g); this.out(g, bus, pan);
     s.start(t, Math.random() * 1.5); s.stop(t + dur + 0.05);
   }
-  // A struck bell / metal: inharmonic partials.
-  bell(f, { gain = 0.12, dur = 2.5, at = 0, bus = this.sfx, partials = [1, 2.76, 5.4, 8.93] } = {}) {
-    partials.forEach((p, i) => this.tone({ f0: f * p, dur: dur / (1 + i * 0.7), gain: gain / (1 + i * 1.3), at, bus, attack: 0.002 }));
+  // many tiny bursts: crackle, rattle, gravel, paper, bones
+  clicks({ n = 10, dur = 0.3, f = 3000, q = 2, gain = 0.1, at = 0, len = 0.004, spread = 0.4, bus = this.sfx, type = "bandpass" }) {
+    for (let i = 0; i < n; i++) {
+      this.noise({ type, f0: f * rnd(1 - spread, 1 + spread), q, dur: len * rnd(0.6, 1.6), gain: gain * rnd(0.4, 1), at: at + Math.random() * dur, bus, pan: rnd(-0.2, 0.2) });
+    }
+  }
+  // a body blow: pitch-dropping thump plus a puff of low noise
+  thud({ f = 80, dur = 0.18, gain = 0.4, at = 0, bus = this.sfx }) {
+    this.tone({ f0: f * 1.9, f1: f * 0.6, dur, gain, at, bus });
+    this.noise({ type: "lowpass", f0: f * 7, q: 0.7, dur: dur * 0.6, gain: gain * 0.6, at, bus });
+  }
+  // struck metal: a noise tick and a few inharmonic partials
+  metal({ f = 1800, dur = 0.5, gain = 0.08, at = 0, partials = [1, 2.32, 4.25, 6.63], bus = this.sfx, pan = 0 }) {
+    this.noise({ type: "highpass", f0: Math.min(12000, f * 1.5), dur: 0.012, gain: gain * 1.5, at, bus, pan });
+    partials.forEach((p, i) => this.tone({ f0: f * p * rnd(0.99, 1.01), dur: dur / (1 + i * 0.6), gain: gain / (1 + i), at, bus, pan, attack: 0.001 }));
+  }
+  // air moved by a blade or a club: a bandpass sweep that swells and fades
+  swish({ f0 = 800, f1 = 2400, dur = 0.2, gain = 0.15, q = 1.5, at = 0, pan = 0 }) {
+    const ctx = this.ctx, t = ctx.currentTime + this.base + at;
+    const s = ctx.createBufferSource(); s.buffer = this.white; s.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = "bandpass"; f.Q.value = q;
+    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.6); f.frequency.exponentialRampToValueAtTime(f0 * 0.8, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(gain, t + dur * 0.55); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g); this.out(g, this.sfx, pan);
+    s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  }
+  // stick-slip friction: a creak is clicks speeding up through a resonance
+  creak({ f = 700, dur = 0.35, rate0 = 30, rate1 = 90, gain = 0.12, at = 0, q = 12 }) {
+    gain *= 4; // narrow resonances pass little energy
+    let t = 0;
+    while (t < dur) {
+      const r = rate0 + (rate1 - rate0) * (t / dur);
+      this.noise({ f0: f * rnd(0.95, 1.05), q, dur: 0.012, gain: gain * rnd(0.6, 1), at: at + t });
+      t += 1 / r;
+    }
+  }
+  // insect wings: noise chopped at a wingbeat rate
+  buzz({ f = 190, dur = 0.4, gain = 0.1, at = 0 }) {
+    const ctx = this.ctx, t = ctx.currentTime + this.base + at;
+    const s = ctx.createBufferSource(); s.buffer = this.white; s.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 1400; bp.Q.value = 0.8;
+    const am = ctx.createGain(); am.gain.value = 0;
+    const o = ctx.createOscillator(); o.type = "square"; o.frequency.value = f;
+    o.connect(am.gain);
+    const g = ctx.createGain(); this.env(g, t, 0.05, dur, gain);
+    s.connect(bp).connect(am).connect(g).connect(this.sfx);
+    s.start(t); s.stop(t + dur + 0.1); o.start(t); o.stop(t + dur + 0.1);
+  }
+  // wet things: a resonant lowpass that opens and closes
+  squelch({ dur = 0.25, gain = 0.25, at = 0 }) {
+    this.noise({ type: "lowpass", f0: 250, q: 9, dur, gain, at, curve: new Float32Array([250, 700, 1100, 600, 280]), attack: 0.01 });
+  }
+  // a breathy grunt: noise through the formants of "uh"
+  grunt({ gain = 0.12, at = 0, high = 1 }) {
+    for (const [f, a] of [[620 * high, 1], [1100 * high, 0.6], [2500 * high, 0.25]]) this.noise({ f0: f, f1: f * 0.85, q: 6, dur: 0.17, gain: gain * a, at, attack: 0.015 });
+  }
+
+  // A plucked string (Karplus-Strong), rendered once per pitch and cached.
+  pluckBuffer(freq, t60, bright) {
+    const key = `${freq.toFixed(1)}|${t60}|${bright.toFixed(2)}`;
+    let buf = this.plucks.get(key);
+    if (buf) return buf;
+    if (this.plucks.size > 120) this.plucks.clear();
+    const ctx = this.ctx, sr = ctx.sampleRate, len = Math.max(64, Math.floor(sr * Math.min(t60, 4) * 0.8));
+    buf = ctx.createBuffer(1, len, sr);
+    const y = buf.getChannelData(0);
+    const period = sr / freq - 0.5, N = Math.max(2, Math.floor(period)), frac = period - N;
+    const decay = Math.pow(0.001, 1 / (freq * t60));
+    const a = 0.15 + bright * 0.85;
+    let lp = 0, mean = 0;
+    const exc = Math.min(N + 1, len);
+    for (let i = 0; i < exc; i++) { lp += a * ((Math.random() * 2 - 1) - lp); y[i] = lp; mean += lp; }
+    mean /= exc;
+    for (let i = 0; i < exc; i++) y[i] -= mean;
+    let prev = 0;
+    for (let i = N + 1; i < len; i++) {
+      const x = y[i - N] * (1 - frac) + y[i - N - 1] * frac;
+      y[i] = decay * 0.5 * (x + prev); prev = x;
+    }
+    // soften the end so long notes never click
+    const fade = Math.min(len, Math.floor(sr * 0.05));
+    for (let i = 0; i < fade; i++) y[len - 1 - i] *= i / fade;
+    this.plucks.set(key, buf);
+    return buf;
+  }
+  pluck(freq, { gain = 0.2, at = 0, t60 = 3, bright = 0.5, pan = 0, bus = this.sfx, body = 0 } = {}) {
+    const ctx = this.ctx, t = ctx.currentTime + this.base + at;
+    const s = ctx.createBufferSource(); s.buffer = this.pluckBuffer(freq, t60, bright);
+    const g = ctx.createGain(); g.gain.value = gain;
+    let node = s;
+    if (body) { const f = ctx.createBiquadFilter(); f.type = "peaking"; f.frequency.value = body; f.Q.value = 1.5; f.gain.value = 6; node.connect(f); node = f; }
+    node.connect(g); this.out(g, bus, pan);
+    s.start(t);
+  }
+
+  // A bowed string: noise rubbing a resonating delay line. Returns controls for long notes.
+  bowed(freq, { gain = 0.05, attack = 2, dur = null, at = 0, bus = this.music, pan = 0, fb = 0.985, bright = 2200 } = {}) {
+    const ctx = this.ctx, t = ctx.currentTime + this.base + at;
+    const src = ctx.createBufferSource(); src.buffer = this.white; src.loop = true;
+    const exc = ctx.createBiquadFilter(); exc.type = "bandpass"; exc.frequency.value = freq * 3; exc.Q.value = 0.6;
+    const bowG = ctx.createGain(); bowG.gain.value = 0.25;
+    // the bow pressure wavers a little, as a real bow does
+    const lfo = ctx.createOscillator(), lfoG = ctx.createGain(); lfo.frequency.value = rnd(0.15, 0.35); lfoG.gain.value = 0.1; lfo.connect(lfoG).connect(bowG.gain);
+    const sum = ctx.createGain();
+    const delay = ctx.createDelay(1); delay.delayTime.value = 1 / freq;
+    const vib = ctx.createOscillator(), vibG = ctx.createGain(); vib.frequency.value = rnd(4.6, 5.4); vibG.gain.value = 0.004 / freq; vib.connect(vibG).connect(delay.delayTime);
+    // a one-pole lowpass: its gain never exceeds 1, so the loop stays stable
+    const k = Math.exp(-2 * Math.PI * bright / ctx.sampleRate);
+    const damp = ctx.createIIRFilter([1 - k], [1, -k]);
+    const fbG = ctx.createGain(); fbG.gain.value = fb;
+    src.connect(exc).connect(bowG).connect(sum);
+    sum.connect(delay).connect(damp).connect(fbG).connect(sum);
+    const body = ctx.createBiquadFilter(); body.type = "lowpass"; body.frequency.value = bright * 0.8;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(Math.max(0.0002, gain), t + attack);
+    sum.connect(body).connect(g); this.out(g, bus, pan);
+    src.start(t); lfo.start(t); vib.start(t);
+    const stop = (when, rel = 2) => {
+      g.gain.cancelScheduledValues(when); g.gain.setTargetAtTime(0.0001, when, rel / 4);
+      for (const n of [src, lfo, vib]) n.stop(when + rel + 0.5);
+    };
+    if (dur) stop(t + dur);
+    return { gain: g, delay, stop, freq };
+  }
+
+  // A sung "ooh" or "aah": a buzzing source through vocal formants, a few voices together.
+  sing(freq, { gain = 0.03, attack = 2.5, dur = 8, at = 0, vowel = "o", bus = this.music, voices = 3 } = {}) {
+    const ctx = this.ctx, t = ctx.currentTime + this.base + at;
+    const F = vowel === "a" ? [[730, 1], [1090, 0.5], [2440, 0.2]] : [[330, 1], [800, 0.35], [2300, 0.12]];
+    const out = ctx.createGain(); out.gain.setValueAtTime(0.0001, t);
+    out.gain.exponentialRampToValueAtTime(gain, t + attack); out.gain.setValueAtTime(gain, t + Math.max(attack, dur - 3)); out.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 3200;
+    lp.connect(out); this.out(out, bus, rnd(-0.3, 0.3));
+    for (let v = 0; v < voices; v++) {
+      const o = ctx.createOscillator(); o.type = "sawtooth"; o.frequency.value = freq; o.detune.value = rnd(-9, 9);
+      const vib = ctx.createOscillator(), vg = ctx.createGain(); vib.frequency.value = rnd(4.4, 5.6); vg.gain.value = rnd(8, 14);
+      vib.connect(vg).connect(o.detune);
+      const breath = ctx.createBufferSource(); breath.buffer = this.white; breath.loop = true;
+      const bg = ctx.createGain(); bg.gain.value = 0.12;
+      breath.connect(bg);
+      for (const [f, a] of F) {
+        const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = f * rnd(0.97, 1.03); bp.Q.value = f / 90;
+        const fg = ctx.createGain(); fg.gain.value = a;
+        o.connect(bp); bg.connect(bp); bp.connect(fg).connect(lp);
+      }
+      o.start(t); vib.start(t); breath.start(t, Math.random());
+      o.stop(t + dur + 0.1); vib.stop(t + dur + 0.1); breath.stop(t + dur + 0.1);
+    }
+  }
+
+  // A frame drum: skin thump and the slap of a hand.
+  drum({ f = 62, gain = 0.3, at = 0, decay = 0.7, bus = this.music }) {
+    this.tone({ f0: f * 1.5, f1: f, dur: decay, gain, at, bus });
+    this.tone({ f0: f * 2.3, f1: f * 2.1, dur: decay * 0.4, gain: gain * 0.25, at, bus });
+    this.noise({ type: "lowpass", f0: 600, dur: 0.05, gain: gain * 0.5, at, bus });
   }
 
   // ------------------------------------------------------------- music ----
   startMusic() {
     const ctx = this.ctx;
-    // the drone: two detuned saws and a sub, through a slowly breathing lowpass
-    this.droneFilter = ctx.createBiquadFilter(); this.droneFilter.type = "lowpass"; this.droneFilter.frequency.value = 320; this.droneFilter.Q.value = 3;
-    this.droneGain = ctx.createGain(); this.droneGain.gain.value = 0;
-    this.droneGain.gain.setTargetAtTime(0.16, ctx.currentTime, 3);
-    this.droneFilter.connect(this.droneGain).connect(this.music);
-    this.drone = [-0.08, 0.08, 0].map((det, i) => {
-      const o = ctx.createOscillator(); o.type = i < 2 ? "sawtooth" : "sine";
-      o.detune.value = det * 100; o.connect(this.droneFilter); o.start(); return o;
-    });
-    const lfo = ctx.createOscillator(), lfoG = ctx.createGain();
-    lfo.frequency.value = 0.05; lfoG.gain.value = 160; lfo.connect(lfoG).connect(this.droneFilter.frequency); lfo.start();
-    // a dissonant fifth that swells in when monsters are near
-    this.tension = ctx.createOscillator(); this.tension.type = "sawtooth";
-    this.tensionGain = ctx.createGain(); this.tensionGain.gain.value = 0;
-    const tf = ctx.createBiquadFilter(); tf.type = "lowpass"; tf.frequency.value = 500;
-    const trem = ctx.createOscillator(), tremG = ctx.createGain(); trem.frequency.value = 5.5; tremG.gain.value = 0.5;
-    const tremAmp = ctx.createGain(); tremAmp.gain.value = 0.5; trem.connect(tremG).connect(tremAmp.gain); trem.start();
-    this.tension.connect(tf).connect(tremAmp).connect(this.tensionGain).connect(this.music); this.tension.start();
+    this.root = -24; // A2
+    // the bowed drone: low strings on the root and its fifth
+    this.drone = [
+      this.bowed(hz(this.root - 12), { gain: 0.07, attack: 6, pan: -0.25 }),
+      this.bowed(hz(this.root - 5), { gain: 0.045, attack: 8, pan: 0.25 }),
+    ];
+    // a string a semitone above the root, heard only when monsters are near
+    this.tension = this.bowed(hz(this.root - 11), { gain: 0.0001, attack: 1, pan: 0.4, fb: 0.98 });
     // cave wind
-    const w = ctx.createBufferSource(); w.buffer = this.noiseBuf; w.loop = true;
-    const wf = ctx.createBiquadFilter(); wf.type = "bandpass"; wf.frequency.value = 380; wf.Q.value = 0.8;
-    const wl = ctx.createOscillator(), wlg = ctx.createGain(); wl.frequency.value = 0.07; wlg.gain.value = 220; wl.connect(wlg).connect(wf.frequency); wl.start();
-    const wg = ctx.createGain(); wg.gain.value = 0.035; w.connect(wf).connect(wg).connect(this.music); w.start();
+    const w = ctx.createBufferSource(); w.buffer = this.brown; w.loop = true;
+    const wf = ctx.createBiquadFilter(); wf.type = "bandpass"; wf.frequency.value = 300; wf.Q.value = 1.2;
+    const wl = ctx.createOscillator(), wlg = ctx.createGain(); wl.frequency.value = 0.06; wlg.gain.value = 160; wl.connect(wlg).connect(wf.frequency); wl.start();
+    const wg = ctx.createGain(); wg.gain.value = 0.05;
+    const wa = ctx.createOscillator(), wag = ctx.createGain(); wa.frequency.value = 0.045; wag.gain.value = 0.035; wa.connect(wag).connect(wg.gain); wa.start();
+    w.connect(wf).connect(wg).connect(this.music); w.start();
+    const t = ctx.currentTime;
+    this.nextChord = t + 2; this.nextPhrase = t + 5; this.nextDrip = t + 3; this.nextBeat = t + 1; this.nextPulse = t + 2;
+    this.chordStep = 0; this.chord = [0, 3, 7];
     this.setRoot();
-    this.nextChord = ctx.currentTime + 1; this.nextBell = ctx.currentTime + 4; this.nextDrip = ctx.currentTime + 2; this.nextBeat = ctx.currentTime + 1;
-    this.chordStep = 0;
-    this.timer = setInterval(() => this.tickMusic(), 200);
+    this.timer = setInterval(() => this.tickMusic(), 120);
   }
 
-  // The key sinks a little every few levels; the last level is phrygian.
+  // The key sinks a little every couple of levels.
   setRoot() {
-    if (!this.ctx) return;
-    this.root = -36 - Math.min(5, Math.floor((this.depth - 1) / 2)); // semitones from A4: starts at A1
+    if (!this.drone) return;
+    this.root = -24 - Math.min(5, Math.floor((this.depth - 1) / 2));
     const t = this.ctx.currentTime;
-    this.drone.forEach((o, i) => o.frequency.setTargetAtTime(hz(this.root + (i === 2 ? -12 : 0)), t, 1.5));
-    this.tension.frequency.setTargetAtTime(hz(this.root + 6), t, 1);
+    const set = (s, semi) => s.delay.delayTime.setTargetAtTime(1 / hz(semi), t, 2);
+    set(this.drone[0], this.root - 12); set(this.drone[1], this.root - 5); set(this.tension, this.root - 11);
   }
   setDepth(depth, boss = false) {
     const changed = depth !== this.depth || boss !== this.boss;
     this.depth = depth; this.boss = boss;
-    if (changed && this.ctx) { this.setRoot(); this.chordStep = 0; }
+    if (changed) { this.setRoot(); this.chordStep = 0; }
   }
   setDanger(level) {
     this.danger = level;
-    if (this.ctx) this.tensionGain.gain.setTargetAtTime(level * 0.05, this.ctx.currentTime, 1.2);
+    if (this.tension) this.tension.gain.gain.setTargetAtTime(0.0001 + level * 0.05, this.ctx.currentTime, 1.5);
   }
+
+  scale() { return this.boss || this.depth >= 8 ? [0, 1, 3, 5, 7, 8, 10] : [0, 2, 3, 5, 7, 8, 10]; }
 
   tickMusic() {
     const ctx = this.ctx, t = ctx.currentTime;
     if (ctx.state !== "running") return;
-    // slow pad chords: i - VI - iv - v (aeolian), deeper: i - bII - i - vii (phrygian)
+    this.base = 0;
+    const deep = this.boss || this.depth >= 8;
+    // chords change slowly: a low lute note, and now and then the choir
     if (t >= this.nextChord) {
-      const deep = this.boss || this.depth >= 8;
       const prog = deep ? [[0, 3, 7], [1, 5, 8], [0, 3, 7], [-2, 2, 5]] : [[0, 3, 7], [-4, 0, 3], [-7, -4, 0], [-5, -2, 2]];
-      const chord = prog[this.chordStep++ % prog.length];
-      const len = deep ? 7 : 9;
-      for (const n of chord) {
-        for (const det of [-6, 6]) this.tone({ type: "sawtooth", f0: hz(this.root + 24 + n), dur: len + 2, gain: 0.025, attack: 3, bus: this.music, detune: det, filter: { f: 700 + this.danger * 500 } });
+      this.chord = prog[this.chordStep++ % prog.length];
+      const len = deep ? 10 : 12;
+      this.pluck(hz(this.root + this.chord[0]), { gain: 0.32, t60: 5, bright: 0.25, bus: this.music, body: 180 });
+      this.pluck(hz(this.root + 12 + this.chord[0] + 7), { gain: 0.12, t60: 4, bright: 0.3, at: 0.12, bus: this.music, body: 180 });
+      if (this.chordStep % 2 === 0 || deep) {
+        for (const n of this.chord) this.sing(hz(this.root + 12 + n), { gain: 0.035, attack: 3.5, dur: len + 1, vowel: deep ? "a" : "o", voices: 2 });
       }
-      this.tone({ type: "sine", f0: hz(this.root + 12 + chord[0]), dur: len + 1, gain: 0.05, attack: 2.5, bus: this.music });
       this.nextChord = t + len;
     }
-    // distant bells from the minor pentatonic
-    if (t >= this.nextBell) {
-      const scale = [0, 3, 5, 7, 10, 12, 15];
-      const n = scale[Math.floor(Math.random() * scale.length)];
-      this.bell(hz(this.root + 48 + n), { gain: 0.035, dur: 4, bus: this.music, partials: [1, 2.0, 3.01, 4.2] });
-      if (Math.random() < 0.4) this.bell(hz(this.root + 48 + scale[Math.floor(Math.random() * scale.length)]), { gain: 0.025, dur: 4, at: 0.6, bus: this.music, partials: [1, 2.0, 3.01] });
-      this.nextBell = t + 5 + Math.random() * 9;
+    // the harp improvises short phrases on the scale
+    if (t >= this.nextPhrase) {
+      const sc = this.scale();
+      const deg = (i) => sc[((i % 7) + 7) % 7] + 12 * Math.floor(i / 7);
+      if (Math.random() < 0.3) {
+        // a rolled chord
+        const base = 12 + (Math.random() < 0.5 ? 0 : 12);
+        [...this.chord, this.chord[0] + 12].forEach((n, i) => this.pluck(hz(this.root + base + n), { gain: 0.11, t60: 3.5, bright: 0.55, at: i * 0.09, pan: -0.3 + i * 0.2, bus: this.music }));
+        this.nextPhrase = t + rnd(6, 12);
+      } else {
+        let i = 7 + Math.floor(rnd(0, 8)); // scale steps above the root
+        const n = 3 + Math.floor(rnd(0, 5));
+        let at = 0;
+        for (let k = 0; k < n; k++) {
+          const last = k === n - 1;
+          this.pluck(hz(this.root + 12 + deg(i)), { gain: rnd(0.08, 0.14), t60: last ? 4 : 3, bright: rnd(0.45, 0.65), at, pan: rnd(-0.4, 0.4), bus: this.music });
+          at += pick([0.42, 0.55, 0.7, 0.9]) * (deep ? 1.25 : 1);
+          i = Math.max(5, Math.min(18, i + pick([-2, -1, -1, 1, 1, 2, 3])));
+        }
+        this.nextPhrase = t + at + rnd(4, 10);
+      }
     }
     // water dripping somewhere in the dark
     if (t >= this.nextDrip) {
-      const f = 1400 + Math.random() * 1600;
-      this.tone({ f0: f, f1: f * 0.45, dur: 0.12, gain: 0.04, bus: this.music });
-      if (Math.random() < 0.3) this.tone({ f0: f * 1.2, f1: f * 0.5, dur: 0.1, gain: 0.025, at: 0.35, bus: this.music });
-      this.nextDrip = t + 2.5 + Math.random() * 8;
+      const f = rnd(1300, 2600);
+      this.tone({ f0: f, f1: f * 0.5, dur: 0.08, gain: 0.05, bus: this.music, pan: rnd(-0.7, 0.7) });
+      if (Math.random() < 0.3) this.tone({ f0: f * 1.15, f1: f * 0.55, dur: 0.07, gain: 0.03, at: 0.3, bus: this.music });
+      this.nextDrip = t + rnd(2.5, 10);
+    }
+    // with monsters around, a slow drum
+    if (this.danger > 0.3 && !this.boss && t >= this.nextPulse) {
+      this.drum({ f: 58, gain: 0.12 + this.danger * 0.18, decay: 0.9 });
+      this.nextPulse = t + 2.2;
     }
     // the Hollow King's lair has a heartbeat
     if (this.boss && t >= this.nextBeat) {
-      for (const at of [0, 0.28]) this.tone({ f0: 62, f1: 38, dur: 0.25, gain: at ? 0.2 : 0.28, at, bus: this.music });
+      this.drum({ f: 52, gain: 0.32, decay: 0.5 }); this.drum({ f: 50, gain: 0.22, decay: 0.5, at: 0.28 });
       this.nextBeat = t + 1.4;
     }
   }
 
   // ----------------------------------------------------------- effects ----
+  // opt.delay plays it a little later (e.g. when an arrow lands).
   play(name, opt = {}) {
-    if (!this.ctx || this.muted || this.ctx.state !== "running") return;
+    if (!this.ctx || this.muted || this.ctx.state === "closed" || (!this.offline && this.ctx.state !== "running")) return;
     const fn = SFX[name];
-    if (fn) fn(this, opt);
+    if (!fn) return;
+    this.base = opt.delay || 0;
+    fn(this, opt);
+    this.base = 0;
   }
 }
 
-const rnd = (a, b) => a + Math.random() * (b - a);
+// The sound of a blow landing, by weapon and by what it hits.
+function impact(s, kind, body, heavy = 1) {
+  switch (kind) {
+    case "blade": // cut flesh: a wet slap and a slice
+      s.noise({ f0: 2200, q: 0.8, dur: 0.06, gain: 0.22 * heavy });
+      s.thud({ f: 95, dur: 0.12, gain: 0.3 * heavy });
+      break;
+    case "axe": // a chop
+      s.thud({ f: 80, dur: 0.16, gain: 0.42 * heavy });
+      s.noise({ f0: 900, q: 1.5, dur: 0.08, gain: 0.25 * heavy });
+      break;
+    case "spear": case "arrow": // a stab, a thunk
+      s.noise({ f0: 1100, q: 3, dur: 0.035, gain: 0.25 * heavy });
+      s.thud({ f: 120, dur: 0.1, gain: 0.3 * heavy });
+      break;
+    case "thrown":
+      s.thud({ f: 110, dur: 0.12, gain: 0.3 * heavy });
+      s.noise({ f0: 1600, q: 1, dur: 0.05, gain: 0.15 * heavy });
+      break;
+    case "blunt": // a heavy crunching thud
+      s.thud({ f: 62, dur: 0.22, gain: 0.5 * heavy });
+      s.clicks({ n: 5, dur: 0.05, f: 1400, gain: 0.12 * heavy, type: "lowpass", q: 1 });
+      break;
+    case "bite": // jaws: a snap and a tear
+      s.clicks({ n: 2, dur: 0.05, f: 2600, q: 3, gain: 0.25 });
+      s.noise({ f0: 1500, f1: 700, q: 1.5, dur: 0.12, gain: 0.15, at: 0.03 });
+      s.thud({ f: 110, dur: 0.08, gain: 0.2 * heavy });
+      break;
+    case "claw": // a rake of claws
+      for (let i = 0; i < 3; i++) s.noise({ f0: 3500, f1: 1800, q: 2, dur: 0.07, gain: 0.12, at: i * 0.035 });
+      s.thud({ f: 100, dur: 0.08, gain: 0.2 * heavy });
+      break;
+    case "sting": s.noise({ f0: 4000, q: 4, dur: 0.03, gain: 0.25 }); s.thud({ f: 140, dur: 0.06, gain: 0.15 }); break;
+    case "goo": s.squelch({ dur: 0.25, gain: 0.3 }); break;
+    case "ghost": s.noise({ type: "lowpass", f0: 400, f1: 1400, q: 4, dur: 0.4, gain: 0.15, attack: 0.1 }); break;
+    default: s.thud({ f: 90, dur: 0.12, gain: 0.35 * heavy }); // a fist
+  }
+  if (body === "bone") s.clicks({ n: 4, dur: 0.06, f: 2400, q: 4, gain: 0.18 });
+  if (body === "stone") s.metal({ f: 700, dur: 0.12, gain: 0.08, partials: [1, 1.7, 2.9] });
+  if (body === "chitin") s.clicks({ n: 4, dur: 0.05, f: 3200, q: 2, gain: 0.16 });
+  if (body === "goo" && kind !== "goo") s.squelch({ dur: 0.18, gain: 0.2 });
+}
 
 const SFX = {
-  step(s) { s.noise({ type: "lowpass", f0: rnd(260, 380), dur: 0.06, gain: 0.07, q: 2 }); },
-  swing(s) { s.noise({ f0: 600, f1: 2600, q: 1.5, dur: 0.14, gain: 0.12 }); },
-  miss(s) { s.noise({ f0: 1400, f1: 3500, q: 2, dur: 0.12, gain: 0.07 }); },
-  hit(s) {
-    s.tone({ f0: 170, f1: 55, dur: 0.12, gain: 0.35 });
-    s.noise({ type: "lowpass", f0: 1500, f1: 300, dur: 0.1, gain: 0.25 });
+  // footsteps: a heel on stone, crunching gravel in corridors, a hollow knock in doorways
+  step(s, { surface }) {
+    if (surface === "gravel") s.clicks({ n: 9, dur: 0.07, f: 2000, q: 1, gain: 0.15, spread: 0.6, len: 0.006 });
+    s.noise({ type: "lowpass", f0: surface === "wood" ? 500 : 900, q: surface === "wood" ? 4 : 1, dur: 0.05, gain: 0.09 });
+    s.thud({ f: surface === "wood" ? 140 : 70, dur: 0.06, gain: 0.08 });
   },
-  hurt(s) {
-    s.tone({ f0: 110, f1: 45, dur: 0.18, gain: 0.45 });
-    s.tone({ type: "sawtooth", f0: rnd(150, 180), f1: 90, dur: 0.22, gain: 0.08, filter: { f: 700 } });
-    s.noise({ type: "lowpass", f0: 900, dur: 0.12, gain: 0.25 });
+  swing(s, { kind }) {
+    switch (kind) {
+      case "blade": s.swish({ f0: 900, f1: 3800, dur: 0.17, gain: 0.13, q: 2.5 }); break;
+      case "axe": s.swish({ f0: 450, f1: 1700, dur: 0.24, gain: 0.16, q: 1.4 }); break;
+      case "spear": s.swish({ f0: 900, f1: 2600, dur: 0.11, gain: 0.12, q: 2 }); break;
+      case "blunt": s.swish({ f0: 260, f1: 900, dur: 0.28, gain: 0.2, q: 1.1 }); break;
+      default: s.swish({ f0: 350, f1: 800, dur: 0.12, gain: 0.08, q: 1 });
+    }
   },
-  die(s) {
-    s.tone({ type: "sawtooth", f0: rnd(180, 240), f1: 45, dur: 0.5, gain: 0.12, filter: { f: 800 } });
-    s.tone({ f0: 90, f1: 40, dur: 0.3, gain: 0.3, at: 0.05 });
+  impact(s, { kind, body, heavy }) { impact(s, kind, body, heavy); },
+  // a monster attacks: what you hear before it lands
+  mattack(s, { n }) {
+    const ms = monsterSound(n);
+    switch (ms.style) {
+      case "blade": case "axe": case "blunt": case "fist": SFX.swing(s, { kind: ms.style }); break;
+      case "bite": s.noise({ f0: 900, f1: 500, q: 2, dur: 0.14, gain: ms.big ? 0.35 : 0.2 }); if (ms.big) s.noise({ type: "lowpass", f0: 300, q: 2, dur: 0.4, gain: 0.18, brown: true }); break; // a snarl
+      case "sting": s.buzz({ f: 210, dur: 0.35, gain: 0.12 }); break;
+      case "ghost": s.noise({ f0: 500, f1: 1500, q: 3, dur: 0.6, gain: 0.08, attack: 0.25 }); break;
+      case "goo": s.squelch({ dur: 0.3, gain: 0.12 }); break;
+      case "claw": s.swish({ f0: 600, f1: 1500, dur: 0.15, gain: 0.08, q: 1.5 }); break;
+    }
+  },
+  // the hero is hit
+  hurt(s, { n }) {
+    const ms = n ? monsterSound(n) : { style: "fist" };
+    impact(s, ms.style === "none" ? "fist" : ms.style, "flesh", ms.big ? 1.3 : 1);
+    s.grunt({ gain: 0.13, at: 0.03 });
+  },
+  // a monster falls
+  die(s, { n }) {
+    const ms = monsterSound(n);
+    s.thud({ f: ms.big ? 45 : 75, dur: ms.big ? 0.5 : 0.22, gain: ms.big ? 0.55 : 0.32, at: 0.12 });
+    if (ms.big) s.noise({ type: "lowpass", f0: 200, dur: 1.2, gain: 0.25, brown: true, at: 0.12 });
+    else s.noise({ type: "lowpass", f0: 700, dur: 0.15, gain: 0.12, at: 0.14 });
+    if (ms.armed) { s.metal({ f: 1300, dur: 0.4, gain: 0.07, at: 0.2, pan: 0.2 }); s.metal({ f: 1100, dur: 0.3, gain: 0.05, at: 0.32 }); }
+    if (ms.body === "bone") s.clicks({ n: 18, dur: 0.45, f: 2000, q: 3, gain: 0.16, at: 0.1, len: 0.008 });
+    if (ms.body === "stone") s.clicks({ n: 14, dur: 0.6, f: 900, q: 1.5, gain: 0.2, at: 0.1, len: 0.012 });
+    if (ms.body === "chitin") s.clicks({ n: 10, dur: 0.15, f: 3000, q: 2, gain: 0.15, at: 0.05 });
+    if (ms.body === "goo") s.squelch({ dur: 0.45, gain: 0.3 });
+    if (ms.body === "ghost") s.noise({ f0: 1500, f1: 300, q: 3, dur: 1.2, gain: 0.1, attack: 0.05 });
   },
   dead(s) {
-    s.bell(65, { gain: 0.35, dur: 6 });
-    for (const n of [0, 1, 6]) s.tone({ type: "sawtooth", f0: hz(-36 + n), dur: 4, gain: 0.05, attack: 1, filter: { f: 500 } });
+    s.drum({ f: 45, gain: 0.5, decay: 2.5, bus: s.sfx });
+    s.sing(hz(-36), { gain: 0.05, attack: 1.2, dur: 6, vowel: "a", bus: s.sfx, voices: 3 });
+    s.sing(hz(-33), { gain: 0.04, attack: 1.5, dur: 6, vowel: "a", bus: s.sfx, voices: 2 });
+    s.bowed(hz(-41), { gain: 0.09, attack: 1, dur: 5, bus: s.sfx });
   },
-  won(s) { [0, 4, 7, 12, 16, 19, 24].forEach((n, i) => s.bell(hz(n), { gain: 0.08, dur: 2.5, at: i * 0.12 })); },
-  gold(s) { for (let i = 0; i < 4; i++) s.tone({ f0: rnd(2200, 3600), dur: 0.12, gain: 0.07, at: i * rnd(0.04, 0.08) }); },
+  won(s) {
+    [0, 2, 4, 7, 9, 12, 14, 16, 19, 24].forEach((n, i) => s.pluck(hz(n - 5), { gain: 0.16, t60: 3, bright: 0.6, at: i * 0.07, pan: -0.4 + i * 0.09 }));
+    for (const n of [0, 4, 7]) s.sing(hz(n - 17), { gain: 0.035, attack: 1, dur: 5, vowel: "a", bus: s.sfx });
+  },
+  gold(s) {
+    for (let i = 0; i < 5; i++) s.metal({ f: rnd(2800, 4200), dur: 0.18, gain: 0.07, at: i * rnd(0.035, 0.07), partials: [1, 2.7, 5.1], pan: rnd(-0.3, 0.3) });
+  },
   pickup(s) {
-    s.noise({ type: "highpass", f0: 2500, dur: 0.08, gain: 0.08 });
-    s.tone({ f0: 900, f1: 1300, dur: 0.07, gain: 0.05, at: 0.03 });
+    s.noise({ f0: 2600, q: 0.8, dur: 0.06, gain: 0.18 });
+    s.noise({ f0: 1800, q: 0.8, dur: 0.07, gain: 0.15, at: 0.07 });
   },
-  equip(s) {
-    for (const f of [480, 1130, 1790, 2650]) s.tone({ f0: f * rnd(0.97, 1.03), dur: 0.35, gain: 0.06 });
-    s.noise({ f0: 2500, q: 0.8, dur: 0.06, gain: 0.15 });
+  equip(s, { cat }) {
+    if (cat === "weapon") { // drawing steel
+      s.noise({ f0: 3000, f1: 6500, q: 9, dur: 0.35, gain: 0.08, attack: 0.05 });
+      s.metal({ f: 2400, dur: 0.6, gain: 0.03, at: 0.3 });
+    } else if (cat === "armor") { // buckles, mail and leather
+      s.clicks({ n: 22, dur: 0.35, f: 4200, q: 3, gain: 0.07 });
+      s.creak({ f: 520, dur: 0.18, gain: 0.05, at: 0.1 });
+      s.thud({ f: 120, dur: 0.08, gain: 0.12, at: 0.3 });
+    } else s.metal({ f: 3200, dur: 0.35, gain: 0.04, partials: [1, 2.9] }); // a ring or amulet
   },
-  unequip(s) { for (const f of [620, 1450]) s.tone({ f0: f, dur: 0.2, gain: 0.05 }); s.noise({ type: "highpass", f0: 2000, dur: 0.07, gain: 0.08 }); },
-  drop(s) { s.tone({ f0: 140, f1: 70, dur: 0.1, gain: 0.25 }); s.noise({ type: "lowpass", f0: 800, dur: 0.08, gain: 0.12 }); },
-  potion(s) { for (let i = 0; i < 3; i++) s.tone({ f0: rnd(260, 340), f1: rnd(500, 650), dur: 0.09, gain: 0.18, at: i * 0.16 }); },
-  scroll(s) {
-    for (let i = 0; i < 4; i++) s.noise({ f0: rnd(2500, 4500), q: 1.5, dur: 0.05, gain: 0.08, at: i * 0.05 });
-    s.tone({ f0: 900, f1: 2400, dur: 0.6, gain: 0.04, at: 0.2, attack: 0.2 });
-    s.tone({ f0: 1350, f1: 3600, dur: 0.6, gain: 0.025, at: 0.25, attack: 0.2 });
+  unequip(s) { s.clicks({ n: 8, dur: 0.15, f: 3500, q: 2, gain: 0.06 }); s.noise({ f0: 2000, q: 0.8, dur: 0.08, gain: 0.06 }); },
+  drop(s, { cat }) {
+    if (cat === "weapon" || cat === "armor") { s.metal({ f: 900, dur: 0.25, gain: 0.07, partials: [1, 2.1, 3.7] }); s.clicks({ n: 3, dur: 0.15, f: 2000, gain: 0.08, at: 0.05 }); }
+    else if (cat === "potion") s.metal({ f: 2600, dur: 0.15, gain: 0.04, partials: [1, 2.4] });
+    s.thud({ f: 120, dur: 0.07, gain: 0.12 });
   },
-  eat(s) { for (let i = 0; i < 4; i++) s.noise({ type: "lowpass", f0: rnd(1200, 2200), dur: 0.06, gain: 0.18, at: i * 0.13 }); },
-  identify(s) { s.bell(hz(19), { gain: 0.06, dur: 1.2 }); s.bell(hz(26), { gain: 0.05, dur: 1.4, at: 0.12 }); },
-  heal(s) { [0, 4, 7, 12].forEach((n, i) => s.tone({ f0: hz(7 + n), dur: 0.5, gain: 0.05, at: i * 0.07, attack: 0.03 })); },
-  levelup(s) { [0, 4, 7, 12, 7, 12, 16].forEach((n, i) => s.bell(hz(n + 3), { gain: 0.06, dur: 1.2, at: i * 0.09, partials: [1, 2, 3] })); },
-  throw(s) { s.noise({ f0: 500, f1: 1800, q: 2, dur: 0.22, gain: 0.1 }); },
+  potion(s) { // a cork, then a few gulps
+    s.tone({ f0: 700, f1: 300, dur: 0.035, gain: 0.15 });
+    s.noise({ f0: 2000, q: 1, dur: 0.015, gain: 0.15 });
+    for (let i = 0; i < 3; i++) s.noise({ f0: rnd(500, 650), f1: 260, q: 8, dur: 0.13, gain: 0.6, at: 0.3 + i * 0.22, attack: 0.02 });
+  },
+  scroll(s) { // unrolling parchment, then a faint shimmer of magic
+    s.clicks({ n: 26, dur: 0.45, f: 3800, q: 1, gain: 0.16, len: 0.006 });
+    [0, 7, 12, 19].forEach((n, i) => s.pluck(hz(n + 12), { gain: 0.05, t60: 2.5, bright: 0.7, at: 0.45 + i * 0.08, pan: rnd(-0.4, 0.4) }));
+  },
+  eat(s) { for (let i = 0; i < 4; i++) { s.clicks({ n: 6, dur: 0.06, f: 1600, q: 1, gain: 0.1, at: i * 0.2, type: "lowpass" }); s.thud({ f: 150, dur: 0.05, gain: 0.06, at: i * 0.2 }); } },
+  identify(s) { s.pluck(hz(12), { gain: 0.1, t60: 2.5, bright: 0.6 }); s.pluck(hz(19), { gain: 0.1, t60: 3, bright: 0.6, at: 0.15 }); },
+  heal(s) { [0, 4, 7, 12, 16].forEach((n, i) => s.pluck(hz(n), { gain: 0.08, t60: 3, bright: 0.5, at: i * 0.06, pan: -0.3 + i * 0.15 })); },
+  levelup(s) { [0, 2, 4, 5, 7, 9, 11, 12, 16, 19].forEach((n, i) => s.pluck(hz(n - 2), { gain: 0.12, t60: 2.5, bright: 0.65, at: i * 0.05, pan: -0.4 + i * 0.09 })); },
+  throw(s, { kind, fired, flight = 0.3 }) {
+    if (fired) { // a bowstring's twang and an arrow's hiss
+      s.pluck(rnd(92, 104), { gain: 0.5, t60: 0.35, bright: 0.95 });
+      s.noise({ f0: 1800, q: 1, dur: 0.02, gain: 0.25 });
+      s.noise({ f0: 3200, f1: 2200, q: 4, dur: flight, gain: 0.05, attack: 0.02 });
+    } else if (kind === "potion") s.swish({ f0: 400, f1: 900, dur: 0.25, gain: 0.08 });
+    else { // a spinning blade whirrs
+      for (let i = 0; i * 0.06 < flight; i++) s.swish({ f0: 700, f1: 1600, dur: 0.06, gain: 0.2, at: i * 0.06 });
+    }
+  },
+  // an arrow or blade clatters on the stone floor
+  clatter(s, { kind }) {
+    if (kind === "arrow") { s.noise({ f0: 2500, q: 2, dur: 0.025, gain: 0.4 }); s.clicks({ n: 4, dur: 0.2, f: 1800, q: 2, gain: 0.3, at: 0.03, len: 0.008 }); }
+    else { s.metal({ f: 1500, dur: 0.3, gain: 0.12, partials: [1, 2.3, 4.1] }); s.clicks({ n: 3, dur: 0.2, f: 2200, gain: 0.25, at: 0.06, len: 0.008 }); }
+  },
   shatter(s) {
-    s.noise({ type: "highpass", f0: 3500, dur: 0.25, gain: 0.25 });
-    for (let i = 0; i < 6; i++) s.tone({ f0: rnd(2800, 6500), dur: rnd(0.1, 0.35), gain: 0.04, at: rnd(0, 0.08) });
+    s.noise({ type: "highpass", f0: 3000, dur: 0.18, gain: 0.25 });
+    s.clicks({ n: 16, dur: 0.3, f: 5000, q: 3, gain: 0.08 });
+    for (let i = 0; i < 7; i++) s.tone({ f0: rnd(3000, 7000), dur: rnd(0.05, 0.25), gain: 0.025, at: rnd(0, 0.12) });
+    s.noise({ type: "lowpass", f0: 900, q: 6, dur: 0.25, gain: 0.08, at: 0.05 }); // the splash
   },
   zap(s, { kind }) {
     switch (kind) {
-      case "fire": s.noise({ type: "lowpass", f0: 400, f1: 1800, dur: 0.6, gain: 0.35, attack: 0.08 }); s.tone({ type: "sawtooth", f0: 90, f1: 60, dur: 0.6, gain: 0.08, filter: { f: 400 } }); break;
-      case "cold": s.noise({ type: "highpass", f0: 5000, dur: 0.5, gain: 0.12, attack: 0.05 }); for (let i = 0; i < 5; i++) s.tone({ f0: rnd(2000, 4000), dur: 0.4, gain: 0.04, at: i * 0.06 }); break;
-      case "lightning": for (let i = 0; i < 8; i++) s.noise({ type: "highpass", f0: rnd(1500, 4000), dur: 0.04, gain: 0.3, at: i * rnd(0.02, 0.06) }); s.tone({ f0: 60, f1: 30, dur: 0.5, gain: 0.3, at: 0.1 }); break;
-      case "sleep": s.tone({ f0: 900, f1: 300, dur: 0.7, gain: 0.07, attack: 0.1 }); s.tone({ f0: 1200, f1: 400, dur: 0.7, gain: 0.04, attack: 0.1, detune: 20 }); break;
-      case "dig": s.noise({ type: "lowpass", f0: 300, dur: 0.6, gain: 0.35 }); s.tone({ type: "square", f0: 55, dur: 0.5, gain: 0.06, filter: { f: 300 } }); break;
-      case "teleport": case "slow": s.tone({ f0: kind === "slow" ? 800 : 300, f1: kind === "slow" ? 200 : 1800, dur: 0.45, gain: 0.07 }); break;
-      default: s.tone({ type: "square", f0: 1400, f1: 180, dur: 0.3, gain: 0.07, filter: { f: 2500 } }); s.tone({ f0: 2100, f1: 300, dur: 0.3, gain: 0.05 });
+      case "fire": // a roar of flame with crackling
+        s.noise({ type: "lowpass", f0: 250, f1: 1800, q: 1, dur: 0.8, gain: 0.45, attack: 0.12, brown: true });
+        s.noise({ f0: 600, f1: 1200, q: 0.6, dur: 0.7, gain: 0.15, attack: 0.1 });
+        s.clicks({ n: 25, dur: 0.9, f: 2500, q: 1, gain: 0.1 });
+        break;
+      case "cold": // ice cracking and a cold hiss
+        s.noise({ type: "highpass", f0: 4500, dur: 0.6, gain: 0.1, attack: 0.08 });
+        s.clicks({ n: 30, dur: 0.6, f: 4500, q: 4, gain: 0.08 });
+        for (let i = 0; i < 4; i++) s.metal({ f: rnd(2500, 4000), dur: 0.2, gain: 0.025, at: rnd(0, 0.5), partials: [1, 2.6] });
+        break;
+      case "lightning": // a crack and rolling thunder
+        s.noise({ type: "highpass", f0: 1500, dur: 0.05, gain: 0.5 });
+        s.clicks({ n: 10, dur: 0.15, f: 3000, q: 1, gain: 0.25 });
+        s.noise({ type: "lowpass", f0: 180, dur: 1.8, gain: 0.5, attack: 0.05, brown: true, at: 0.05 });
+        break;
+      case "sleep": // a soft, sinking sigh
+        s.noise({ f0: 1200, f1: 400, q: 2, dur: 1, gain: 0.08, attack: 0.3 });
+        [12, 7, 3, 0].forEach((n, i) => s.pluck(hz(n + 12), { gain: 0.05, t60: 2, bright: 0.4, at: i * 0.12 }));
+        break;
+      case "dig": // grinding rock and falling stones
+        s.noise({ type: "lowpass", f0: 280, dur: 0.8, gain: 0.45, brown: true, attack: 0.05 });
+        s.clicks({ n: 22, dur: 0.8, f: 900, q: 1.5, gain: 0.18, len: 0.012 });
+        break;
+      case "teleport": SFX.teleport(s); break;
+      case "slow": s.noise({ f0: 2500, f1: 300, q: 3, dur: 0.6, gain: 0.1, attack: 0.05 }); break;
+      default: // a magic missile: a rushing shove of force
+        s.noise({ f0: 600, f1: 2500, q: 2, dur: 0.3, gain: 0.2, attack: 0.05 });
+        s.thud({ f: 70, dur: 0.2, gain: 0.3, at: 0.25 });
     }
   },
-  teleport(s) { s.tone({ f0: 200, f1: 2200, dur: 0.5, gain: 0.08 }); s.noise({ f0: 800, f1: 6000, q: 3, dur: 0.5, gain: 0.06 }); },
-  magic(s) { s.tone({ f0: 600, f1: 1800, dur: 0.5, gain: 0.05, attack: 0.1 }); s.noise({ f0: 3000, q: 4, dur: 0.4, gain: 0.04 }); },
-  boom(s) { s.noise({ type: "lowpass", f0: 600, f1: 80, dur: 0.9, gain: 0.6 }); s.tone({ f0: 70, f1: 30, dur: 0.8, gain: 0.5 }); },
-  trap(s, { kind }) {
-    if (kind === "land mine") return SFX.boom(s);
-    if (kind === "fire trap") return SFX.zap(s, { kind: "fire" });
-    if (kind === "teleport trap") return SFX.teleport(s);
-    if (kind === "sleeping gas trap") { s.noise({ type: "highpass", f0: 1800, dur: 1.2, gain: 0.12, attack: 0.1 }); return; }
-    if (kind === "trap door" || kind === "pit") { s.tone({ f0: 500, f1: 80, dur: 0.6, gain: 0.1 }); s.tone({ f0: 90, f1: 40, dur: 0.2, gain: 0.35, at: 0.55 }); return; }
-    if (kind === "squeaky board") { s.tone({ type: "sawtooth", f0: 700, f1: 950, dur: 0.25, gain: 0.06, filter: { type: "bandpass", f: 900, q: 4 } }); return; }
-    if (kind === "magic trap") return SFX.magic(s);
-    // arrow, dart, bear trap: a sharp mechanical snap
-    s.noise({ type: "highpass", f0: 2500, dur: 0.04, gain: 0.35 });
-    for (const f of [900, 2100]) s.tone({ f0: f, dur: 0.15, gain: 0.06 });
-    if (kind !== "bear trap") s.noise({ f0: 1200, f1: 3000, q: 3, dur: 0.15, gain: 0.08, at: 0.03 });
+  teleport(s) {
+    s.noise({ f0: 300, f1: 4500, q: 3, dur: 0.5, gain: 0.12, attack: 0.2 });
+    [0, 5, 10, 15, 20].forEach((n, i) => s.pluck(hz(n + 7), { gain: 0.08, t60: 1.5, bright: 0.7, at: 0.1 + i * 0.05 }));
   },
-  found(s) { s.tone({ f0: hz(14), dur: 0.25, gain: 0.05 }); s.tone({ f0: hz(10), dur: 0.35, gain: 0.05, at: 0.12 }); },
+  magic(s) {
+    s.noise({ f0: 1500, f1: 4000, q: 3, dur: 0.6, gain: 0.12, attack: 0.2 });
+    [0, 7, 12, 16].forEach((n, i) => s.pluck(hz(n + 12), { gain: 0.1, t60: 2, bright: 0.6, at: i * 0.07, pan: rnd(-0.4, 0.4) }));
+  },
+  boom(s) {
+    s.noise({ type: "highpass", f0: 800, dur: 0.06, gain: 0.4 });
+    s.noise({ type: "lowpass", f0: 350, f1: 60, dur: 1.6, gain: 0.8, brown: true });
+    s.thud({ f: 40, dur: 0.6, gain: 0.6 });
+    s.clicks({ n: 30, dur: 1.2, f: 1200, q: 1.2, gain: 0.15, at: 0.2, len: 0.01 });
+  },
+  trap(s, { kind }) {
+    switch (kind) {
+      case "land mine": return SFX.boom(s);
+      case "fire trap": return SFX.zap(s, { kind: "fire" });
+      case "teleport trap": return SFX.teleport(s);
+      case "magic trap": return SFX.magic(s);
+      case "sleeping gas trap": s.noise({ type: "highpass", f0: 2200, dur: 1.4, gain: 0.12, attack: 0.08 }); s.clicks({ n: 2, dur: 0.05, f: 1500, q: 4, gain: 0.2 }); return;
+      case "squeaky board": s.creak({ f: 820, dur: 0.4, rate0: 25, rate1: 120, gain: 0.18, q: 14 }); return;
+      case "pit": case "trap door": // boards give way, a fall, a thump, dust and pebbles
+        s.creak({ f: 400, dur: 0.15, rate0: 60, rate1: 140, gain: 0.12 });
+        s.noise({ type: "lowpass", f0: 900, f1: 300, dur: 0.45, gain: 0.08, at: 0.1 });
+        s.thud({ f: 55, dur: 0.3, gain: 0.55, at: 0.5 });
+        s.clicks({ n: 12, dur: 0.6, f: 1100, q: 1.5, gain: 0.1, at: 0.55, len: 0.01 });
+        s.grunt({ gain: 0.12, at: 0.55 });
+        return;
+      case "bear trap": // heavy iron jaws
+        s.noise({ f0: 2000, q: 2, dur: 0.02, gain: 0.3 });
+        s.metal({ f: 520, dur: 0.6, gain: 0.12, partials: [1, 2.2, 3.9, 5.6] });
+        s.thud({ f: 90, dur: 0.12, gain: 0.3 });
+        s.grunt({ gain: 0.12, at: 0.08 });
+        return;
+      default: // arrow and dart traps: a click, a twang, a hiss
+        s.noise({ f0: 2200, q: 4, dur: 0.015, gain: 0.25 });
+        s.pluck(rnd(140, 170), { gain: 0.35, t60: 0.3, bright: 0.9, at: 0.05 });
+        s.noise({ f0: 3200, f1: 2200, q: 4, dur: 0.18, gain: 0.06, at: 0.06 });
+    }
+  },
+  found(s) { s.pluck(hz(-2), { gain: 0.12, t60: 2.5, bright: 0.5 }); s.pluck(hz(-7), { gain: 0.12, t60: 3, bright: 0.5, at: 0.2 }); },
   descend(s) {
-    for (let i = 0; i < 5; i++) s.noise({ type: "lowpass", f0: rnd(300, 500), dur: 0.08, gain: 0.12, at: i * 0.16 });
-    s.noise({ type: "lowpass", f0: 200, dur: 1.4, gain: 0.15, attack: 0.4 });
+    for (let i = 0; i < 6; i++) { s.noise({ type: "lowpass", f0: 900, dur: 0.05, gain: 0.1 * (1 - i * 0.12), at: i * 0.22 }); s.thud({ f: 70, dur: 0.06, gain: 0.08 * (1 - i * 0.12), at: i * 0.22 }); }
+    s.noise({ type: "lowpass", f0: 160, dur: 2, gain: 0.15, attack: 0.6, brown: true });
   },
 };

@@ -3,9 +3,9 @@ import { Game } from "./game.js";
 import { View } from "./view.js";
 import { UI } from "./ui.js";
 import { Bot } from "./bot.js";
-import { DIRS } from "./dungeon.js";
+import { DIRS, DOOR, CORRIDOR } from "./dungeon.js";
 import { setupCreator } from "./creator.js";
-import { Sound } from "./audio.js";
+import { Sound, weaponKind, monsterSound } from "./audio.js";
 import { MAX_DEPTH } from "./data.js";
 
 const autoplay = new URLSearchParams(location.search).get("autoplay") === "1";
@@ -45,52 +45,56 @@ const soundBtn = document.getElementById("sound-btn");
 function toggleSound() { sound.setMuted(!sound.muted); soundBtn.classList.toggle("off", sound.muted); soundBtn.textContent = sound.muted ? "🔇" : "🔊"; }
 soundBtn.addEventListener("click", toggleSound);
 
-// Which sound goes with which event.
+// Which sound goes with which event. Melee and thrown hits are matched to the
+// weapon that made them; a thrown hit lands when the missile arrives.
+let blowKind = null, blowDelay = 0, shots = 0, lastAttacker = null;
 function playSound(e) {
+  const d = blowDelay;
   switch (e.t) {
-    case "move": if (e.who === "P") sound.play("step"); break;
-    case "attack": if (e.who === "P") sound.play("swing"); break;
-    case "hurt": sound.play(e.who === "P" ? "hurt" : "hit"); break;
-    case "miss": sound.play("miss"); break;
-    case "die": sound.play("die"); break;
+    case "move":
+      if (e.who === "P") {
+        const tile = game.level.tile(e.to[0], e.to[1]);
+        sound.play("step", { surface: tile === CORRIDOR ? "gravel" : tile === DOOR ? "wood" : "stone" });
+      }
+      break;
+    case "attack":
+      if (e.who === "P") { blowKind = weaponKind(game.gear.weapon?.def); blowDelay = 0; sound.play("swing", { kind: blowKind }); }
+      else { lastAttacker = e.n; sound.play("mattack", { n: e.n }); }
+      break;
+    case "hurt":
+      if (e.who === "P") sound.play("hurt", { n: lastAttacker, delay: 0.08 });
+      else if (blowKind) sound.play("impact", { kind: blowKind, body: monsterSound(e.n).body, delay: d });
+      break;
+    case "miss": if (blowKind === "arrow" || blowKind === "thrown") sound.play("clatter", { kind: blowKind, delay: d }); break;
+    case "die": sound.play("die", { n: e.n, delay: d }); break;
     case "dead": sound.play("dead"); break;
     case "won": sound.play("won"); break;
     case "gold": sound.play("gold"); break;
     case "pickup": sound.play("pickup"); break;
-    case "equip": sound.play("equip"); break;
+    case "equip": sound.play("equip", { cat: game.inv.find((i) => i.uid === e.uid)?.def.cat }); break;
     case "unequip": sound.play("unequip"); break;
-    case "drop": sound.play("drop"); break;
+    case "drop": sound.play("drop", { cat: game.level.items.find((f) => f.item.uid === e.uid)?.item.def.cat }); break;
     case "cardUse": if (e.cat === "potion") sound.play("potion"); else if (e.cat === "scroll") sound.play("scroll"); else if (e.cat === "food") sound.play("eat"); break;
     case "floor": sound.play("eat"); break;
     case "identify": sound.play("identify"); break;
     case "heal": sound.play("heal"); break;
     case "levelup": sound.play("levelup"); break;
-    case "throw": sound.play("throw"); break;
-    case "shatter": setTimeout(() => sound.play("shatter"), 250); break;
+    case "throw": {
+      const flight = 0.12 + Math.max(1, e.path.length) * 0.055;
+      const kind = e.item.def.cat === "potion" ? "potion" : e.item.def.ammo && e.fired ? "arrow" : "thrown";
+      const off = shots++ * 0.16; // more arrows from one shot follow each other
+      sound.play("throw", { kind, fired: e.fired, flight, delay: off });
+      blowKind = kind; blowDelay = off + flight;
+      if (!e.target && kind !== "potion") sound.play("clatter", { kind, delay: blowDelay });
+      break;
+    }
+    case "shatter": sound.play("shatter", { delay: blowDelay || 0.25 }); break;
     case "ray": sound.play("zap", { kind: e.kind }); break;
     case "teleport": if (e.who === "P") sound.play("teleport"); break;
     case "glow": case "burst": sound.play("magic"); break;
     case "trap": sound.play(e.sprung ? "trap" : "found", { kind: e.kind }); break;
     case "level": if (started) sound.play("descend"); syncMusic(); break;
   }
-} // a dragged card is already where it was dropped
-
-function canAct() { return started && !autoplay && !game.over && game.p.para <= 0 && !journalOpen; }
-
-function useCard(uid, dir) {
-  const it = game.inv.find((i) => i.uid === uid);
-  if (!it) return;
-  if (it.def.cat === "wand" && !dir) {
-    pendingWand = uid;
-    document.body.classList.add("picking");
-    view.setDirPicker(true);
-    ui.setPrompt(`Zap the ${game.baseName(it)}: choose a direction (WASD / QEZX), Esc to cancel`);
-    return;
-  }
-  const consumed = ["potion", "scroll", "food"].includes(it.def.cat) || (it.def.cat === "wand");
-  if (consumed) ui.flyCard(uid, "use");
-  game.act("use", uid, dir);
-  after();
 }
 
 function throwCard(uid, dir) {
@@ -106,6 +110,18 @@ function startThrow() {
   pendingThrow = "card";
   document.body.classList.add("picking");
   ui.setPrompt("Throw: pick a card from your backpack (click or 1–0), Esc to cancel");
+}
+
+// Shoot arrows from the wielded bow: V, or click the arrows.
+function fire(uid) {
+  const bow = game.gear.weapon;
+  if (!uid) uid = game.inv.find((i) => i.def.ammo && bow?.def.launcher === i.def.ammo)?.uid;
+  if (!uid) { game.msg(bow?.def.launcher ? "You have no arrows." : "You are not wielding a bow."); after(); return; }
+  cancelWand();
+  pendingThrow = uid;
+  document.body.classList.add("picking");
+  view.setDirPicker(true, null, 0x90d060);
+  ui.setPrompt("Shoot: choose a direction (WASD / QEZX), Esc to cancel");
 }
 
 function chooseThrow(uid) {
@@ -134,6 +150,7 @@ function cancelWand() {
 // After anything happened: play the effects, update cards and HUD.
 function after() {
   const fx = game.fx.splice(0);
+  blowKind = null; blowDelay = 0; shots = 0; lastAttacker = null;
   const pulses = [];
   for (const e of fx) {
     view.handle(game, e);
@@ -196,6 +213,7 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (k === "t") { startThrow(); return; }
+  if (k === "v") { fire(); return; }
   if (k === "f") { game.act("eatFloor"); after(); return; }
   if (k === "g" || k === ",") { game.act("pickUp"); after(); return; }
   if (pendingWand) {

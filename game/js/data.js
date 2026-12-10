@@ -102,6 +102,8 @@ export const ITEMS = [
   { id: "war hammer", cat: "weapon", name: "war hammer", dmg: [1, 7], prob: 4, shape: "hammer" },
   { id: "spear", cat: "weapon", name: "spear", dmg: [1, 8], prob: 5, shape: "spear", thrown: true },
   { id: "quarterstaff", cat: "weapon", name: "quarterstaff", dmg: [1, 6], prob: 4, shape: "staff" },
+  { id: "bow", cat: "weapon", name: "bow", dmg: [1, 2], prob: 4, shape: "bow", launcher: "arrow" },
+  { id: "arrow", cat: "weapon", name: "arrow", dmg: [1, 6], prob: 6, shape: "arrow", thrown: true, ammo: "arrow" },
   { id: "katana", cat: "weapon", name: "katana", dmg: [1, 10], prob: 2, shape: "sword", len: 1.05, curved: true },
 
   // armor: ac bonus, slot
@@ -301,6 +303,9 @@ export const ROLES = [
   { id: "healer", name: "Healer", hp: 12, abil: 0, intr: ["poisonres"], color: 0xf0f0f0, gold: 500,
     desc: "A physician with a bag full of potions.", perk: "Poison resistant · rich",
     kit: [["dagger", { equip: true }], ["leather gloves", { equip: true, ench: 1 }], ["potion of healing", { qty: 4 }], ["potion of extra healing", { qty: 3 }], ["wand of sleep", {}], ["apple", { qty: 3 }]] },
+  { id: "ranger", name: "Ranger", hp: 14, abil: 0, intr: ["archer", "keen"], color: 0x3a6a3a,
+    desc: "A hunter of the wilds who strikes from afar.", perk: "Fires several arrows at once · keen eyes",
+    kit: [["dagger", { ench: 1 }], ["bow", { equip: true, ench: 1 }], ["arrow", { qty: 40, ench: 2 }], ["leather cloak", { equip: true }], ["travel bread", { qty: 3 }]] },
   { id: "archeologist", name: "Archeologist", hp: 14, abil: 0, intr: ["speed", "searching"], color: 0x8a6a3a,
     desc: "An explorer who digs through anything.", perk: "Fast · finds traps · wand of digging",
     kit: [["dagger", { equip: true, ench: 2 }], ["leather armor", { equip: true }], ["leather cap", { equip: true }], ["wand of digging", {}], ["scroll of magic mapping", {}], ["food ration", { qty: 2 }]] },
@@ -400,6 +405,7 @@ export const INTRINSICS = {
   displace: ["Displacement", "Monsters often miss you."],
   speed: ["Speed", "You are intrinsically fast."],
   thrower: ["Expert thrower", "Thrown weapons hit more often and harder."],
+  archer: ["Expert archer", "You often fire two or three arrows at once."],
   bucsight: ["Holy sight", "You see whether items are blessed or cursed."],
   searching: ["Searching", "You notice hidden traps around you by yourself."],
   teleportitis: ["Teleportitis", "Now and then you teleport without warning."],

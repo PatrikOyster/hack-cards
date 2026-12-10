@@ -483,6 +483,15 @@ function weaponModel(g, def) {
   } else if (s === "spear") {
     g.add(box(0.035, 0.035, 1.2, wood(), 0, 0.03, 0));
     g.add(cone(0.05, 0.2, steel(), 0, 0.03, 0.7, 4).rotateX(Math.PI / 2));
+  } else if (s === "bow") {
+    const curve = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.022, 5, 14, Math.PI * 0.9), wood());
+    curve.rotation.set(Math.PI / 2, 0, Math.PI * 0.55); curve.position.set(0.12, 0.03, 0); g.add(curve);
+    g.add(box(0.006, 0.006, 0.82, mat(0xe8e0c8), -0.13, 0.03, 0));
+    g.add(box(0.05, 0.05, 0.12, mat(0x3a2414), 0.3, 0.03, 0));
+  } else if (s === "arrow") {
+    g.add(box(0.016, 0.016, 0.62, mat(0xc8a070), 0, 0.03, 0));
+    g.add(cone(0.03, 0.09, steel(), 0, 0.03, 0.35, 4).rotateX(Math.PI / 2));
+    for (const r of [0, Math.PI / 2]) { const f = box(0.08, 0.004, 0.12, mat(0xd04030), 0, 0.03, -0.26); f.rotation.z = r; g.add(f); }
   } else if (s === "staff") {
     g.add(box(0.05, 0.05, 1.1, wood(), 0, 0.03, 0));
     for (const z of [-0.5, 0.5]) g.add(box(0.06, 0.06, 0.06, mat(0x8a8a8a, { metal: 0.6 }), 0, 0.03, z));
