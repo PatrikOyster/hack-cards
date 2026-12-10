@@ -113,7 +113,7 @@ export const ITEMS = [
   { id: "dwarvish iron helm", cat: "armor", slot: "head", name: "dwarvish iron helm", ac: 2, prob: 3, shape: "helm", tint: 0x8a8a90 },
   { id: "elven leather helm", cat: "armor", slot: "head", name: "elven leather helm", ac: 1, prob: 3, shape: "helm", tint: 0x5a7a3a },
   { id: "dented pot", cat: "armor", slot: "head", name: "dented pot", ac: 1, prob: 2, shape: "helm", tint: 0x5a5a60 },
-  { id: "helm of brilliance", cat: "armor", slot: "head", name: "helm of brilliance", ac: 1, prob: 1, shape: "helm", tint: 0xd8b040, effect: "brilliance" },
+  { id: "helm of brilliance", cat: "armor", slot: "head", name: "helm of brilliance", ac: 1, prob: 1, shape: "helm", tint: 0xd8b040, effect: "brilliance", charged: true },
   { id: "helm of telepathy", cat: "armor", slot: "head", name: "helm of telepathy", ac: 1, prob: 1, shape: "helm", tint: 0x8a5ac0, effect: "telepathy" },
   { id: "dunce cap", cat: "armor", slot: "head", name: "dunce cap", ac: 0, prob: 1, shape: "helm", tint: 0x3a5ac0, effect: "dunce", bad: true, autocurse: true },
   { id: "small shield", cat: "armor", slot: "shield", name: "small shield", ac: 1, prob: 5, shape: "shield", tint: 0x8a5a2a },

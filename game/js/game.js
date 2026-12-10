@@ -390,7 +390,15 @@ export class Game {
   act(kind, ...args) {
     if (this.pendingIdentify > 0 && !this.identifiable().length) { this.pendingIdentify = 0; this.pickMode = "identify"; }
     if (this.over || this.p.para > 0 || this.pendingIdentify > 0) return false;
+    // what worn things add to your attributes, before and after: say what changed
+    const gearBonus = () => Object.fromEntries(ATTRS.map(([k]) => [k, this.stat(k) - this.p.attr[k]]));
+    const before = gearBonus();
     const took = this[kind](...args);
+    const now = gearBonus();
+    for (const [k, , name] of ATTRS) {
+      const d = now[k] - before[k];
+      if (d) this.msg(`Your ${name} ${d > 0 ? "rises" : "drops"} to ${this.stat(k)}.`, d > 0 ? "good" : "bad");
+    }
     if (took) this.endTurn();
     return took;
   }
@@ -1905,7 +1913,7 @@ export class Game {
     if (fx.el) {
       const res = { fire: "fireres", cold: "coldres", shock: "shockres" }[fx.el];
       if (res && this.has(res)) this.msg(`You are not harmed by the ${fx.el}.`);
-      else { dmg += rnd(6) + Math.floor(d.lv / 2); this.msg(fx.el === "fire" ? "You are on fire!" : fx.el === "cold" ? "You're covered in frost!" : fx.el === "shock" ? "You get zapped!" : "You are covered in acid! It burns!", "bad"); }
+      else { if (d.lv >= 2) dmg += rnd(Math.min(6, d.lv)) + Math.floor(d.lv / 3); this.msg(fx.el === "fire" ? "You are on fire!" : fx.el === "cold" ? "You're covered in frost!" : fx.el === "shock" ? "You get zapped!" : "You are covered in acid! It burns!", "bad"); }
       if (fx.el === "fire" && rand() < 0.3) this.burnScroll();
     }
     if (fx.para && rand() < 0.4) { if (this.has("freeaction")) this.msg("You momentarily stiffen."); else { p.para += rnd(4); this.msg("You are frozen!", "bad"); } }
