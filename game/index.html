@@ -50,21 +50,25 @@
     <div class="panel">
       <h1>Hack Cards</h1>
       <p class="sub">Delve twelve dungeon levels deep and take the Ember Crown from the Hollow King.</p>
-      <div class="keys">
-        <div class="pad">
-          <span>Q</span><span>W</span><span>E</span>
-          <span>A</span><span class="mid">·</span><span>D</span>
-          <span>Z</span><span>S</span><span>X</span>
+      <div class="creator">
+        <div class="cc-portrait">
+          <img id="cc-img" alt="">
+          <div id="cc-title"></div>
+          <div id="cc-stats"></div>
         </div>
-        <ul>
-          <li><b>Move</b> with WASD, <b>diagonally</b> with Q E Z X. Walk into monsters to fight.</li>
-          <li>Everything you pick up becomes a <b>card</b> in your backpack (right). Click it (or press 1–0) to use it. <b>Drag</b> gear onto your equipment (left) to put it on or swap it.</li>
-          <li><b>Throw</b> by dragging a card out into the dungeon, away from your hero (or press <b>T</b>). Daggers and spears fly true; flasks shatter on whatever they hit.</li>
-          <li>Potions, scrolls, rings and wands are <b>unknown</b> until you try them.</li>
-          <li><b>Space</b> waits a turn, <b>Enter</b> takes the stairs down. Keep an eye on your hunger.</li>
-        </ul>
+        <div class="cc-choices">
+          <div class="cc-label">Race</div><div id="cc-race" class="cc-opts"></div>
+          <div class="cc-label">Gender</div><div id="cc-gender" class="cc-opts"></div>
+          <div class="cc-label">Role</div><div id="cc-role" class="cc-opts"></div>
+          <div id="cc-info"></div>
+        </div>
       </div>
-      <button id="start-btn">Click to begin</button>
+      <ul class="cc-help">
+        <li><b>WASD</b> moves, <b>Q E Z X</b> diagonally. Walk into monsters to fight. <b>Space</b> waits, <b>Enter</b> takes the stairs.</li>
+        <li>Your things are <b>cards</b> in the backpack (right): click or 1–0 to use, <b>drag</b> onto your equipment (left) to wear, out into the dungeon to <b>throw</b> (or T).</li>
+      </ul>
+      <div class="cc-buttons"><button id="cc-random" class="ghost">Random</button>
+      <button id="start-btn">Begin the adventure</button></div>
     </div>
   </div>
   <div id="end" class="overlay">

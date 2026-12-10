@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { WALL, STAIRS, DIR8, DOOR, CORRIDOR } from "./dungeon.js";
+import { ROLES } from "./data.js";
 import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, mat } from "./models.js";
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpC = new THREE.Color();
@@ -229,6 +230,19 @@ export class View {
     return m;
   }
 
+  // Rebuild the hero model when the character (race, gender, role) changes.
+  syncHero(game) {
+    const c = game.char, key = c.race + c.gender + c.role;
+    if (this.heroKey === key) return;
+    this.heroKey = key;
+    const old = this.hero;
+    this.hero = makeHero(heroLook(c));
+    this.hero.position.copy(old.position);
+    old.removeFromParent(); this.entityGroup.add(this.hero);
+    if (this._heroRec) this._heroRec.obj = this.hero;
+    dressHero(this.hero, game.gear, game.looks);
+  }
+
   // Show what the hero has seen; dim what is remembered.
   refresh(game) {
     const L = game.level;
@@ -293,7 +307,7 @@ export class View {
     switch (e.t) {
       case "level": this.buildLevel(game); break;
       case "map": this.buildLevel(game); break;
-      case "gear": dressHero(this.hero, game.gear, game.looks); break;
+      case "gear": this.syncHero(game); dressHero(this.hero, game.gear, game.looks); break;
       case "teleport":
         if (e.who === "P") { this.heroPos.set(game.p.x, 0, game.p.y); this.burst(game.p.x, game.p.y, 0xa080ff); }
         else { const r = this.mons.get(e.who); if (r) r.pos.set(r.m.x, 0, r.m.y); }
@@ -448,6 +462,7 @@ export class View {
     this.time += dt;
     const L = game.level, p = game.p, t = this.time;
     const k = 1 - Math.exp(-dt * 16);
+    this.syncHero(game);
 
     // hero
     const hr = this.heroRec();
@@ -591,9 +606,7 @@ export class View {
 // Renders item models to images for the cards, once per look.
 let iconRenderer, iconScene, iconCam, iconRoot;
 const iconCache = new Map();
-export function itemIcon(def, looks) {
-  const key = def.id + "|" + (looks[def.id]?.hex ?? "");
-  if (iconCache.has(key)) return iconCache.get(key);
+function ensureIconRenderer() {
   if (!iconRenderer) {
     iconRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     iconRenderer.setSize(200, 200);
@@ -605,6 +618,12 @@ export function itemIcon(def, looks) {
     iconCam = new THREE.PerspectiveCamera(30, 1, 0.01, 50);
     iconRoot = new THREE.Group(); iconScene.add(iconRoot);
   }
+}
+
+export function itemIcon(def, looks) {
+  const key = def.id + "|" + (looks[def.id]?.hex ?? "");
+  if (iconCache.has(key)) return iconCache.get(key);
+  ensureIconRenderer();
   iconRoot.clear();
   const obj = makeItemModel(def, looks);
   // long things are shown diagonally, upright things a bit from above
@@ -618,5 +637,26 @@ export function itemIcon(def, looks) {
   iconRenderer.render(iconScene, iconCam);
   const url = iconRenderer.domElement.toDataURL();
   iconCache.set(key, url);
+  return url;
+}
+
+export function heroLook(c) { return { race: c.race, gender: c.gender, tunic: ROLES.find((r) => r.id === c.role)?.color }; }
+
+// A portrait of a character in its starting gear, for the character screen.
+const portraitCache = new Map();
+export function heroPortrait(game) {
+  const c = game.char, key = c.race + c.gender + c.role + Object.values(game.gear).map((i) => i?.def.id).join();
+  if (portraitCache.has(key)) return portraitCache.get(key);
+  ensureIconRenderer();
+  iconRoot.clear();
+  const h = makeHero(heroLook(c));
+  dressHero(h, game.gear, game.looks);
+  h.rotation.y = -0.45;
+  const torch = h.userData.flame; if (torch) torch.parent.visible = false;
+  iconRoot.add(h);
+  iconCam.position.set(0, 0.75, 2.6); iconCam.lookAt(0, 0.55, 0);
+  iconRenderer.render(iconScene, iconCam);
+  const url = iconRenderer.domElement.toDataURL();
+  portraitCache.set(key, url);
   return url;
 }

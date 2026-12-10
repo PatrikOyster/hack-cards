@@ -4,6 +4,7 @@ import { View } from "./view.js";
 import { UI } from "./ui.js";
 import { Bot } from "./bot.js";
 import { DIRS } from "./dungeon.js";
+import { setupCreator } from "./creator.js";
 
 const autoplay = new URLSearchParams(location.search).get("autoplay") === "1";
 if (autoplay) document.body.classList.add("autoplay");
@@ -115,19 +116,21 @@ function updateIdentifyPrompt() {
 }
 
 function restart() {
-  game.reset();
+  // the bot plays a new character every game; players get the character screen again
+  game.reset(autoplay ? Game.randomChar() : game.char);
   bot.reset();
   endShown = false; endTimer = 0;
   cancelWand(); cancelThrow();
   ui.showOverlay("end", false);
   after();
+  if (!autoplay) { started = false; creator.render(); ui.showOverlay("start", true); }
 }
 
 // ---------------------------------------------------------------- input ----
 addEventListener("keydown", (e) => {
   if (autoplay) return;
   const k = e.key.toLowerCase();
-  if (!started) { if (k === "enter" || k === " ") begin(); return; }
+  if (!started) { if (k === "enter") { e.preventDefault(); begin(); } return; }
   if (game.over) { if (endShown && (k === "enter" || k === " ")) restart(); return; }
   if (game.pendingIdentify) {
     if (k === "escape") { game.identifyRandom(); after(); return; }
@@ -165,6 +168,7 @@ function begin() {
   ui.showOverlay("start", false);
 }
 document.getElementById("start-btn").addEventListener("click", begin);
+const creator = setupCreator(game, (char) => { game.reset(char); bot.reset(); after(); });
 document.getElementById("again-btn").addEventListener("click", restart);
 
 // ------------------------------------------------------------ autoplay ----
@@ -212,7 +216,7 @@ function frame(now) {
     if (!endShown && endTimer > 1.6) {
       endShown = true;
       ui.showEnd(game);
-      parent.postMessage({ type: "jam-score", score: game.score(), final: true, scoreVersion: "v1" }, "*");
+      parent.postMessage({ type: "jam-score", score: game.score(), final: true, scoreVersion: "v2" }, "*");
     }
     if (autoplay && endTimer > 6) restart();
   }

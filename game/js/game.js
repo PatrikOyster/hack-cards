@@ -1,12 +1,14 @@
 // Game rules: the hero, monsters, items, turns. No rendering here: the view
 // reads the state and plays the one-shot effects queued in `game.fx`.
 import {
-  MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
+  RACES, ROLES, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
   makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle,
 } from "./data.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, WALL, CORRIDOR } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
+// "potion of sickness" -> "potions of sickness", "dagger" -> "daggers"
+const plural = (s) => { const m = s.match(/^(.*?)( of .*| "[^"]*")$/); const pl = (w) => /holy water$/.test(w) ? "flasks of " + w : w.endsWith("water") ? w : w.endsWith("s") ? w : w + "s"; return m ? pl(m[1]) + m[2] : pl(s); };
 const cheb = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -71,7 +73,20 @@ let uidCounter = 1;
 export class Game {
   constructor() { this.reset(); }
 
-  reset() {
+  // A random character: { race, gender, role } (ids).
+  static randomChar() { return { race: pick(RACES).id, gender: rand() < 0.5 ? "m" : "f", role: pick(ROLES).id }; }
+
+  // "Elven Valkyrie" and friends.
+  title(c = this.char) {
+    const race = RACES.find((r) => r.id === c.race), role = ROLES.find((r) => r.id === c.role);
+    const adj = { human: "Human", elf: "Elven", dwarf: "Dwarvish", gnome: "Gnomish", orc: "Orcish" }[race.id];
+    return `${adj} ${c.gender === "f" && role.fem ? role.fem : role.name}`;
+  }
+
+  reset(char = this.char ?? Game.randomChar()) {
+    this.char = char;
+    const race = RACES.find((r) => r.id === char.race) || RACES[0];
+    const role = ROLES.find((r) => r.id === char.role) || ROLES[0];
     this.fx = [];
     this.log = [];
     this.looks = makeAppearances();
@@ -85,23 +100,26 @@ export class Game {
     this.inv = [];
     this.gear = { weapon: null, body: null, head: null, shield: null, cloak: null, boots: null, gloves: null, ringL: null, ringR: null, amulet: null };
     this.p = {
-      uid: "P", x: 0, y: 0, hp: 18, maxhp: 18, lvl: 1, xp: 0, gold: 0, nutrition: 900, abil: 0,
+      uid: "P", x: 0, y: 0, hp: role.hp + race.hp, maxhp: role.hp + race.hp, lvl: 1, xp: 0, gold: role.gold || 0, nutrition: 900, abil: role.abil,
+      intr: [...race.intr, ...role.intr], natAC: race.nat || 0,
       conf: 0, blind: 0, para: 0, fast: 0, strangle: 0, held: null, faced: [0, 1], kills: 0,
     };
     this.depth = 1;
     this.newLevel(1);
-    // starting kit
-    const kit = [["short sword", 0], ["leather armor", 0], ["food ration", 0], ["food ration", 0]];
-    for (const [id] of kit) {
-      const it = this.makeItem(ITEM[id], { buc: "u", ench: 0 });
-      it.bucKnown = true; it.enchKnown = true;
-      this.addToInv(it, true);
+    // starting kit: known, uncursed (unless the role says otherwise)
+    const good = (cat, extra = () => true) => weighted(ITEMS.filter((i) => i.cat === cat && !i.bad && extra(i)));
+    for (const [id, o] of role.kit) {
+      const def = id === "*potion" ? good("potion", (i) => i.id !== "potion of water" && i.id !== "potion of booze") : id === "*scroll" ? good("scroll")
+        : id === "*ring" ? good("ring", (i) => i.effect !== "teleport") : id === "*attackwand" ? good("wand", (i) => ["force", "magic", "fire", "cold", "sleep", "lightning"].includes(i.ray))
+        : ITEM[id];
+      const it = this.makeItem(def, { buc: o.buc || "u", ench: o.ench || (def.cat === "ring" && def.charged ? 1 : 0) });
+      it.qty = o.qty || 1; it.bucKnown = true; it.enchKnown = true;
+      this.known.add(def.id);
+      const held = this.addToInv(it, true);
+      if (o.equip) this.equip(held, true);
     }
-    this.equip(this.inv.find((i) => i.def.id === "short sword"), true);
-    this.equip(this.inv.find((i) => i.def.id === "leather armor"), true);
-    this.addToInv(this.makeItem(weighted(ITEMS.filter((i) => i.cat === "potion" && !i.bad))), true);
-    this.addToInv(this.makeItem(weighted(ITEMS.filter((i) => i.cat === "scroll" && !i.bad))), true);
-    this.msg("You enter the dungeon in search of the Ember Crown. Good luck!", "good");
+    this.fx = this.fx.filter((e) => e.t !== "equip" && e.t !== "pickup" && e.t !== "identify");
+    this.msg(`Welcome, ${this.title()}! You enter the dungeon in search of the Ember Crown.`, "good");
     this.updateFOV();
   }
 
@@ -203,7 +221,7 @@ export class Game {
 
   baseName(it) {
     const d = it.def, look = this.looks[d.id]?.name;
-    if (this.isKnown(it)) return d.name;
+    if (this.isKnown(it)) return d.id === "potion of water" && it.bucKnown && it.buc !== "u" ? (it.buc === "b" ? "holy water" : "unholy water") : d.name;
     switch (d.cat) {
       case "potion": return `${look} potion`;
       case "scroll": return `scroll "${look}"`;
@@ -218,8 +236,8 @@ export class Game {
     let s = this.baseName(it);
     const showEnch = it.enchKnown && (it.def.cat === "weapon" || it.def.cat === "armor" || (it.def.charged && this.isKnown(it)));
     if (showEnch) s = `${it.ench >= 0 ? "+" : ""}${it.ench} ${s}`;
-    if (it.bucKnown && it.def.cat !== "goal") s = `${{ b: "blessed", u: "uncursed", c: "cursed" }[it.buc]} ${s}`;
-    if (it.qty > 1) return `${it.qty} ${s}s`;
+    if (it.bucKnown && it.def.cat !== "goal" && !/holy water/.test(s)) s = `${{ b: "blessed", u: "uncursed", c: "cursed" }[it.buc]} ${s}`;
+    if (it.qty > 1) return `${it.qty} ${plural(s)}`;
     if (article && it.def.cat !== "goal") s = (/^[aeiou+]/i.test(s) && !s.startsWith("+") ? "an " : "a ") + s;
     return s;
   }
@@ -248,8 +266,9 @@ export class Game {
   }
 
   addToInv(it, silent = false) {
-    if (STACKS.has(it.def.cat)) {
-      const same = this.inv.find((o) => o.def.id === it.def.id && o.buc === it.buc && o.bucKnown === it.bucKnown);
+    if (this.has("bucsight")) it.bucKnown = true;
+    if (STACKS.has(it.def.cat) || it.def.thrown) {
+      const same = this.inv.find((o) => o.def.id === it.def.id && o.buc === it.buc && o.bucKnown === it.bucKnown && o.ench === it.ench && o.enchKnown === it.enchKnown);
       if (same) { same.qty += it.qty; if (!silent) this.emit({ t: "pickup", uid: same.uid }); return same; }
     }
     this.inv.push(it);
@@ -266,14 +285,14 @@ export class Game {
   unwearSilently(it) { if (it.worn) { this.gear[it.worn] = null; it.worn = null; this.emit({ t: "gear" }); } }
 
   ac() {
-    let ac = 10;
+    let ac = 10 - this.p.natAC;
     for (const s of SLOTS_ARMOR) { const a = this.gear[s]; if (a) ac -= a.def.ac + a.ench; }
     for (const r of [this.gear.ringL, this.gear.ringR]) if (r?.def.effect === "protection") ac -= r.ench;
     return ac;
   }
   has(effect) {
     const g = this.gear;
-    return [g.ringL, g.ringR, g.amulet, g.boots, g.gloves, g.cloak].some((i) => i?.def.effect === effect);
+    return this.p.intr.includes(effect) || [g.ringL, g.ringR, g.amulet, g.boots, g.gloves, g.cloak].some((i) => i?.def.effect === effect);
   }
   ringBonus(effect) { let b = 0; for (const r of [this.gear.ringL, this.gear.ringR]) if (r?.def.effect === effect) b += r.ench; return b; }
   speed() { return 12 + (this.p.fast > 0 ? 6 : 0) + (this.has("speed") ? 6 : 0); }
@@ -476,7 +495,7 @@ export class Game {
       case "potion of confusion": p.conf += 12 + rn(8); this.msg("Huh, what? Where am I?", "bad"); break;
       case "potion of blindness": p.blind += 40 + rn(40); this.msg("Everything goes dark!", "bad"); break;
       case "potion of sleeping":
-        if (this.has("freeaction")) { this.msg("You yawn."); ident = false; }
+        if (this.has("freeaction") || this.has("sleepres")) { this.msg("You yawn."); ident = false; }
         else { p.para += 8 + rn(8); this.msg("You suddenly fall asleep.", "bad"); }
         break;
       case "potion of booze": p.conf += 4 + rn(6); p.nutrition += 10; this.heal(1); this.msg("Ooph! This tastes like liquid fire!"); break;
@@ -704,7 +723,7 @@ export class Game {
     if (target) {
       const m = target;
       const w = d.cat === "weapon";
-      const tmp = 3 + this.ringBonus("accuracy") + p.abil + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown ? 3 : 0) + (potion ? 4 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
+      const tmp = 3 + this.ringBonus("accuracy") + p.abil + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown ? 3 : 0) + (potion ? 4 : 0) + (this.has("thrower") ? 3 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
       hit = tmp > rnd(20);
       m.aware = true; m.asleep = false;
     }
@@ -714,7 +733,7 @@ export class Game {
       const m = target;
       let dmg;
       if (d.cat === "weapon") {
-        dmg = d.thrown ? dice(...d.dmg) + it.ench + this.ringBonus("damage") + p.abil : Math.ceil(dice(...d.dmg) / 2) + it.ench;
+        dmg = d.thrown ? dice(...d.dmg) + it.ench + this.ringBonus("damage") + p.abil + (this.has("thrower") ? 2 : 0) : Math.ceil(dice(...d.dmg) / 2) + it.ench;
       } else dmg = rnd(2);
       this.msg(`The ${this.baseName(it)} hits the ${m.def.n}.`);
       this.hurtMonster(m, Math.max(1, dmg), "killed");
@@ -764,7 +783,7 @@ export class Game {
         case "potion of healing": case "potion of extra healing": case "potion of full healing": this.heal(1); this.msg("You feel a little better.", "good"); break;
         case "potion of confusion": case "potion of booze": p.conf += rnd(5); this.msg("You feel somewhat dizzy.", "bad"); break;
         case "potion of blindness": p.blind += rnd(5); this.msg("It suddenly gets dark.", "bad"); break;
-        case "potion of sleeping": if (this.has("freeaction")) this.msg("You yawn."); else { p.para += rnd(4); this.msg("You feel rather tired.", "bad"); } break;
+        case "potion of sleeping": if (this.has("freeaction") || this.has("sleepres")) this.msg("You yawn."); else { p.para += rnd(4); this.msg("You feel rather tired.", "bad"); } break;
         case "potion of speed": p.fast += rnd(5); this.msg("Your knees seem more flexible now."); break;
         default: felt = false;
       }
@@ -1059,7 +1078,7 @@ export class Game {
 
   updateFOV() {
     const L = this.level, p = this.p;
-    computeFOV(L, p.x, p.y, p.blind ? 1 : 7, L.lit);
+    computeFOV(L, p.x, p.y, p.blind ? 1 : this.has("keen") ? 9 : 7, L.lit);
     if (!p.blind) {
       // lit rooms can be seen from afar, as far as the line of sight goes
       const far = new Uint8Array(L.lit.length);

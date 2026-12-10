@@ -301,11 +301,21 @@ const BUILDERS = {
 };
 
 // ---------------------------------------------------------------- hero ----
-export function makeHero() {
+// look: { race, gender, tunic } — race changes size, skin, hair and face; gender the hair and beard.
+const RACE_LOOK = {
+  human: { skin: 0xe0b088, hair: 0x5a3418, sx: 1, sy: 1 },
+  elf: { skin: 0xf2d6b8, hair: 0xe8d890, sx: 0.9, sy: 1.08 },
+  dwarf: { skin: 0xd8a078, hair: 0x9a3a14, sx: 1.12, sy: 0.8 },
+  gnome: { skin: 0xe8b890, hair: 0xb8b8c0, sx: 0.85, sy: 0.7 },
+  orc: { skin: 0x7a9a50, hair: 0x1a1a1a, sx: 1.08, sy: 1.02 },
+};
+export function makeHero(look = {}) {
+  const rl = RACE_LOOK[look.race] || RACE_LOOK.human, fem = look.gender === "f";
   const root = new THREE.Group();
   const body = new THREE.Group(); root.add(body);
+  body.scale.set(rl.sx * (fem ? 0.95 : 1), rl.sy, rl.sx * (fem ? 0.95 : 1));
   const ud = { body, legs: [], arms: [], wings: [], base: 0 };
-  const skin = mat(0xe0b088), tunic = mat(0x2d5a8a), pants = mat(0x4a3a2a), boot = mat(0x3a2414);
+  const skin = mat(rl.skin), tunic = mat(look.tunic ?? 0x2d5a8a), pants = mat(0x4a3a2a), boot = mat(0x3a2414), hair = mat(rl.hair);
   for (const sx of [-1, 1]) {
     const leg = new THREE.Group(); leg.position.set(sx * 0.09, 0.42, 0);
     leg.add(box(0.13, 0.42, 0.14, pants, 0, -0.21, 0));
@@ -323,7 +333,24 @@ export function makeHero() {
   }
   const head = new THREE.Group(); head.position.set(0, 0.94, 0); body.add(head);
   head.add(box(0.24, 0.24, 0.24, skin));
-  head.add(box(0.26, 0.08, 0.26, mat(0x5a3418), 0, 0.12, -0.01));
+  head.add(box(0.26, 0.08, 0.26, hair, 0, 0.12, -0.01));
+  if (fem) {
+    head.add(box(0.27, 0.3, 0.07, hair, 0, -0.04, -0.12));              // long hair down the back
+    head.add(box(0.05, 0.22, 0.2, hair, -0.13, -0.02, -0.02));
+    head.add(box(0.05, 0.22, 0.2, hair, 0.13, -0.02, -0.02));
+  }
+  if (!fem && (look.race === "dwarf" || look.race === "gnome")) {
+    head.add(box(0.22, 0.16, 0.06, hair, 0, -0.12, 0.12));             // beard
+    head.add(box(0.14, 0.1, 0.05, hair, 0, -0.22, 0.12));
+  }
+  if (look.race === "elf" || look.race === "orc") {
+    for (const sx of [-1, 1]) {                                         // pointed ears
+      const ear = cone(0.04, 0.14, skin, sx * 0.15, 0.03, 0, 4);
+      ear.rotation.z = -sx * (look.race === "elf" ? 1.0 : 1.4); head.add(ear);
+    }
+  }
+  if (look.race === "orc") for (const sx of [-1, 1]) head.add(box(0.03, 0.06, 0.03, mat(0xf0ead8), sx * 0.06, -0.09, 0.13)); // tusks
+  if (look.race === "gnome") { const hat = cone(0.15, 0.3, mat(0xb02a2a), 0, 0.3, 0, 6); head.add(hat); ud.gnomeHat = hat; }
   head.add(box(0.05, 0.04, 0.02, mat(0x202020), -0.06, 0.02, 0.125));
   head.add(box(0.05, 0.04, 0.02, mat(0x202020), 0.06, 0.02, 0.125));
   // torch in the left hand
@@ -355,6 +382,7 @@ export function dressHero(hero, gear, looks) {
     s.rotation.set(0, -Math.PI / 2, 0); s.position.set(-0.3, 0.6, 0.05); s.scale.setScalar(0.7);
     ud.body.add(s); ud.shieldMesh = s;
   }
+  if (ud.gnomeHat) ud.gnomeHat.visible = !gear.head;
   if (gear.head) {
     const h = ball(0.15, mat(gear.head.def.tint, { metal: 0.5, rough: 0.5 }), 0, 0.08, 0);
     ud.head.add(h); ud.helmMesh = h;
