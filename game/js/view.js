@@ -153,7 +153,9 @@ export class View {
     const plank = mat(0x6a4424, { rough: 0.85 }), iron = mat(0x2a2a2a, { metal: 0.6 }), brass = mat(0xd0a040, { metal: 0.8 });
     for (const [x, y] of floors) {
       if (L.tile(x, y) !== DOOR) continue;
-      const alongX = !open(x - 1, y) && !open(x + 1, y); // walls left and right: passage runs north-south
+      // passage runs north-south when the room lies north or south of the door
+      const roomAt = (tx, ty) => L.in(tx, ty) && L.roomOf[L.idx(tx, ty)] >= 0;
+      const alongX = roomAt(x, y - 1) || roomAt(x, y + 1) || (!roomAt(x - 1, y) && !roomAt(x + 1, y) && !open(x - 1, y) && !open(x + 1, y));
       const lowDoor = open(x, y - 1) && alongX; // a doorway in a south wall
       const ph = lowDoor ? 0.34 : 1.2;
       for (const s of [-1, 1]) {
@@ -171,7 +173,10 @@ export class View {
       along(w * 0.84, h * 0.5, 0.06, 0.05, 0.05, 0.04, brass);
       const lock = along(w * 0.84, h * 0.38, 0.06, 0.07, 0.09, 0.03, brass);
       this.levelGroup.add(pivot);
-      this.doorObjs.push({ x, y, k: L.idx(x, y), pivot, leaf, lock, sign: alongX ? -1 : 1, angle: null });
+      // doors swing into the room they belong to: rotation +90° turns the leaf to -z (north) or +x (east)
+      const inRoom = (tx, ty) => L.in(tx, ty) && L.roomOf[L.idx(tx, ty)] >= 0;
+      const sign = alongX ? (inRoom(x, y - 1) ? 1 : -1) : (inRoom(x + 1, y) ? 1 : -1);
+      this.doorObjs.push({ x, y, k: L.idx(x, y), pivot, leaf, lock, sign, angle: null });
     }
     parts.push(this.instancedPart(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { rough: 0.8 }), [...posts, ...lintels]));
 
@@ -522,7 +527,7 @@ export class View {
     for (const d of this.doorObjs || []) {
       const st = L.doors[d.k];
       d.pivot.visible = !!L.seen[d.k] && st !== 0 && st !== 4;
-      const want = st === 1 ? d.sign * Math.PI * 0.42 : 0;
+      const want = st === 1 ? d.sign * Math.PI * 0.5 : 0;
       if (d.angle === null) d.angle = want;
       d.angle += (want - d.angle) * Math.min(1, dt * 8);
       d.pivot.rotation.y = d.angle;

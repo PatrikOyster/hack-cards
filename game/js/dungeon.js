@@ -168,7 +168,9 @@ function doorway(L, r, o) {
       }
       const [ox2, oy2] = out;
       if (ox2 < 1 || oy2 < 1 || ox2 >= L.w - 1 || oy2 >= L.h - 1) continue;
-      const ok = L.wallOf[L.idx(ox2, oy2)] < 0 && L.roomOf[L.idx(ox2, oy2)] < 0;
+      // no doors side by side in a wall (an existing door itself may be reused)
+      const crowded = L.tile(...door) !== DOOR && DIR8.some(([dx, dy]) => L.tile(door[0] + dx, door[1] + dy) === DOOR);
+      const ok = !crowded && L.wallOf[L.idx(ox2, oy2)] < 0 && L.roomOf[L.idx(ox2, oy2)] < 0;
       // reuse an existing doorway on that wall if one is right there
       if (ok) return { door, out };
     }
