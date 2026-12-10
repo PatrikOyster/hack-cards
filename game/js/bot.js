@@ -27,9 +27,14 @@ export class Bot {
       if (best) return { kind: "pick", uid: best.uid };
     }
 
-    const visible = L.monsters.filter((m) => m.hp > 0 && L.lit[L.idx(m.x, m.y)]);
+    const visible = L.monsters.filter((m) => m.hp > 0 && L.lit[L.idx(m.x, m.y)] && !m.peaceful && !m.mimic);
+    if (game.unpaid().length || (game.level.shop?.angry && game.p.gold > 1000 + game.depth * 100 && game.shopkeeper())) return { kind: "pay" };
     const adjacent = visible.filter((m) => cheb(m.x, m.y, p.x, p.y) === 1 && L.canStep(p.x, p.y, Math.sign(m.x - p.x), Math.sign(m.y - p.y)));
     const find = (pred) => inv.find(pred);
+
+    // floating rings and the like keep us from the stairs and the floor
+    const nuisance = inv.find((i) => i.worn && !i.botStuck && /levitation|aggravate|fumble|dunce|restful/.test(i.def.effect || ""));
+    if (nuisance) { nuisance.botNo = true; if (nuisance.buc === "c" && nuisance.bucKnown) nuisance.botStuck = true; else return { kind: "use", uid: nuisance.uid }; }
 
     // emergencies
     if (p.strangle && game.gear.amulet) {
@@ -50,7 +55,7 @@ export class Bot {
       const c = game.floorHere().map((f) => f.item).find((it) => {
         if (!it.def.corpse) return false;
         const fx = CORPSE_FX[it.def.corpse.n] || {};
-        if (fx.tainted || fx.acid || game.freshness(it) !== "fresh" || (fx.poison && !game.poisonRes())) return false;
+        if (fx.tainted || fx.acid || fx.stone || /zombie|mummy|trice/.test(it.def.corpse.n) || game.freshness(it) !== "fresh" || (fx.poison && !game.poisonRes())) return false;
         return p.nutrition < 1300 || (fx.gift && p.nutrition < 1700);
       });
       if (c) return { kind: "eatFloor" };
@@ -107,7 +112,7 @@ export class Bot {
         if (!cur || (cur.buc !== "c" && a.def.ac > cur.def.ac + (cur.enchKnown ? cur.ench : 0))) return { kind: "use", uid: a.uid };
       }
       if (this.experimentCooldown <= 0 && !visible.length) {
-        const ring = find((i) => i.def.cat === "ring" && !i.worn && (!g.ringL || !g.ringR) && !(game.isKnown(i) && i.def.bad));
+        const ring = find((i) => i.def.cat === "ring" && !i.worn && !i.botNo && (!g.ringL || !g.ringR) && !(game.isKnown(i) && (i.def.bad || /levitation|aggravate|teleportitis|hunger|polymorph/.test(i.def.effect || ""))));
         const amu = !g.amulet && find((i) => i.def.cat === "amulet" && !(game.isKnown(i) && i.def.bad));
         const scroll = find((i) => i.def.cat === "scroll" && (!game.isKnown(i) || ["scroll of identify", "scroll of enchant weapon", "scroll of enchant armor", "scroll of magic mapping"].includes(i.def.id)));
         const potion = p.hp >= p.maxhp * 0.8 && find((i) => i.def.cat === "potion" && !game.isKnown(i));
@@ -127,6 +132,10 @@ export class Bot {
     // rest up when nothing is around
     if (!visible.length && p.hp < p.maxhp * 0.65 && game.nutritionState() !== "Weak" && this.still < 60) return { kind: "rest" };
 
+    // boxes at your feet
+    const boxHere = game.floorHere().find((f) => f.item.def.container && !f.item.opened && !f.price && (f.item.forceTries || 0) < 8);
+    if (boxHere && !visible.length && !game.has("levitation")) { boxHere.item.forceTries = (boxHere.item.forceTries || 0) + (boxHere.item.locked ? 0 : 0.5); return { kind: "openBox" }; }
+
     // stairs
     const onStairs = L.tile(p.x, p.y) === STAIRS;
     const explored = this.frontier(game).length === 0;
@@ -137,7 +146,7 @@ export class Bot {
     const hunt = visible.filter((m) => !isEye(m) && cheb(m.x, m.y, p.x, p.y) <= 8);
     if (hunt.length) goals.push(...hunt.map((m) => [m.x, m.y]));
     else {
-      for (const it of L.items) if (L.seen[L.idx(it.x, it.y)] && !it.dropped) goals.push([it.x, it.y]);
+      for (const it of L.items) if (L.seen[L.idx(it.x, it.y)] && !it.dropped && !it.price && !(it.item.def.container && (it.item.opened || (it.item.forceTries || 0) >= 8))) goals.push([it.x, it.y]);
       for (const g of L.gold) if (L.seen[L.idx(g.x, g.y)]) goals.push([g.x, g.y]);
       if (!goals.length) {
         const fr = this.frontier(game);
@@ -147,7 +156,7 @@ export class Bot {
       }
     }
     const step = this.stepToward(game, goals);
-    if (step && this.still < 6) return { kind: "move", dx: step[0], dy: step[1] };
+    if (step && this.still < 14) return { kind: "move", dx: step[0], dy: step[1] };
     const free = DIR8.filter(([dx, dy]) => L.canStep(p.x, p.y, dx, dy) && !L.monsterAt(p.x + dx, p.y + dy));
     if (free.length) { const [dx, dy] = pick(free); return { kind: "move", dx, dy }; }
     return { kind: "rest" };
@@ -176,7 +185,7 @@ export class Bot {
       const [cx, cy] = q[h];
       for (const [dx, dy] of DIR8) {
         const nx = cx + dx, ny = cy + dy, k = L.idx(nx, ny);
-        if (!L.canStep(cx, cy, dx, dy) || dist[k] >= 0 || blocked.has(k)) continue;
+        if (!L.canStep(cx, cy, dx, dy, true) || dist[k] >= 0 || blocked.has(k)) continue;
         dist[k] = dist[L.idx(cx, cy)] + 1; q.push([nx, ny]);
       }
     }
@@ -184,8 +193,9 @@ export class Bot {
     if (bd < 0) bd = Infinity;
     for (const [dx, dy] of DIR8) {
       const nx = p.x + dx, ny = p.y + dy, k = L.idx(nx, ny);
-      if (!L.canStep(p.x, p.y, dx, dy) || dist[k] < 0) continue;
+      if (!L.canStep(p.x, p.y, dx, dy, true) || dist[k] < 0) continue;
       const m = L.monsterAt(nx, ny);
+      if (m?.peaceful && !m.shk) continue;
       if (m && isEye(m)) continue;
       if (blocked.has(k) && !m) continue;
       if (dist[k] < bd) { bd = dist[k]; best = [dx, dy]; }

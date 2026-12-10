@@ -644,6 +644,17 @@ const SFX = {
         s.noise({ f0: 3200, f1: 2200, q: 4, dur: 0.18, gain: 0.06, at: 0.06 });
     }
   },
+  // wooden doors: creaking hinges, a latch, a heavy boot
+  door(s, { kind }) {
+    switch (kind) {
+      case "open": s.noise({ f0: 1800, q: 4, dur: 0.02, gain: 0.25 }); s.creak({ f: 520, dur: 0.5, rate0: 18, rate1: 50, gain: 0.08, at: 0.05 }); break;
+      case "close": s.creak({ f: 480, dur: 0.25, rate0: 30, rate1: 60, gain: 0.06 }); s.thud({ f: 90, dur: 0.15, gain: 0.35, at: 0.25 }); s.noise({ f0: 1600, q: 3, dur: 0.02, gain: 0.2, at: 0.27 }); break;
+      case "stuck": s.thud({ f: 110, dur: 0.1, gain: 0.25 }); s.noise({ f0: 1500, q: 4, dur: 0.02, gain: 0.15 }); break;
+      case "kick": s.thud({ f: 75, dur: 0.2, gain: 0.55 }); s.noise({ type: "lowpass", f0: 900, dur: 0.12, gain: 0.25 }); break;
+      case "break": s.thud({ f: 65, dur: 0.3, gain: 0.6 }); s.clicks({ n: 18, dur: 0.4, f: 1100, q: 1.5, gain: 0.2, len: 0.01 }); s.noise({ type: "lowpass", f0: 1200, f1: 300, dur: 0.4, gain: 0.25 }); break;
+      case "lock": case "unlock": s.metal({ f: 1700, dur: 0.15, gain: 0.08, partials: [1, 2.4] }); s.noise({ f0: 2500, q: 3, dur: 0.02, gain: 0.2, at: 0.08 }); break;
+    }
+  },
   found(s) { s.pluck(hz(-2), { gain: 0.12, t60: 2.5, bright: 0.5 }); s.pluck(hz(-7), { gain: 0.12, t60: 3, bright: 0.5, at: 0.2 }); },
   descend(s) {
     for (let i = 0; i < 6; i++) { s.noise({ type: "lowpass", f0: 900, dur: 0.05, gain: 0.1 * (1 - i * 0.12), at: i * 0.22 }); s.thud({ f: 70, dur: 0.06, gain: 0.08 * (1 - i * 0.12), at: i * 0.22 }); }

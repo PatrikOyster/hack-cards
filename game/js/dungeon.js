@@ -3,6 +3,8 @@ import { rand, rn, shuffle } from "./data.js";
 
 export const WALL = 0, FLOOR = 1, STAIRS = 2, DOOR = 3, CORRIDOR = 4;
 export const W = 56, H = 34;
+// Door states (for DOOR tiles): an empty doorway, an open door, closed, locked, or smashed.
+export const D_NONE = 0, D_OPEN = 1, D_CLOSED = 2, D_LOCKED = 3, D_BROKEN = 4;
 
 export const DIRS = {
   w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0],
@@ -24,19 +26,29 @@ export class Level {
     this.items = [];                     // { x, y, item }
     this.monsters = [];
     this.gold = [];                      // { x, y, amount }
+    this.doors = new Uint8Array(W * H);  // door state per doorway
     generate(this);
+    for (let k = 0; k < this.tiles.length; k++) {
+      if (this.tiles[k] !== DOOR) continue;
+      const r = rand();
+      this.doors[k] = r < 0.22 ? D_NONE : r < 0.5 ? D_OPEN : r < 0.88 ? D_CLOSED : D_LOCKED;
+    }
   }
   idx(x, y) { return y * this.w + x; }
   in(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h; }
   tile(x, y) { return this.in(x, y) ? this.tiles[y * this.w + x] : WALL; }
   open(x, y) { return this.tile(x, y) !== WALL; }
+  door(x, y) { return this.tile(x, y) === DOOR ? this.doors[this.idx(x, y)] : -1; }
+  // A shut door: blocks walking and sight.
+  closedDoor(x, y) { const d = this.door(x, y); return d === D_CLOSED || d === D_LOCKED; }
   monsterAt(x, y) { return this.monsters.find((m) => m.x === x && m.y === y && m.hp > 0); }
   itemsAt(x, y) { return this.items.filter((i) => i.x === x && i.y === y); }
   // The room a tile belongs to (its floor, walls or doorways), or -1.
   roomAt(x, y) { if (!this.in(x, y)) return -1; const k = this.idx(x, y); return this.roomOf[k] >= 0 ? this.roomOf[k] : this.wallOf[k]; }
   // No diagonal squeezing between rock corners, and no diagonal moves through doorways.
-  canStep(x, y, dx, dy) {
+  canStep(x, y, dx, dy, thruDoors = false) {
     if (!this.open(x + dx, y + dy)) return false;
+    if (!thruDoors && this.closedDoor(x + dx, y + dy)) return false;
     if (dx && dy) {
       if (!this.open(x + dx, y) && !this.open(x, y + dy)) return false;
       if (this.tile(x, y) === DOOR || this.tile(x + dx, y + dy) === DOOR) return false;
@@ -59,7 +71,7 @@ export class Level {
       const [cx, cy] = q[h];
       for (const [dx, dy] of DIR8) {
         const nx = cx + dx, ny = cy + dy;
-        if (!this.canStep(cx, cy, dx, dy)) continue;
+        if (!this.canStep(cx, cy, dx, dy, true) || this.door(nx, ny) === D_LOCKED) continue;
         const k = this.idx(nx, ny);
         if (d[k] < 0) { d[k] = d[this.idx(cx, cy)] + 1; q.push([nx, ny]); }
       }
@@ -190,7 +202,7 @@ function cast(L, cx, cy, row, start, end, radius, xx, xy, yx, yy, out) {
       if (start < rSlope) continue;
       if (end > lSlope) break;
       if (dx * dx + dy * dy < r2 && L.in(X, Y)) out[L.idx(X, Y)] = 1;
-      const wall = !L.open(X, Y);
+      const wall = !L.open(X, Y) || L.closedDoor(X, Y);
       if (blocked) {
         if (wall) { newStart = rSlope; continue; }
         blocked = false; start = newStart;

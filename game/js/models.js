@@ -134,6 +134,67 @@ const BUILDERS = {
     head.add(box(0.04, 0.04, 0.02, eyeMat(0xffd040), 0.07, 0.04, 0.11));
     for (const sx of [-1, 1]) head.add(cone(0.05, 0.12, m, sx * 0.07, 0.15, -0.04, 4));
     const tail = cyl(0.02, 0.05, 0.35, m, 0, 0.55, -0.48); tail.rotation.x = -0.8; g.add(tail);
+    if (def.fx?.horn) head.add(cone(0.035, 0.3, mat(0xf0e8b0, { metal: 0.3 }), 0, 0.2, 0.1, 6).rotateX(0.5));
+    if (def.fx?.mane) { const mm = mat(def.fx.mane); head.add(box(0.06, 0.22, 0.3, mm, 0, 0.1, -0.12)); g.add(box(0.06, 0.12, 0.4, mm, 0, 0.62, 0.12)); }
+  },
+
+  bird(g, def, ud) {
+    const m = mat(def.c), md = mat(shade(def.c, 0.7)), beak = mat(0xe0b030);
+    const b = ball(0.18, m, 0, 0.4, 0); b.scale.set(0.9, 0.9, 1.3); g.add(b);
+    g.add(ball(0.11, m, 0, 0.6, 0.18));
+    g.add(cone(0.04, 0.14, beak, 0, 0.58, 0.32, 4).rotateX(Math.PI / 2));
+    for (const sx of [-1, 1]) {
+      g.add(box(0.03, 0.03, 0.02, eyeMat(def.n.includes("cockatrice") ? 0xff3030 : 0x111111), sx * 0.06, 0.63, 0.27));
+      const w = new THREE.Group(); w.position.set(sx * 0.15, 0.45, 0);
+      w.add(box(0.36, 0.03, 0.24, md, sx * 0.18, 0, -0.04));
+      g.add(w); ud.wings.push(w);
+      const leg = box(0.03, 0.22, 0.03, beak, sx * 0.07, 0.11, 0); g.add(leg); ud.legs.push(leg);
+    }
+    g.add(box(0.16, 0.03, 0.2, md, 0, 0.42, -0.26).rotateX(-0.4));
+    if (def.n.includes("cockatrice") || def.n.includes("chickatrice")) { g.add(box(0.03, 0.08, 0.1, mat(0xd02020), 0, 0.73, 0.18)); const t = cyl(0.02, 0.05, 0.4, mat(shade(def.c, 0.5)), 0, 0.35, -0.4); t.rotation.x = -1.2; g.add(t); }
+  },
+
+  elemental(g, def, ud) {
+    const n = def.n, glow = /fire/.test(n);
+    const m = mat(def.c, glow ? { glow: def.c, glowI: 1.2 } : /air/.test(n) ? { opacity: 0.45 } : /water/.test(n) ? { opacity: 0.7 } : {});
+    const spin = new THREE.Group(); g.add(spin); ud.spin = spin;
+    for (let i = 0; i < 7; i++) {
+      const y = 0.15 + i * 0.16, r = 0.35 - Math.abs(i - 3.5) * 0.05;
+      const chunk = /earth|xorn/.test(n) ? box(r * 1.2, 0.18, r * 1.1, m, Math.sin(i) * 0.05, y, Math.cos(i) * 0.05) : ball(r * 0.8, m, Math.sin(i * 2) * 0.08, y, Math.cos(i * 2) * 0.08, 1);
+      chunk.rotation.y = i * 0.7; spin.add(chunk);
+    }
+    for (const sx of [-1, 1]) g.add(box(0.05, 0.05, 0.02, eyeMat(glow ? 0xffffa0 : 0xffffff), sx * 0.1, 0.95, 0.27));
+    if (/xorn/.test(n)) for (let i = 0; i < 3; i++) { const a = i * 2.1; g.add(box(0.08, 0.3, 0.08, mat(shade(def.c, 0.7)), Math.sin(a) * 0.25, 0.15, Math.cos(a) * 0.25)); }
+  },
+
+  light(g, def, ud) {
+    const m = mat(def.c, { glow: def.c, glowI: 2.2 });
+    g.add(ball(0.24, m, 0, 0.6, 0, 2));
+    const halo = mat(def.c, { glow: def.c, glowI: 0.8, opacity: 0.3 });
+    g.add(ball(0.38, halo, 0, 0.6, 0, 1));
+    if (/sphere/.test(def.n)) for (const sx of [-1, 1]) g.add(box(0.05, 0.05, 0.02, eyeMat(0x111111), sx * 0.08, 0.66, 0.22));
+    ud.fly = true;
+  },
+
+  vortex(g, def, ud) {
+    const m = mat(def.c, { opacity: 0.55, glow: /fire|energy/.test(def.n) ? def.c : undefined, glowI: 0.8 });
+    const spin = new THREE.Group(); g.add(spin); ud.spin = spin;
+    for (let i = 0; i < 6; i++) {
+      const t = torus(0.12 + i * 0.07, 0.035, m, 0, 0.1 + i * 0.17, 0, 10);
+      t.rotation.x = Math.PI / 2; t.rotation.y = i * 0.25; t.position.x = Math.sin(i) * 0.04; spin.add(t);
+    }
+  },
+
+  mimic(g, def, ud) {
+    // a treasure chest... with teeth
+    const wood = mat(0x7a4a26, { rough: 0.9 }), band = mat(0x8a8a90, { metal: 0.7, rough: 0.4 });
+    g.add(box(0.7, 0.4, 0.46, wood, 0, 0.2, 0));
+    const lid = new THREE.Group(); lid.position.set(0, 0.4, -0.23); g.add(lid);
+    lid.add(box(0.7, 0.14, 0.46, wood, 0, 0.07, 0.23)); lid.rotation.x = -0.35;
+    for (const x of [-0.25, 0.25]) g.add(box(0.05, 0.42, 0.48, band, x, 0.21, 0));
+    for (let i = 0; i < 6; i++) g.add(cone(0.03, 0.08, mat(0xf0f0e0), -0.25 + i * 0.1, 0.42, 0.2, 3).rotateX(Math.PI));
+    g.add(box(0.5, 0.05, 0.2, mat(0xc03030), 0, 0.41, 0.05));
+    ud.legs.push(lid);
   },
 
   rodent(g, def, ud) {
@@ -399,6 +460,7 @@ export function dressHero(hero, gear, looks) {
 
 // ---------------------------------------------------------------- items ----
 const steel = () => mat(0xc8ccd4, { metal: 0.7, rough: 0.3 });
+const steelMat = steel;
 const wood = () => mat(0x6a4626);
 const gold = () => mat(0xf0c040, { metal: 0.85, rough: 0.3 });
 
@@ -443,6 +505,21 @@ export function makeItemModel(def, looks) {
       break;
     }
     case "food": if (def.corpse) corpseModel(g, def.corpse); else foodModel(g, def); break;
+    case "box": {
+      const chest = def.id === "chest", wood = mat(chest ? 0x7a4a26 : 0x9a7a4a, { rough: 0.9 }), band = mat(0x8a8a90, { metal: 0.7, rough: 0.4 });
+      const w = chest ? 0.62 : 0.7, d = chest ? 0.42 : 0.5, h = chest ? 0.34 : 0.42;
+      g.add(box(w, h, d, wood, 0, h / 2, 0));
+      if (chest) {
+        const lid = cyl(d / 2, d / 2, w, wood, 0, h, 0, 8); lid.rotation.z = Math.PI / 2; lid.scale.set(1, 1, 0.6); g.add(lid);
+        for (const x of [-w * 0.35, w * 0.35]) { g.add(box(0.05, h + 0.02, d + 0.02, band, x, h / 2, 0)); const t = torus(d / 2 + 0.005, 0.02, band, x, h, 0, 10); t.rotation.y = Math.PI / 2; g.add(t); }
+        g.add(box(0.1, 0.12, 0.03, mat(0xd0a040, { metal: 0.8 }), 0, h - 0.02, d / 2 + 0.01));
+      } else {
+        for (const y of [0.04, h - 0.04]) g.add(box(w + 0.01, 0.05, d + 0.01, mat(0x6a4a2a), 0, y, 0));
+        g.add(box(w + 0.02, 0.04, d + 0.02, wood, 0, h + 0.02, 0));
+        g.add(box(0.05, h * 0.9, 0.02, mat(0x6a4a2a), 0, h / 2, d / 2 + 0.01).rotateZ(0.9));
+      }
+      break;
+    }
     case "goal": {
       const gm = mat(0xffb030, { metal: 0.9, rough: 0.25, glow: 0xff5010, glowI: 0.8 });
       g.add(cyl(0.2, 0.2, 0.1, gm, 0, 0.1, 0, 10));
@@ -459,6 +536,7 @@ export function makeItemModel(def, looks) {
 
 function weaponModel(g, def) {
   const s = def.shape;
+  const steel = () => def.tint ? mat(def.tint, { metal: 0.7, rough: 0.35 }) : steelMat();
   if (s === "sword" || s === "dagger") {
     const len = s === "dagger" ? 0.4 : def.len;
     const blade = box(0.07, 0.015, len, steel(), 0, 0.03, len / 2 + 0.03);
@@ -492,6 +570,33 @@ function weaponModel(g, def) {
     g.add(box(0.016, 0.016, 0.62, mat(0xc8a070), 0, 0.03, 0));
     g.add(cone(0.03, 0.09, steel(), 0, 0.03, 0.35, 4).rotateX(Math.PI / 2));
     for (const r of [0, Math.PI / 2]) { const f = box(0.08, 0.004, 0.12, mat(0xd04030), 0, 0.03, -0.26); f.rotation.z = r; g.add(f); }
+  } else if (s === "club") {
+    const c = cyl(0.03, 0.07, 0.65, wood(), 0, 0.05, 0.05, 6); c.rotation.x = Math.PI / 2; g.add(c);
+  } else if (s === "flail") {
+    g.add(box(0.04, 0.04, 0.5, wood(), 0, 0.04, -0.05));
+    for (let i = 0; i < 3; i++) g.add(ball(0.018, steel(), 0.03 * i, 0.04, 0.22 + i * 0.04));
+    g.add(ball(0.08, steel(), 0.12, 0.05, 0.36));
+  } else if (s === "trident") {
+    g.add(box(0.035, 0.035, 1.1, wood(), 0, 0.03, 0));
+    g.add(box(0.2, 0.025, 0.025, steel(), 0, 0.03, 0.55));
+    for (const x of [-0.09, 0, 0.09]) g.add(cone(0.025, 0.2, steel(), x, 0.03, 0.65, 4).rotateX(Math.PI / 2));
+  } else if (s === "polearm") {
+    g.add(box(0.035, 0.035, 1.4, wood(), 0, 0.03, -0.1));
+    g.add(box(0.03, 0.22, 0.16, steel(), 0, 0.03, 0.5).rotateZ(Math.PI / 2));
+    g.add(cone(0.04, 0.22, steel(), 0, 0.03, 0.68, 4).rotateX(Math.PI / 2));
+  } else if (s === "crossbow") {
+    g.add(box(0.06, 0.05, 0.6, wood(), 0, 0.04, 0));
+    g.add(box(0.6, 0.03, 0.04, wood(), 0, 0.04, 0.22));
+    g.add(box(0.58, 0.006, 0.006, mat(0xe8e0c8), 0, 0.05, 0.12));
+  } else if (s === "bolt") {
+    g.add(box(0.02, 0.02, 0.38, mat(0x8a6a40), 0, 0.03, 0));
+    g.add(cone(0.03, 0.07, steel(), 0, 0.03, 0.22, 4).rotateX(Math.PI / 2));
+  } else if (s === "dart") {
+    g.add(box(0.012, 0.012, 0.22, mat(0x6a5a4a), 0, 0.03, 0));
+    g.add(cone(0.02, 0.06, steel(), 0, 0.03, 0.13, 4).rotateX(Math.PI / 2));
+    for (const r of [0, Math.PI / 2]) { const f = box(0.06, 0.003, 0.06, mat(0xe0e0e0), 0, 0.03, -0.1); f.rotation.z = r; g.add(f); }
+  } else if (s === "shuriken") {
+    for (let i = 0; i < 4; i++) { const b = box(0.05, 0.012, 0.24, steel(), 0, 0.03, 0); b.rotation.y = i * Math.PI / 4; g.add(b); }
   } else if (s === "staff") {
     g.add(box(0.05, 0.05, 1.1, wood(), 0, 0.03, 0));
     for (const z of [-0.5, 0.5]) g.add(box(0.06, 0.06, 0.06, mat(0x8a8a8a, { metal: 0.6 }), 0, 0.03, z));
@@ -506,6 +611,7 @@ function armorModel(g, def) {
       for (const sx of [-1, 1]) g.add(box(0.12, 0.08, 0.14, m, sx * 0.22, 0.36, 0));
       if (def.studs) for (let i = 0; i < 6; i++) g.add(ball(0.02, mat(0xc0c0c0, { metal: 0.8 }), -0.1 + (i % 3) * 0.1, 0.12 + Math.floor(i / 3) * 0.14, 0.065));
       if (def.plate) g.add(box(0.3, 0.06, 0.13, mat(0xf0c040, { metal: 0.8 }), 0, 0.3, 0.01));
+      if (def.scales) for (let i = 0; i < 9; i++) g.add(cone(0.035, 0.05, mat(shade(def.tint, 0.75), { metal: 0.4 }), -0.1 + (i % 3) * 0.1, 0.1 + Math.floor(i / 3) * 0.1, 0.07, 3).rotateX(Math.PI / 2));
       break;
     case "helm":
       g.add(ball(0.16, m, 0, 0.08, 0)); g.add(cyl(0.17, 0.17, 0.03, m, 0, 0.04, 0, 8));

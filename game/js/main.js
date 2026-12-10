@@ -24,6 +24,8 @@ let paraTimer = 0;
 
 const ui = new UI({
   useCard: (uid) => { if (!canAct()) return; if (pendingThrow === "card") chooseThrow(uid); else useCard(uid); },
+  openBox: (uid) => { if (canAct()) { game.act("openBox", uid); after(); } },
+  buy: (uid) => { if (canAct()) { game.act("buy", uid); after(); } },
   eatFloor: (uid) => { if (canAct()) { game.act("eatFloor", uid); after(); } },
   pickUp: (uid) => { if (canAct()) { game.act("pickUp", uid); after(); } },
   throwCard: (uid, dir) => { if (canAct()) throwCard(uid, dir); },
@@ -93,6 +95,8 @@ function playSound(e) {
     case "teleport": if (e.who === "P") sound.play("teleport"); break;
     case "glow": case "burst": sound.play("magic"); break;
     case "trap": sound.play(e.sprung ? "trap" : "found", { kind: e.kind }); break;
+    case "door": sound.play("door", { kind: e.kind }); break;
+    case "box": sound.play("door", { kind: "open" }); break;
     case "level": if (started) sound.play("descend"); syncMusic(); break;
   }
 }
@@ -181,6 +185,8 @@ function after() {
   view.refresh(game);
   ui.renderHand(game);
   updateIdentifyPrompt();
+  if (fx.some((e) => e.t === "journal") && !autoplay) toggleJournal(true);
+  showWish();
   for (const uid of pulses) if (uid) ui.pulseCard(uid);
   ui.render(game);
   const L = game.level, near = L.monsters.filter((m) => L.lit[L.idx(m.x, m.y)]).length;
@@ -189,6 +195,23 @@ function after() {
 
 // While an identify scroll waits for a choice, say so above the cave.
 let identifyPrompt = false;
+// A wand of wishing: pick one of the best things in the game.
+function showWish() {
+  const el = document.getElementById("wish");
+  if (!game.pendingWish) { el.classList.remove("show"); return; }
+  if (autoplay) { game.grantWish(game.wishOptions()[0]); return; }
+  if (el.classList.contains("show")) return;
+  const list = document.getElementById("wish-list");
+  list.innerHTML = "";
+  for (const id of game.wishOptions()) {
+    const b = document.createElement("button");
+    b.textContent = id;
+    b.onclick = () => { game.grantWish(id); el.classList.remove("show"); after(); };
+    list.appendChild(b);
+  }
+  el.classList.add("show");
+}
+
 function updateIdentifyPrompt() {
   const n = game.pendingIdentify;
   if (n > 0) {
@@ -233,7 +256,11 @@ addEventListener("keydown", (e) => {
   }
   if (k === "t") { startThrow(); return; }
   if (k === "v") { fire(); return; }
+  if (k === "c") { if (game.act("close")) after(); else after(); return; }
   if (k === "f") { game.act("eatFloor"); after(); return; }
+  if (k === "o") { game.act("openBox"); after(); return; }
+  if (k === "b") { game.act("buy"); after(); return; }
+  if (k === "p") { game.act("pay"); after(); return; }
   if (k === "g" || k === ",") { game.act("pickUp"); after(); return; }
   if (pendingWand) {
     if (k === "escape") { cancelWand(); return; }
@@ -292,6 +319,7 @@ function botTick() {
   if (a.kind === "move") game.act("move", a.dx, a.dy);
   else if (a.kind === "descend") game.act("descend");
   else if (a.kind === "eatFloor") game.act("eatFloor");
+  else if (a.kind === "openBox" || a.kind === "pay" || a.kind === "buy") game.act(a.kind);
   else game.act("rest");
   after();
   const busy = game.level.monsters.some((m) => game.level.lit[game.level.idx(m.x, m.y)]);

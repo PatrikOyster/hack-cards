@@ -146,23 +146,29 @@ export class UI {
   // What lies under the hero (corpses mostly): eat it there or pick it up.
   renderFloor(game) {
     const el = $("floor"), here = game.over ? [] : game.floorHere();
-    const sig = here.map((f) => f.item.uid + (f.item.def.corpse ? game.freshness(f.item) : "")).join() + "|" + game.inv.length;
+    const sig = here.map((f) => f.item.uid + (f.item.def.corpse ? game.freshness(f.item) : "") + (f.price || "") + (f.item.opened ? "o" : "") + (f.item.lockKnown ? "l" : "")).join() + "|" + game.inv.length + "|" + game.p.gold;
     if (el.dataset.sig === sig) return;
     el.dataset.sig = sig;
     el.classList.toggle("show", here.length > 0);
     if (!here.length) { el.replaceChildren(); return; }
     const head = document.createElement("div");
     head.className = "inv-title"; head.textContent = "On the floor";
-    const rows = here.slice(0, 3).map((f) => {
+    const more = here.length > 5 ? here.length - 5 : 0;
+    const rows = here.slice(0, 5).map((f) => {
       const it = f.item, info = game.cardInfo(it);
       const row = document.createElement("div");
       row.className = "floor-row"; row.dataset.cat = it.def.cat;
       const fresh = it.def.corpse ? game.freshness(it) : "";
-      row.innerHTML = `<img class="inv-art" src="${itemIcon(it.def, game.looks)}" alt=""><div class="inv-text"><div class="inv-name">${info.full}</div><div class="inv-sub ${fresh}">${info.stat || ""}${game.heavy(it) ? " · too heavy to lift" : ""}</div></div>`;
+      row.innerHTML = `<img class="inv-art" src="${itemIcon(it.def, game.looks)}" alt=""><div class="inv-text"><div class="inv-name">${info.full}</div><div class="inv-sub ${fresh}">${f.price ? `<b class="price">${f.price} gold</b> · ` : ""}${info.stat || ""}${game.heavy(it) && !it.def.container ? " · too heavy to lift" : ""}</div></div>`;
       if (it.def.cat === "food") { const b = document.createElement("button"); b.textContent = "Eat"; b.title = "F"; b.onclick = () => this.h.eatFloor(it.uid); row.append(b); }
+      if (it.def.container && !it.opened && !f.price) { const b = document.createElement("button"); b.textContent = it.locked && it.lockKnown ? "Force" : "Open"; b.title = "O"; b.onclick = () => this.h.openBox(it.uid); row.append(b); }
+      if (f.price) { const b = document.createElement("button"); b.textContent = "Buy"; b.title = "B"; b.disabled = game.p.gold < f.price || !game.canCarry(it); b.onclick = () => this.h.buy(it.uid); row.append(b); }
       if (!game.heavy(it)) { const b = document.createElement("button"); b.textContent = "Take"; b.title = "G"; b.className = "ghost"; b.disabled = !game.canCarry(it); b.onclick = () => this.h.pickUp(it.uid); row.append(b); }
       return row;
     });
+    if (more) { const m = document.createElement("div"); m.className = "inv-sub"; m.textContent = `…and ${more} more`; rows.push(m); }
+    const s = game.level.shop;
+    if (s && game.shopAt(game.p.x, game.p.y) && !s.dead) head.textContent = s.name;
     el.replaceChildren(head, ...rows);
   }
 
@@ -408,7 +414,15 @@ export class UI {
     for (const it of L.items) if (L.seen[L.idx(it.x, it.y)]) { ctx.fillStyle = it.item.def.cat === "goal" ? "#ff4020" : "#7ad0ff"; ctx.fillRect(it.x * s + 1, it.y * s + 1, 2, 2); }
     for (const t of L.traps || []) if (t.seen) { ctx.strokeStyle = "#ff50d0"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(t.x * s, t.y * s); ctx.lineTo(t.x * s + s, t.y * s + s); ctx.moveTo(t.x * s + s, t.y * s); ctx.lineTo(t.x * s, t.y * s + s); ctx.stroke(); }
     for (const g of L.gold) if (L.seen[L.idx(g.x, g.y)]) { ctx.fillStyle = "#ffd040"; ctx.fillRect(g.x * s + 1, g.y * s + 1, 2, 2); }
-    for (const m of L.monsters) if (L.lit[L.idx(m.x, m.y)]) { ctx.fillStyle = "#ff4040"; ctx.fillRect(m.x * s, m.y * s, s, s); }
+    const tele = game.has("telepathy"), warn = game.has("warning"), p = game.p;
+    for (const m of L.monsters) {
+      if (m.mimic) continue;
+      const seen = L.lit[L.idx(m.x, m.y)] && !((m.invis || m.def.fx?.invis) && !game.has("seeinv"));
+      const sensed = tele || (warn && Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y)) <= 10);
+      if (!seen && !sensed) continue;
+      ctx.fillStyle = m.peaceful ? (m.shk ? "#ffd040" : "#60c0ff") : seen ? "#ff4040" : warn && !tele ? "#ff9040" : "#c060ff";
+      ctx.fillRect(m.x * s, m.y * s, s, s);
+    }
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(game.p.x * s - 1, game.p.y * s - 1, s + 2, s + 2);
   }

@@ -147,8 +147,10 @@ export class View {
     parts.push(this.instancedPart(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { rough: 0.9 }), blocks));
     rocks.forEach((list, gi) => parts.push(this.instancedPart(this.rockGeos[gi], mat(0xffffff, { rough: 0.9 }), list)));
 
-    // doorways: wooden frames, the door leaf swung open against the wall
-    const posts = [], lintels = [], leaves = [];
+    // doorways: wooden frames; the doors themselves are separate objects that swing on their hinges
+    const posts = [], lintels = [];
+    this.doorObjs = [];
+    const plank = mat(0x6a4424, { rough: 0.85 }), iron = mat(0x2a2a2a, { metal: 0.6 }), brass = mat(0xd0a040, { metal: 0.8 });
     for (const [x, y] of floors) {
       if (L.tile(x, y) !== DOOR) continue;
       const alongX = !open(x - 1, y) && !open(x + 1, y); // walls left and right: passage runs north-south
@@ -158,12 +160,20 @@ export class View {
         posts.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(alongX ? x + s * 0.44 : x, ph / 2, alongX ? y : y + s * 0.44), tmpQ.identity(), tmpS.set(0.12, ph, 0.16)), c: new THREE.Color(0x5a3a1e) });
       }
       if (!lowDoor) lintels.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x, 1.24, y), tmpQ.identity(), tmpS.set(alongX ? 1.02 : 0.18, 0.14, alongX ? 0.18 : 1.02)), c: new THREE.Color(0x4a2e16) });
-      if (!lowDoor) {
-        tmpQ.setFromEuler(new THREE.Euler(0, alongX ? Math.PI / 2 : 0, 0));
-        leaves.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(alongX ? x - 0.42 : x + 0.0, 0.58, alongX ? y + 0.42 : y - 0.42), tmpQ, tmpS.set(0.8, 1.1, 0.07)), c: new THREE.Color(0x6a4424) });
-      }
+      // the door: hinged on one post, spanning the middle of the doorway when shut
+      const h = lowDoor ? 0.36 : 1.1, w = 0.8;
+      const pivot = new THREE.Group();
+      pivot.position.set(alongX ? x - 0.4 : x, 0, alongX ? y : y - 0.4);
+      const leaf = new THREE.Group(); pivot.add(leaf);
+      const along = (lx, ly, lz, sx, sy, sz, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(alongX ? sx : sz, sy, alongX ? sz : sx), m); b.position.set(alongX ? lx : lz, ly, alongX ? lz : lx); b.castShadow = true; leaf.add(b); return b; };
+      for (let i = 0; i < 4; i++) along(0.1 + i * 0.2, h / 2 + 0.02, 0, 0.19, h, 0.07, plank);
+      for (const yy of [h * 0.22, h * 0.78]) along(w / 2, yy, 0.045, w * 0.96, 0.06, 0.02, iron);
+      along(w * 0.84, h * 0.5, 0.06, 0.05, 0.05, 0.04, brass);
+      const lock = along(w * 0.84, h * 0.38, 0.06, 0.07, 0.09, 0.03, brass);
+      this.levelGroup.add(pivot);
+      this.doorObjs.push({ x, y, k: L.idx(x, y), pivot, leaf, lock, sign: alongX ? -1 : 1, angle: null });
     }
-    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { rough: 0.8 }), [...posts, ...lintels, ...leaves]));
+    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { rough: 0.8 }), [...posts, ...lintels]));
 
     // wall torches in lit rooms, on north walls
     const sconces = [], flames = [];
@@ -508,16 +518,30 @@ export class View {
     this.roomLight.position.lerp(this.roomLightPos, k);
     this.roomLight.intensity += ((wantRoom ? 9 : 0) - this.roomLight.intensity) * (1 - Math.exp(-dt * 4));
 
+    // doors swing towards their state
+    for (const d of this.doorObjs || []) {
+      const st = L.doors[d.k];
+      d.pivot.visible = !!L.seen[d.k] && st !== 0 && st !== 4;
+      const want = st === 1 ? d.sign * Math.PI * 0.42 : 0;
+      if (d.angle === null) d.angle = want;
+      d.angle += (want - d.angle) * Math.min(1, dt * 8);
+      d.pivot.rotation.y = d.angle;
+      d.lock.visible = st === 3;
+    }
+
     // monsters
     const alive = new Set();
     for (const m of L.monsters) {
       const r = this.monRecord(m);
       alive.add(m.uid);
       r.m = m;
+      // polymorphed: rebuild the model
+      if (r.def !== m.def) { if (r.def) { const old = r.obj; r.obj = makeMonster(m.def); r.obj.position.copy(old.position); this.entityGroup.remove(old); this.entityGroup.add(r.obj); } r.def = m.def; }
       const tgt = tmpP.set(m.x, 0, m.y);
       r.moving = Math.min(1, r.pos.distanceTo(tgt) * 3);
       r.pos.lerp(tgt, k);
       r.obj.visible = !!L.lit[L.idx(m.x, m.y)] && !p.blind || (p.blind && Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y)) <= 1);
+      if ((m.invis || (m.def.fx?.invis && !m.cancelled)) && !game.has("seeinv")) r.obj.visible = false;
       this.animate(r, m.faced, dt, t, m);
       r.obj.position.copy(r.pos).addScaledVector(r.lungeDir, Math.sin(r.lunge * Math.PI) * 0.35);
       r.obj.position.y += r.obj.userData.base + (r.obj.userData.fly ? Math.sin(t * 3 + r.phase) * 0.08 : 0);
@@ -576,6 +600,7 @@ export class View {
     const swing = Math.sin(r.phase) * 0.6 * r.moving;
     ud.legs.forEach((l, i) => { l.rotation.x = (i % 2 ? swing : -swing); });
     ud.arms.forEach((a, i) => { if (!a.userData.fixed) { a.userData.base ??= a.rotation.x; a.rotation.x = a.userData.base + (i % 2 ? -swing : swing) * 0.6 - (i === 1 ? Math.sin(r.lunge * Math.PI) * 1.4 : 0); } });
+    if (ud.spin) ud.spin.rotation.y += dt * 5;
     ud.wings.forEach((w, i) => { w.userData.base ??= w.rotation.z; w.rotation.z = w.userData.base + Math.sin(t * 18 + r.phase) * 0.5 * (i % 2 ? 1 : -1); });
     ud.body.position.y = Math.abs(Math.sin(r.phase)) * 0.04 * r.moving + Math.sin(t * 2 + r.phase) * 0.01;
     if (r.hurt > 0) { r.hurt = Math.max(0, r.hurt - dt * 4); const s = 1 + Math.sin(r.hurt * Math.PI) * 0.18; ud.body.scale.setScalar((m ? m.def.s : 1) * s); }

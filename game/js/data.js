@@ -1,3 +1,4 @@
+import { MONSTER_LIST } from "./monsters.js";
 // Game data: monsters, items and the random appearances of unidentified items.
 // Inspired by classic dungeon-crawl roguelikes, with our own world and goal.
 
@@ -26,60 +27,8 @@ export function weighted(list, w = (x) => x.prob ?? 1) {
 // b: body plan for the 3D model, c: colour, s: size (metres-ish),
 // lv: level, sp: speed (player = 12), ac: armour class (lower is better),
 // at: [dice, sides] melee damage, fx: special behaviour.
-export const MONSTERS = [
-  { n: "newt", b: "lizard", c: 0xd8c040, s: 0.4, lv: 0, sp: 6, ac: 8, at: [1, 3] },
-  { n: "sewer rat", b: "rodent", c: 0x7d6b5c, s: 0.42, lv: 0, sp: 12, ac: 7, at: [1, 3] },
-  { n: "jackal", b: "quad", c: 0xb08850, s: 0.55, lv: 0, sp: 12, ac: 7, at: [1, 2], fx: { group: 3 } },
-  { n: "lichen", b: "fungus", c: 0x9ad08a, s: 0.5, lv: 0, sp: 1, ac: 9, at: [0, 0], fx: { sticky: true } },
-  { n: "kobold", b: "humanoid", c: 0x7a8a3a, s: 0.55, lv: 0, sp: 6, ac: 10, at: [1, 4], fx: { weapon: true, ears: true } },
-  { n: "goblin", b: "humanoid", c: 0x5f8a46, s: 0.6, lv: 0, sp: 6, ac: 10, at: [1, 6], fx: { weapon: true, ears: true } },
-  { n: "gecko", b: "lizard", c: 0x40c0a0, s: 0.4, lv: 1, sp: 6, ac: 8, at: [1, 3] },
-  { n: "acid blob", b: "blob", c: 0x9be05a, s: 0.45, lv: 1, sp: 3, ac: 8, at: [0, 0], fx: { passive: "acid" } },
-  { n: "yellow mold", b: "fungus", c: 0xe8d040, s: 0.5, lv: 1, sp: 0, ac: 9, at: [0, 0], fx: { passive: "sting" } },
-  { n: "giant rat", b: "rodent", c: 0x5e4c3e, s: 0.55, lv: 1, sp: 10, ac: 7, at: [1, 3] },
-  { n: "large kobold", b: "humanoid", c: 0xa05030, s: 0.7, lv: 1, sp: 6, ac: 10, at: [2, 4], fx: { weapon: true, ears: true } },
-  { n: "hobgoblin", b: "humanoid", c: 0x8a6a3a, s: 0.8, lv: 1, sp: 9, ac: 10, at: [1, 6], fx: { weapon: true, ears: true } },
-  { n: "gnome", b: "humanoid", c: 0x8a5a2a, s: 0.5, lv: 1, sp: 6, ac: 10, at: [1, 6], fx: { hat: 0xb03030, beard: 0xeeeeee } },
-  { n: "coyote", b: "quad", c: 0x9a7a5a, s: 0.55, lv: 1, sp: 12, ac: 7, at: [1, 3], fx: { group: 2 } },
-  { n: "cave spider", b: "spider", c: 0x8a8a8a, s: 0.35, lv: 1, sp: 12, ac: 3, at: [1, 2], fx: { group: 3 } },
-  { n: "garter snake", b: "snake", c: 0x4a9a3a, s: 0.5, lv: 1, sp: 8, ac: 8, at: [1, 2] },
-  { n: "killer bee", b: "insect", c: 0xf0c020, s: 0.32, lv: 3, sp: 18, ac: -1, at: [1, 3], fx: { poison: true, group: 3, fly: true } },
-  { n: "floating eye", b: "eye", c: 0x4a7adf, s: 0.5, lv: 2, sp: 1, ac: 9, at: [0, 0], fx: { passive: "paralyze", fly: true } },
-  { n: "giant bat", b: "bat", c: 0x6a4030, s: 0.5, lv: 2, sp: 22, ac: 8, at: [1, 6], fx: { erratic: true, fly: true } },
-  { n: "homunculus", b: "humanoid", c: 0x3f9a4a, s: 0.45, lv: 2, sp: 12, ac: 6, at: [1, 3], fx: { sleep: true, wings: true } },
-  { n: "dwarf", b: "humanoid", c: 0xb04030, s: 0.6, lv: 2, sp: 6, ac: 10, at: [1, 8], fx: { weapon: true, beard: 0xc06020, helm: true } },
-  { n: "giant ant", b: "insect", c: 0x6a3a22, s: 0.55, lv: 2, sp: 18, ac: 3, at: [1, 4] },
-  { n: "hill orc", b: "humanoid", c: 0xa8a040, s: 0.8, lv: 3, sp: 9, ac: 10, at: [1, 6], fx: { weapon: true, tusks: true, group: 3 } },
-  { n: "gnome lord", b: "humanoid", c: 0x2a50a0, s: 0.58, lv: 3, sp: 8, ac: 10, at: [1, 8], fx: { hat: 0x2a50c0, beard: 0xeeeeee } },
-  { n: "imp", b: "humanoid", c: 0xc03020, s: 0.45, lv: 3, sp: 12, ac: 2, at: [1, 4], fx: { horns: true, tail: true, regen: true } },
-  { n: "zombie", b: "humanoid", c: 0x6e8a5a, s: 0.8, lv: 3, sp: 6, ac: 9, at: [1, 8], fx: { zombie: true } },
-  { n: "water moccasin", b: "snake", c: 0x8a3a2a, s: 0.6, lv: 4, sp: 15, ac: 3, at: [1, 6], fx: { poison: true } },
-  { n: "soldier ant", b: "insect", c: 0x2a4aa0, s: 0.65, lv: 3, sp: 18, ac: 3, at: [2, 4], fx: { poison: true, group: 2 } },
-  { n: "dwarf lord", b: "humanoid", c: 0x2a5ab0, s: 0.62, lv: 4, sp: 6, ac: 10, at: [2, 4], fx: { weapon: true, beard: 0x804020, helm: true } },
-  { n: "snake", b: "snake", c: 0x8a6a3a, s: 0.7, lv: 4, sp: 15, ac: 3, at: [1, 6], fx: { poison: true } },
-  { n: "wolf", b: "quad", c: 0x7a7a80, s: 0.75, lv: 5, sp: 12, ac: 4, at: [2, 4], fx: { group: 2 } },
-  { n: "giant beetle", b: "insect", c: 0x1c1c22, s: 0.9, lv: 5, sp: 6, ac: 4, at: [3, 6] },
-  { n: "leprechaun", b: "humanoid", c: 0x30a040, s: 0.45, lv: 5, sp: 15, ac: 8, at: [1, 2], fx: { hat: 0x208030, steal: true } },
-  { n: "giant spider", b: "spider", c: 0x6a3a8a, s: 0.9, lv: 5, sp: 15, ac: 4, at: [2, 4], fx: { poison: true } },
-  { n: "gnome king", b: "humanoid", c: 0x9a2ab0, s: 0.66, lv: 5, sp: 10, ac: 10, at: [2, 6], fx: { crown: true, beard: 0xeeeeee } },
-  { n: "ogre", b: "humanoid", c: 0x8a7a4a, s: 1.15, lv: 5, sp: 10, ac: 5, at: [2, 5], fx: { weapon: true, tusks: true } },
-  { n: "gelatinous cube", b: "cube", c: 0x60e0e0, s: 0.9, lv: 6, sp: 6, ac: 8, at: [2, 4], fx: { passive: "paralyze" } },
-  { n: "cobra", b: "snake", c: 0x2a4a9a, s: 0.8, lv: 6, sp: 18, ac: 2, at: [2, 4], fx: { poison: true, hood: true } },
-  { n: "mummy", b: "humanoid", c: 0xd8c8a0, s: 0.85, lv: 6, sp: 12, ac: 4, at: [2, 6], fx: { wrapped: true } },
-  { n: "wraith", b: "ghost", c: 0x2a2a3a, s: 0.85, lv: 6, sp: 12, ac: 4, at: [1, 6], fx: { drain: true, fly: true } },
-  { n: "crocodile", b: "lizard", c: 0x4a6a2a, s: 1.1, lv: 6, sp: 9, ac: 5, at: [1, 12] },
-  { n: "warg", b: "quad", c: 0x4a3a2a, s: 0.95, lv: 7, sp: 12, ac: 4, at: [2, 6], fx: { group: 2 } },
-  { n: "troll", b: "humanoid", c: 0x4a7a3a, s: 1.2, lv: 7, sp: 12, ac: 4, at: [2, 8], fx: { regen: true, ears: true } },
-  { n: "hill giant", b: "humanoid", c: 0x9a7a60, s: 1.45, lv: 8, sp: 10, ac: 6, at: [2, 8], fx: { weapon: true } },
-  { n: "stone golem", b: "humanoid", c: 0x8a8a90, s: 1.25, lv: 9, sp: 6, ac: 5, at: [3, 8], fx: { golem: true } },
-  { n: "vampire", b: "humanoid", c: 0xd8d0d8, s: 0.85, lv: 10, sp: 12, ac: 1, at: [1, 8], fx: { cape: 0x600010, drain: true, regen: true } },
-  { n: "purple worm", b: "worm", c: 0x7a3a9a, s: 1.3, lv: 11, sp: 9, ac: 6, at: [2, 8] },
-  { n: "lich", b: "humanoid", c: 0xc8c8b0, s: 0.85, lv: 11, sp: 6, ac: 0, at: [1, 10], fx: { robe: 0x3a2a5a, caster: true, skull: true } },
-  { n: "minotaur", b: "humanoid", c: 0x6a4028, s: 1.4, lv: 12, sp: 15, ac: 6, at: [3, 10], fx: { horns: true, weapon: true } },
-  { n: "white dragon", b: "dragon", c: 0xe8f0f8, s: 1.3, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "cold", fly: true } },
-  { n: "red dragon", b: "dragon", c: 0xc02818, s: 1.35, lv: 14, sp: 9, ac: -1, at: [3, 8], fx: { breath: "fire", fly: true } },
-  { n: "blue dragon", b: "dragon", c: 0x2850c8, s: 1.35, lv: 15, sp: 9, ac: -1, at: [3, 8], fx: { breath: "lightning", fly: true } },
-];
+// The full list lives in monsters.js (after NetHack).
+export const MONSTERS = MONSTER_LIST;
 // The final guardian, met only on the last level.
 export const BOSS = {
   n: "the Hollow King", b: "humanoid", c: 0x9aa0b0, s: 1.35, lv: 16, sp: 12, ac: -3, at: [3, 8],
@@ -105,6 +54,35 @@ export const ITEMS = [
   { id: "bow", cat: "weapon", name: "bow", dmg: [1, 2], prob: 4, shape: "bow", launcher: "arrow" },
   { id: "arrow", cat: "weapon", name: "arrow", dmg: [1, 6], prob: 6, shape: "arrow", thrown: true, ammo: "arrow" },
   { id: "katana", cat: "weapon", name: "katana", dmg: [1, 10], prob: 2, shape: "sword", len: 1.05, curved: true },
+  { id: "elven dagger", cat: "weapon", name: "elven dagger", dmg: [1, 5], prob: 4, shape: "dagger", thrown: true, tint: 0xd8e0f0 },
+  { id: "orcish dagger", cat: "weapon", name: "orcish dagger", dmg: [1, 3], prob: 5, shape: "dagger", thrown: true, tint: 0x6a5a4a },
+  { id: "athame", cat: "weapon", name: "athame", dmg: [1, 4], prob: 1, shape: "dagger", thrown: true, tint: 0x30303a },
+  { id: "knife", cat: "weapon", name: "knife", dmg: [1, 3], prob: 4, shape: "dagger" },
+  { id: "elven short sword", cat: "weapon", name: "elven short sword", dmg: [1, 8], prob: 2, shape: "sword", len: 0.7, tint: 0xd8e0f0 },
+  { id: "orcish short sword", cat: "weapon", name: "orcish short sword", dmg: [1, 5], prob: 3, shape: "sword", len: 0.65, tint: 0x6a5a4a },
+  { id: "dwarvish short sword", cat: "weapon", name: "dwarvish short sword", dmg: [1, 7], prob: 2, shape: "sword", len: 0.65 },
+  { id: "scimitar", cat: "weapon", name: "scimitar", dmg: [1, 8], prob: 4, shape: "sword", len: 0.85, curved: true },
+  { id: "saber", cat: "weapon", name: "saber", dmg: [1, 8], prob: 3, shape: "sword", len: 0.9, curved: true },
+  { id: "broadsword", cat: "weapon", name: "broadsword", dmg: [2, 4], prob: 3, shape: "sword", len: 0.85 },
+  { id: "elven broadsword", cat: "weapon", name: "elven broadsword", dmg: [1, 6], dmgBonus: 2, prob: 1, shape: "sword", len: 0.85, tint: 0xd8e0f0 },
+  { id: "tsurugi", cat: "weapon", name: "tsurugi", dmg: [1, 16], prob: 1, shape: "sword", len: 1.2, curved: true, big: true },
+  { id: "club", cat: "weapon", name: "club", dmg: [1, 6], prob: 4, shape: "club" },
+  { id: "aklys", cat: "weapon", name: "aklys", dmg: [1, 6], prob: 3, shape: "club", thrown: true },
+  { id: "flail", cat: "weapon", name: "flail", dmg: [1, 6], dmgBonus: 1, prob: 3, shape: "flail" },
+  { id: "dwarvish mattock", cat: "weapon", name: "dwarvish mattock", dmg: [1, 12], prob: 2, shape: "axe", big: true },
+  { id: "trident", cat: "weapon", name: "trident", dmg: [1, 6], dmgBonus: 1, prob: 2, shape: "trident" },
+  { id: "javelin", cat: "weapon", name: "javelin", dmg: [1, 6], prob: 3, shape: "spear", thrown: true },
+  { id: "lance", cat: "weapon", name: "lance", dmg: [1, 6], prob: 2, shape: "spear" },
+  { id: "halberd", cat: "weapon", name: "halberd", dmg: [1, 10], prob: 2, shape: "polearm", big: true },
+  { id: "glaive", cat: "weapon", name: "glaive", dmg: [1, 6], prob: 2, shape: "polearm", big: true },
+  { id: "dart", cat: "weapon", name: "dart", dmg: [1, 3], prob: 5, shape: "dart", thrown: true, stack: true },
+  { id: "shuriken", cat: "weapon", name: "shuriken", dmg: [1, 8], prob: 2, shape: "shuriken", thrown: true, stack: true },
+  { id: "elven bow", cat: "weapon", name: "elven bow", dmg: [1, 2], prob: 2, shape: "bow", launcher: "arrow", tint: 0xd8c890, bonus: 1 },
+  { id: "orcish bow", cat: "weapon", name: "orcish bow", dmg: [1, 2], prob: 2, shape: "bow", launcher: "arrow", tint: 0x4a3a2a },
+  { id: "elven arrow", cat: "weapon", name: "elven arrow", dmg: [1, 7], prob: 3, shape: "arrow", thrown: true, ammo: "arrow", tint: 0xd8e0f0 },
+  { id: "orcish arrow", cat: "weapon", name: "orcish arrow", dmg: [1, 5], prob: 3, shape: "arrow", thrown: true, ammo: "arrow", tint: 0x4a3a2a },
+  { id: "crossbow", cat: "weapon", name: "crossbow", dmg: [1, 2], prob: 2, shape: "crossbow", launcher: "bolt" },
+  { id: "crossbow bolt", cat: "weapon", name: "crossbow bolt", dmg: [1, 6], dmgBonus: 1, prob: 3, shape: "bolt", thrown: true, ammo: "bolt" },
 
   // armor: ac bonus, slot
   { id: "leather armor", cat: "armor", slot: "body", name: "leather armor", ac: 2, prob: 8, shape: "body", tint: 0x7a4a2a },
@@ -114,18 +92,56 @@ export const ITEMS = [
   { id: "chain mail", cat: "armor", slot: "body", name: "chain mail", ac: 5, prob: 4, shape: "body", tint: 0xb0b0b8 },
   { id: "splint mail", cat: "armor", slot: "body", name: "splint mail", ac: 6, prob: 2, shape: "body", tint: 0x7a8090 },
   { id: "plate mail", cat: "armor", slot: "body", name: "plate mail", ac: 7, prob: 2, shape: "body", tint: 0xd0d4dc, plate: true },
+  { id: "leather jacket", cat: "armor", slot: "body", name: "leather jacket", ac: 1, prob: 3, shape: "body", tint: 0x3a2a1a },
+  { id: "orcish ring mail", cat: "armor", slot: "body", name: "orcish ring mail", ac: 2, prob: 4, shape: "body", tint: 0x6a6a5a },
+  { id: "orcish chain mail", cat: "armor", slot: "body", name: "orcish chain mail", ac: 4, prob: 3, shape: "body", tint: 0x7a7a70 },
+  { id: "banded mail", cat: "armor", slot: "body", name: "banded mail", ac: 6, prob: 2, shape: "body", tint: 0x8a8070 },
+  { id: "bronze plate mail", cat: "armor", slot: "body", name: "bronze plate mail", ac: 6, prob: 1, shape: "body", tint: 0xb08040, plate: true },
+  { id: "elven mithril-coat", cat: "armor", slot: "body", name: "elven mithril-coat", ac: 5, prob: 1, shape: "body", tint: 0xe0e8f0, effect: "stealth" },
+  { id: "dwarvish mithril-coat", cat: "armor", slot: "body", name: "dwarvish mithril-coat", ac: 6, prob: 1, shape: "body", tint: 0xc8d0e0 },
+  { id: "crystal plate mail", cat: "armor", slot: "body", name: "crystal plate mail", ac: 7, prob: 1, shape: "body", tint: 0xd0f0ff, plate: true },
+  { id: "red dragon scale mail", cat: "armor", slot: "body", name: "red dragon scale mail", ac: 9, prob: 0.2, shape: "body", tint: 0xc02818, scales: true, effect: "fireres" },
+  { id: "white dragon scale mail", cat: "armor", slot: "body", name: "white dragon scale mail", ac: 9, prob: 0.2, shape: "body", tint: 0xe8f0f8, scales: true, effect: "coldres" },
+  { id: "blue dragon scale mail", cat: "armor", slot: "body", name: "blue dragon scale mail", ac: 9, prob: 0.2, shape: "body", tint: 0x2850c8, scales: true, effect: "shockres" },
+  { id: "green dragon scale mail", cat: "armor", slot: "body", name: "green dragon scale mail", ac: 9, prob: 0.2, shape: "body", tint: 0x2a9a3a, scales: true, effect: "poisonres" },
+  { id: "orange dragon scale mail", cat: "armor", slot: "body", name: "orange dragon scale mail", ac: 9, prob: 0.2, shape: "body", tint: 0xe07020, scales: true, effect: "sleepres" },
+  { id: "silver dragon scale mail", cat: "armor", slot: "body", name: "silver dragon scale mail", ac: 9, prob: 0.2, shape: "body", tint: 0xc8ccd8, scales: true, effect: "reflect" },
+  { id: "gray dragon scale mail", cat: "armor", slot: "body", name: "gray dragon scale mail", ac: 9, prob: 0.2, shape: "body", tint: 0x707078, scales: true, effect: "magicres" },
   { id: "leather cap", cat: "armor", slot: "head", name: "leather cap", ac: 1, prob: 5, shape: "helm", tint: 0x7a4a2a },
   { id: "iron helm", cat: "armor", slot: "head", name: "iron helm", ac: 2, prob: 4, shape: "helm", tint: 0xa0a4ac },
+  { id: "orcish helm", cat: "armor", slot: "head", name: "orcish helm", ac: 1, prob: 3, shape: "helm", tint: 0x6a6a5a },
+  { id: "dwarvish iron helm", cat: "armor", slot: "head", name: "dwarvish iron helm", ac: 2, prob: 3, shape: "helm", tint: 0x8a8a90 },
+  { id: "elven leather helm", cat: "armor", slot: "head", name: "elven leather helm", ac: 1, prob: 3, shape: "helm", tint: 0x5a7a3a },
+  { id: "dented pot", cat: "armor", slot: "head", name: "dented pot", ac: 1, prob: 2, shape: "helm", tint: 0x5a5a60 },
+  { id: "helm of brilliance", cat: "armor", slot: "head", name: "helm of brilliance", ac: 1, prob: 1, shape: "helm", tint: 0xd8b040, effect: "brilliance" },
+  { id: "helm of telepathy", cat: "armor", slot: "head", name: "helm of telepathy", ac: 1, prob: 1, shape: "helm", tint: 0x8a5ac0, effect: "telepathy" },
+  { id: "dunce cap", cat: "armor", slot: "head", name: "dunce cap", ac: 0, prob: 1, shape: "helm", tint: 0x3a5ac0, effect: "dunce", bad: true, autocurse: true },
   { id: "small shield", cat: "armor", slot: "shield", name: "small shield", ac: 1, prob: 5, shape: "shield", tint: 0x8a5a2a },
   { id: "large shield", cat: "armor", slot: "shield", name: "large shield", ac: 2, prob: 3, shape: "shield", tint: 0x9aa0a8, big: true },
+  { id: "orcish shield", cat: "armor", slot: "shield", name: "orcish shield", ac: 1, prob: 3, shape: "shield", tint: 0x8a2a1a },
+  { id: "elven shield", cat: "armor", slot: "shield", name: "elven shield", ac: 2, prob: 2, shape: "shield", tint: 0x4a8a5a },
+  { id: "dwarvish roundshield", cat: "armor", slot: "shield", name: "dwarvish roundshield", ac: 2, prob: 2, shape: "shield", tint: 0x7a6a5a },
+  { id: "shield of reflection", cat: "armor", slot: "shield", name: "shield of reflection", ac: 2, prob: 1, shape: "shield", tint: 0xe8ecf4, big: true, effect: "reflect" },
   { id: "leather cloak", cat: "armor", slot: "cloak", name: "leather cloak", ac: 1, prob: 4, shape: "cloak", tint: 0x5a3a20 },
   { id: "cloak of protection", cat: "armor", slot: "cloak", name: "cloak of protection", ac: 3, prob: 2, shape: "cloak", tint: 0x3a4a9a },
   { id: "cloak of displacement", cat: "armor", slot: "cloak", name: "cloak of displacement", ac: 1, prob: 2, shape: "cloak", tint: 0x6a3a8a, effect: "displace" },
+  { id: "elven cloak", cat: "armor", slot: "cloak", name: "elven cloak", ac: 1, prob: 2, shape: "cloak", tint: 0x3a6a3a, effect: "stealth" },
+  { id: "orcish cloak", cat: "armor", slot: "cloak", name: "orcish cloak", ac: 0, prob: 3, shape: "cloak", tint: 0x4a3a2a },
+  { id: "dwarvish cloak", cat: "armor", slot: "cloak", name: "dwarvish cloak", ac: 0, prob: 3, shape: "cloak", tint: 0x5a2a2a },
+  { id: "robe", cat: "armor", slot: "cloak", name: "robe", ac: 2, prob: 2, shape: "cloak", tint: 0x8a2a2a },
+  { id: "cloak of magic resistance", cat: "armor", slot: "cloak", name: "cloak of magic resistance", ac: 1, prob: 1, shape: "cloak", tint: 0xe0e0e8, effect: "magicres" },
+  { id: "cloak of invisibility", cat: "armor", slot: "cloak", name: "cloak of invisibility", ac: 1, prob: 1, shape: "cloak", tint: 0x9ab0c8, effect: "invis" },
   { id: "low boots", cat: "armor", slot: "boots", name: "low boots", ac: 1, prob: 5, shape: "boots", tint: 0x5a3a20 },
   { id: "iron shoes", cat: "armor", slot: "boots", name: "iron shoes", ac: 2, prob: 3, shape: "boots", tint: 0x8a8a90 },
   { id: "speed boots", cat: "armor", slot: "boots", name: "speed boots", ac: 1, prob: 1, shape: "boots", tint: 0xc04030, effect: "speed" },
+  { id: "high boots", cat: "armor", slot: "boots", name: "high boots", ac: 2, prob: 3, shape: "boots", tint: 0x3a2a1a },
+  { id: "elven boots", cat: "armor", slot: "boots", name: "elven boots", ac: 1, prob: 1, shape: "boots", tint: 0x4a7a3a, effect: "stealth" },
+  { id: "kicking boots", cat: "armor", slot: "boots", name: "kicking boots", ac: 1, prob: 1, shape: "boots", tint: 0x6a6a7a, effect: "kick" },
+  { id: "fumble boots", cat: "armor", slot: "boots", name: "fumble boots", ac: 1, prob: 1, shape: "boots", tint: 0x8a6a3a, effect: "fumble", bad: true, autocurse: true },
   { id: "leather gloves", cat: "armor", slot: "gloves", name: "leather gloves", ac: 1, prob: 5, shape: "gloves", tint: 0x7a4a2a },
   { id: "gauntlets of power", cat: "armor", slot: "gloves", name: "gauntlets of power", ac: 1, prob: 1, shape: "gloves", tint: 0xc0a040, effect: "power" },
+  { id: "gauntlets of dexterity", cat: "armor", slot: "gloves", name: "gauntlets of dexterity", ac: 1, prob: 1, shape: "gloves", tint: 0x4a8ac0, effect: "accuracy", charged: true },
+  { id: "gauntlets of fumbling", cat: "armor", slot: "gloves", name: "gauntlets of fumbling", ac: 1, prob: 1, shape: "gloves", tint: 0x8a7a5a, effect: "fumble", bad: true, autocurse: true },
 
   // rings: unidentified until worn and noticed (or identified)
   { id: "ring of protection", cat: "ring", name: "ring of protection", prob: 4, effect: "protection", charged: true },
@@ -138,11 +154,29 @@ export const ITEMS = [
   { id: "ring of slow digestion", cat: "ring", name: "ring of slow digestion", prob: 2, effect: "slowdigest" },
   { id: "ring of hunger", cat: "ring", name: "ring of hunger", prob: 2, effect: "hunger", bad: true },
   { id: "ring of teleportation", cat: "ring", name: "ring of teleportation", prob: 2, effect: "teleportitis", bad: true },
+  { id: "ring of gain strength", cat: "ring", name: "ring of gain strength", prob: 3, effect: "strength", charged: true },
+  { id: "ring of cold resistance", cat: "ring", name: "ring of cold resistance", prob: 2, effect: "coldres" },
+  { id: "ring of shock resistance", cat: "ring", name: "ring of shock resistance", prob: 2, effect: "shockres" },
+  { id: "ring of searching", cat: "ring", name: "ring of searching", prob: 3, effect: "searching" },
+  { id: "ring of stealth", cat: "ring", name: "ring of stealth", prob: 3, effect: "stealth" },
+  { id: "ring of levitation", cat: "ring", name: "ring of levitation", prob: 2, effect: "levitation" },
+  { id: "ring of warning", cat: "ring", name: "ring of warning", prob: 3, effect: "warning" },
+  { id: "ring of see invisible", cat: "ring", name: "ring of see invisible", prob: 3, effect: "seeinv" },
+  { id: "ring of invisibility", cat: "ring", name: "ring of invisibility", prob: 2, effect: "invis" },
+  { id: "ring of conflict", cat: "ring", name: "ring of conflict", prob: 1, effect: "conflict" },
+  { id: "ring of sleep resistance", cat: "ring", name: "ring of sleep resistance", prob: 2, effect: "sleepres" },
+  { id: "ring of aggravate monster", cat: "ring", name: "ring of aggravate monster", prob: 2, effect: "aggravate", bad: true },
+  { id: "ring of adornment", cat: "ring", name: "ring of adornment", prob: 2, effect: "adorn", charged: true },
 
   // amulets
   { id: "amulet of life saving", cat: "amulet", name: "amulet of life saving", prob: 2, effect: "lifesave" },
   { id: "amulet versus poison", cat: "amulet", name: "amulet versus poison", prob: 3, effect: "poisonres" },
   { id: "amulet of strangulation", cat: "amulet", name: "amulet of strangulation", prob: 2, effect: "strangle", bad: true },
+  { id: "amulet of ESP", cat: "amulet", name: "amulet of ESP", prob: 3, effect: "telepathy" },
+  { id: "amulet of reflection", cat: "amulet", name: "amulet of reflection", prob: 2, effect: "reflect" },
+  { id: "amulet of magical breathing", cat: "amulet", name: "amulet of magical breathing", prob: 2, effect: "breathing" },
+  { id: "amulet of restful sleep", cat: "amulet", name: "amulet of restful sleep", prob: 2, effect: "restful", bad: true },
+  { id: "amulet of change", cat: "amulet", name: "amulet of change", prob: 2, effect: "change", bad: true },
 
   // potions
   { id: "potion of healing", cat: "potion", name: "potion of healing", prob: 10 },
@@ -170,6 +204,18 @@ export const ITEMS = [
   { id: "scroll of create monster", cat: "scroll", name: "scroll of create monster", prob: 3, bad: true },
   { id: "scroll of scare monster", cat: "scroll", name: "scroll of scare monster", prob: 3 },
   { id: "scroll of light", cat: "scroll", name: "scroll of light", prob: 4 },
+  { id: "scroll of gold detection", cat: "scroll", name: "scroll of gold detection", prob: 3 },
+  { id: "scroll of food detection", cat: "scroll", name: "scroll of food detection", prob: 2 },
+  { id: "scroll of charging", cat: "scroll", name: "scroll of charging", prob: 2 },
+  { id: "scroll of confuse monster", cat: "scroll", name: "scroll of confuse monster", prob: 3 },
+  { id: "scroll of taming", cat: "scroll", name: "scroll of taming", prob: 2 },
+  { id: "scroll of genocide", cat: "scroll", name: "scroll of genocide", prob: 1 },
+  { id: "scroll of earth", cat: "scroll", name: "scroll of earth", prob: 2 },
+  { id: "scroll of stinking cloud", cat: "scroll", name: "scroll of stinking cloud", prob: 2 },
+  { id: "scroll of destroy armor", cat: "scroll", name: "scroll of destroy armor", prob: 2, bad: true },
+  { id: "scroll of amnesia", cat: "scroll", name: "scroll of amnesia", prob: 2, bad: true },
+  { id: "scroll of punishment", cat: "scroll", name: "scroll of punishment", prob: 1, bad: true },
+  { id: "scroll of blank paper", cat: "scroll", name: "scroll of blank paper", prob: 2 },
 
   // wands: zapped in a direction
   { id: "wand of striking", cat: "wand", name: "wand of striking", prob: 6, ray: "force" },
@@ -181,6 +227,21 @@ export const ITEMS = [
   { id: "wand of slow monster", cat: "wand", name: "wand of slow monster", prob: 4, ray: "slow" },
   { id: "wand of teleportation", cat: "wand", name: "wand of teleportation", prob: 3, ray: "teleport" },
   { id: "wand of digging", cat: "wand", name: "wand of digging", prob: 4, ray: "dig" },
+  { id: "wand of light", cat: "wand", name: "wand of light", prob: 5, nodir: "light" },
+  { id: "wand of create monster", cat: "wand", name: "wand of create monster", prob: 3, nodir: "create" },
+  { id: "wand of enlightenment", cat: "wand", name: "wand of enlightenment", prob: 2, nodir: "enlighten" },
+  { id: "wand of secret door detection", cat: "wand", name: "wand of secret door detection", prob: 3, nodir: "detect" },
+  { id: "wand of wishing", cat: "wand", name: "wand of wishing", prob: 0.3, nodir: "wish" },
+  { id: "wand of nothing", cat: "wand", name: "wand of nothing", prob: 2, ray: "nothing" },
+  { id: "wand of opening", cat: "wand", name: "wand of opening", prob: 3, ray: "open" },
+  { id: "wand of locking", cat: "wand", name: "wand of locking", prob: 2, ray: "lock" },
+  { id: "wand of probing", cat: "wand", name: "wand of probing", prob: 2, ray: "probe" },
+  { id: "wand of undead turning", cat: "wand", name: "wand of undead turning", prob: 2, ray: "undead" },
+  { id: "wand of make invisible", cat: "wand", name: "wand of make invisible", prob: 2, ray: "invis" },
+  { id: "wand of speed monster", cat: "wand", name: "wand of speed monster", prob: 2, ray: "haste" },
+  { id: "wand of cancellation", cat: "wand", name: "wand of cancellation", prob: 2, ray: "cancel" },
+  { id: "wand of polymorph", cat: "wand", name: "wand of polymorph", prob: 2, ray: "poly" },
+  { id: "wand of death", cat: "wand", name: "wand of death", prob: 0.5, ray: "death" },
 
   // food
   { id: "food ration", cat: "food", name: "food ration", nutrition: 800, prob: 10, shape: "ration" },
@@ -188,11 +249,18 @@ export const ITEMS = [
   { id: "carrot", cat: "food", name: "carrot", nutrition: 50, prob: 4, shape: "carrot" },
   { id: "fortune cookie", cat: "food", name: "fortune cookie", nutrition: 40, prob: 3, shape: "cookie" },
   { id: "meat stick", cat: "food", name: "meat stick", nutrition: 300, prob: 4, shape: "meat" },
+  { id: "lembas wafer", cat: "food", name: "lembas wafer", nutrition: 800, prob: 2, shape: "bread" },
+  { id: "cram ration", cat: "food", name: "cram ration", nutrition: 600, prob: 2, shape: "ration" },
   { id: "travel bread", cat: "food", name: "travel bread", nutrition: 600, prob: 3, shape: "bread" },
 
   // the goal
   { id: "ember crown", cat: "goal", name: "the Ember Crown", prob: 0 },
 ];
+// containers: never random loot, placed by the level
+ITEMS.push(
+  { id: "large box", cat: "box", name: "large box", container: true, prob: 0 },
+  { id: "chest", cat: "box", name: "chest", container: true, prob: 0 },
+);
 export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 
 export const CATEGORY_PROB = { weapon: 10, armor: 10, ring: 3, amulet: 1, potion: 16, scroll: 15, wand: 4, food: 12 };
@@ -216,16 +284,21 @@ const RING_LOOKS = [
   ["wooden", 0x8a5a30], ["granite", 0x8a8a8a], ["opal", 0xe0f0f0], ["coral", 0xf07060], ["black onyx", 0x202020],
   ["moonstone", 0xc0d0f0], ["tiger eye", 0xc08020], ["jade", 0x40a060], ["bronze", 0xb07030], ["agate", 0xc06040],
   ["topaz", 0xf0c040], ["sapphire", 0x2040d0], ["ruby", 0xd02030], ["diamond", 0xf0ffff], ["pearl", 0xf8f0e8],
-  ["iron", 0x707078], ["brass", 0xd0b050], ["emerald", 0x20c060],
+  ["iron", 0x707078], ["brass", 0xd0b050], ["emerald", 0x20c060], ["clay", 0xb07050], ["ivory", 0xf0e8d0],
+  ["silver", 0xd0d0d8], ["gold", 0xe0b030], ["twisted", 0x9a8060], ["steel", 0xa0a8b0], ["obsidian", 0x101018],
+  ["amethyst", 0x9050c0], ["glass", 0xc0f0ff], ["engagement", 0xf0f0ff], ["shiny", 0xf0f0a0], ["wire", 0x909090],
 ];
 const AMULET_LOOKS = [
   ["circular", 0xd0b050], ["spherical", 0x80a0f0], ["oval", 0xd06070], ["triangular", 0x60c080],
-  ["pyramidal", 0xe0c070], ["square", 0x9070d0], ["hexagonal", 0x60d0d0],
+  ["pyramidal", 0xe0c070], ["square", 0x9070d0], ["hexagonal", 0x60d0d0], ["concave", 0xc08040], ["octagonal", 0x8080a0],
 ];
 const WAND_LOOKS = [
   ["oak", 0x8a6030], ["ebony", 0x2a2020], ["maple", 0xc08a50], ["pine", 0xd0b070], ["glass", 0xc0f0ff],
   ["crystal", 0xe0f0ff], ["iron", 0x707078], ["copper", 0xc07040], ["silver", 0xd0d0d8], ["bone", 0xe8e0c8],
   ["jeweled", 0x8040c0], ["runed", 0x406080], ["spiked", 0x505050], ["forked", 0x7a5a3a], ["curved", 0x9a7040],
+  ["balsa", 0xe0d0a0], ["teak", 0x7a4a20], ["cherry", 0x9a3020], ["birch", 0xe8e0d0], ["marble", 0xe0e0e8],
+  ["platinum", 0xe0e8f0], ["iridium", 0xb0c0d0], ["zinc", 0x9098a0], ["aluminum", 0xc8ccd0], ["uranium", 0x60a040],
+  ["brass", 0xd0b050], ["tin", 0xa8a8b0],
 ];
 // Made-up words for scroll labels.
 const SYL = ["ka", "zu", "mor", "eth", "vel", "dra", "nok", "ith", "sul", "bra", "qua", "rhu", "tem", "orn", "fyl", "gax", "lio", "pex", "ump", "wyr", "ost", "jin", "cal", "dus"];
@@ -253,6 +326,7 @@ export function makeAppearances() {
     usedLabels.add(l);
     looks[i.id] = { name: l, hex: 0xe8d8b0 };
   }
+  looks["scroll of blank paper"] = { name: "unlabeled", hex: 0xf0ece0 };
   return looks;
 }
 
@@ -348,6 +422,7 @@ export const GIFT_TEXT = {
   fireres: ["You feel a momentary chill.", "Fire resistant"],
   coldres: ["You feel full of hot air.", "Cold resistant"],
   shockres: ["Your health currently feels amplified!", "Shock resistant"],
+  telepathy: ["You feel a strange mental acuity.", "Telepathic"],
 };
 
 // ------------------------------------------------------------ death drops --
@@ -413,4 +488,27 @@ export const INTRINSICS = {
   fireres: ["Fire resistance", "Fire hurts you much less."],
   coldres: ["Cold resistance", "Cold hurts you much less."],
   shockres: ["Shock resistance", "Lightning hurts you much less."],
+  telepathy: ["Telepathy", "You sense the minds of monsters on the level (they show on the map)."],
+  warning: ["Warning", "You sense monsters nearby (they show on the map)."],
+  stealth: ["Stealth", "You move silently; sleeping monsters stay asleep."],
+  levitation: ["Levitation", "You float: floor traps cannot catch you, but you cannot reach the floor or stairs."],
+  seeinv: ["See invisible", "You can see invisible monsters."],
+  invis: ["Invisibility", "Monsters have a hard time hitting you."],
+  conflict: ["Conflict", "Monsters near you fight each other."],
+  aggravate: ["Aggravate monster", "Monsters always wake and hunt you."],
+  reflect: ["Reflection", "Rays and breath bounce off you."],
+  magicres: ["Magic resistance", "Magic missiles, death rays and polymorph cannot harm you."],
+  breathing: ["Magical breathing", "Gas, strangling and choking cannot harm you."],
+  restful: ["Restful sleep", "You fall asleep now and then."],
+  fumble: ["Fumbling", "You trip over your own feet now and then."],
+  kick: ["Mighty kicks", "Your kicks break doors and boxes easily."],
+  brilliance: ["Brilliance", "Your wands hit harder."],
+  dunce: ["Dunce", "You feel very stupid."],
 };
+
+// Corpse effects and carried items given in the monster list fill in what the tables above leave out.
+for (const m of MONSTER_LIST) {
+  if (m.corpse && !CORPSE_FX[m.n]) CORPSE_FX[m.n] = m.corpse;
+  if (m.drops && !DEATH_DROPS[m.n]) DEATH_DROPS[m.n] = m.drops;
+  if (m.fx?.nocorpse && !CORPSE_FX[m.n]) CORPSE_FX[m.n] = { none: true };
+}

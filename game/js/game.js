@@ -4,7 +4,7 @@ import {
   RACES, ROLES, DEATH_DROPS, TRAPS, CORPSE_FX, GIFT_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
   makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle,
 } from "./data.js";
-import { Level, computeFOV, DIR8, FLOOR, STAIRS, WALL, CORRIDOR } from "./dungeon.js";
+import { Level, computeFOV, DIR8, FLOOR, STAIRS, WALL, CORRIDOR, DOOR, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
 // "potion of sickness" -> "potions of sickness", "dagger" -> "daggers"
@@ -101,7 +101,7 @@ export class Game {
     this.knownTraps = new Set();
     this.turn = 0;
     this.over = false;
-    this.pendingIdentify = 0;
+    this.pendingIdentify = 0; this.pickMode = "identify"; this.pendingWish = false; this.genocided = new Set();
     this.won = false;
     this.deathReason = "";
     this.maxDepth = 1;
@@ -157,7 +157,10 @@ export class Game {
       const [x, y] = L.randomFloor();
       L.items.push({ x, y, item: this.randomItem() });
     }
+    const nBoxes = rand() < 0.75 ? 1 + (rand() < 0.35 ? 1 : 0) : 0;
+    for (let i = 0; i < nBoxes; i++) { const [x, y] = L.randomFloor(); this.placeBox(x, y); }
     this.placeTraps();
+    if (!final && depth >= 2 && rand() < 0.6) this.makeShop();
     const nGold = 3 + rn(3);
     for (let i = 0; i < nGold; i++) {
       const [x, y] = L.randomFloor();
@@ -169,13 +172,14 @@ export class Game {
 
   monsterPool() {
     const d = this.depth;
-    const max = d <= 2 ? d - 1 + (rand() < 0.3 ? 1 : 0) : d + 1;
-    return MONSTERS.filter((m) => m.lv <= max && m.lv >= Math.floor(d / 3) - 1);
+    const max = d <= 2 ? d - 1 + (rand() < 0.3 ? 1 : 0) : d + 1 + (d >= 11 ? 3 : 0);
+    return MONSTERS.filter((m) => m.lv <= max && m.lv >= Math.floor(d / 3) - 1 && !this.genocided.has(m.n));
   }
 
   spawnMonster(def, x, y) {
     const hp = def.lv === 0 ? rnd(4) : dice(def.lv, 8);
     const m = { uid: uidCounter++, def, x, y, hp, maxhp: hp, energy: rn(12), asleep: false, sleepT: 0, slow: false, flee: 0, aware: false, faced: [0, 1] };
+    if (def.b === "mimic") { m.mimic = true; m.asleep = true; } // looks just like a chest
     this.level.monsters.push(m);
     this.emit({ t: "spawn", who: m.uid });
     return m;
@@ -202,6 +206,8 @@ export class Game {
     }
     return m;
   }
+
+  plural(n) { return plural(n); }
 
   occupied(x, y) { return (this.p.x === x && this.p.y === y) || !!this.level.monsterAt(x, y); }
 
@@ -249,7 +255,7 @@ export class Game {
     if (showEnch) s = `${it.ench >= 0 ? "+" : ""}${it.ench} ${s}`;
     if (it.bucKnown && it.def.cat !== "goal" && !/holy water/.test(s)) s = `${{ b: "blessed", u: "uncursed", c: "cursed" }[it.buc]} ${s}`;
     if (it.qty > 1) return `${it.qty} ${plural(s)}`;
-    if (article && it.def.cat !== "goal") s = (/^[aeiou+]/i.test(s) && !s.startsWith("+") ? "an " : "a ") + s;
+    if (article && it.def.cat !== "goal" && !/^the /.test(s)) s = (/^[aeiou+]/i.test(s) && !s.startsWith("+") ? "an " : "a ") + s;
     return s;
   }
 
@@ -257,6 +263,7 @@ export class Game {
   cardInfo(it) {
     const d = it.def, known = this.isKnown(it);
     let stat = "", desc = known ? (DESCRIPTIONS[d.id] || "") : UNKNOWN_HINT[d.cat];
+    if (d.container) return { full: this.itemName(it), stat: it.opened ? "empty" : it.lockKnown && it.locked ? "locked" : "", desc: "A box. Open it to see what is inside.", action: "" };
     let action = { weapon: "Wield", armor: "Wear", ring: "Put on", amulet: "Put on", potion: "Drink", scroll: "Read", wand: "Zap", food: "Eat", goal: "" }[d.cat];
     if (d.cat === "weapon") { stat = `${d.dmg[0]}d${d.dmg[1]}${it.enchKnown && it.ench ? (it.ench > 0 ? "+" : "") + it.ench : ""}`; desc = d.launcher ? `A bow. Wield it, then shoot arrows (click them, or V). Bashing with it does ${stat}.` : d.ammo ? `Arrows: ${stat} when shot from a bow. Click to fire if you wield one.` : `A weapon. Damage ${stat}.` + (d.thrown ? " Made for throwing." : ""); }
     if (d.cat === "armor") { const ac = d.ac + (it.enchKnown ? it.ench : 0); stat = `AC ${ac}`; desc = `Armor for your ${d.slot}. Protects ${ac}.` + (d.effect === "speed" ? " Makes you fast." : d.effect === "power" ? " Makes you hit much harder." : d.effect === "displace" ? " Monsters miss you more." : ""); }
@@ -275,7 +282,7 @@ export class Game {
     if (it.worn && d.cat !== "weapon") action = "Take off";
     if (it.worn === "weapon") action = "Unwield";
     return {
-      title: cap(this.baseName(it)), full: cap(this.itemName(it)), stat, desc, action, known,
+      title: cap(this.baseName(it)), full: cap(this.itemName(it)) + (it.unpaid ? ` (unpaid, ${it.unpaid} gold)` : ""), stat: it.unpaid ? `${it.unpaid}g unpaid` : stat, desc, action, known,
       cursed: it.bucKnown && it.buc === "c", blessed: it.bucKnown && it.buc === "b",
       ench: it.enchKnown && (d.cat === "weapon" || d.cat === "armor") ? it.ench : null,
       look: this.looks[d.id], qty: it.qty, worn: !!it.worn, cat: d.cat,
@@ -285,7 +292,7 @@ export class Game {
   addToInv(it, silent = false) {
     if (this.has("bucsight")) it.bucKnown = true;
     if ((STACKS.has(it.def.cat) || it.def.thrown) && !it.def.corpse) {
-      const same = this.inv.find((o) => o.def.id === it.def.id && o.buc === it.buc && o.bucKnown === it.bucKnown && o.ench === it.ench && o.enchKnown === it.enchKnown);
+      const same = this.inv.find((o) => o.def.id === it.def.id && o.buc === it.buc && o.bucKnown === it.bucKnown && o.ench === it.ench && o.enchKnown === it.enchKnown && !o.unpaid && !it.unpaid);
       if (same) { same.qty += it.qty; if (!silent) this.emit({ t: "pickup", uid: same.uid }); return same; }
     }
     this.inv.push(it);
@@ -309,15 +316,18 @@ export class Game {
   }
   has(effect) {
     const g = this.gear;
-    return this.p.intr.includes(effect) || [g.ringL, g.ringR, g.amulet, g.boots, g.gloves, g.cloak].some((i) => i?.def.effect === effect);
+    return this.p.intr.includes(effect) || Object.values(g).some((i) => i?.def.effect === effect);
   }
-  ringBonus(effect) { let b = 0; for (const r of [this.gear.ringL, this.gear.ringR]) if (r?.def.effect === effect) b += r.ench; return b; }
-  speed() { return 12 + (this.p.fast > 0 ? 6 : 0) + (this.has("speed") ? 6 : 0); }
+  ringBonus(effect) { let b = 0; for (const r of Object.values(this.gear)) if (r?.def.effect === effect && (r.def.cat === "ring" || r.def.charged)) b += r.ench; return b; }
+  speed() { return 12 + (this.p.fast > 0 ? 6 : 0) + (this.has("speed") ? 6 : 0) - (this.p.punished ? 4 : 0); }
+  // A monster's special abilities (none once cancelled).
+  mfx(m) { return m.cancelled ? {} : m.def.fx || {}; }
   poisonRes() { return this.has("poisonres"); }
 
   // ----------------------------------------------------------- actions ----
   // Every action returns true when it took a turn.
   act(kind, ...args) {
+    if (this.pendingIdentify > 0 && !this.identifiable().length) { this.pendingIdentify = 0; this.pickMode = "identify"; }
     if (this.over || this.p.para > 0 || this.pendingIdentify > 0) return false;
     const took = this[kind](...args);
     if (took) this.endTurn();
@@ -330,7 +340,8 @@ export class Game {
     p.faced = [dx, dy];
     const nx = p.x + dx, ny = p.y + dy;
     const m = L.monsterAt(nx, ny);
-    if (m) { this.attack(m); return true; }
+    if (m) { if (m.peaceful && m.shk && !this.shopAngry(m)) { this.swapWithShopkeeper(m); return true; } this.attack(m); return true; }
+    if (L.closedDoor(nx, ny) && !(dx && dy)) return this.bumpDoor(nx, ny);
     if (!L.canStep(p.x, p.y, dx, dy)) {
       if (p.conf > 0) { this.msg("You stumble into the rock."); return true; }
       return false;
@@ -353,11 +364,56 @@ export class Game {
     return true;
   }
 
+  // Walking into a shut door opens it; a locked one is kicked on the second try.
+  bumpDoor(x, y) {
+    const L = this.level, p = this.p, k = L.idx(x, y);
+    if (p.trapped > 0) { p.trapped--; this.msg("You are still stuck."); return true; }
+    if (L.doors[k] === D_CLOSED) {
+      if (rand() < (this.has("fumble") ? 0.4 : 0.85)) { L.doors[k] = D_OPEN; this.msg("The door opens."); this.emit({ t: "door", x, y, kind: "open" }); }
+      else { this.msg("The door is stuck."); this.emit({ t: "door", x, y, kind: "stuck" }); }
+      this.updateFOV();
+      return true;
+    }
+    if (p.kickAt !== k) { p.kickAt = k; this.msg("This door is locked. Walk into it again to kick it."); return false; }
+    return this.kickDoor(x, y);
+  }
+  kickDoor(x, y) {
+    const L = this.level, p = this.p, k = L.idx(x, y);
+    const chance = 0.22 + p.abil * 0.05 + (this.has("kick") ? 0.45 : 0) + (this.has("power") ? 0.3 : 0) + this.ringBonus("strength") * 0.05;
+    if (this.has("levitation")) { this.msg("You flail in the air but can't kick with any force."); return true; }
+    if (rand() < chance) {
+      L.doors[k] = rand() < 0.5 ? D_BROKEN : D_OPEN;
+      this.msg(L.doors[k] === D_BROKEN ? "WHAMM! The door crashes open!" : "WHAMM! The lock breaks and the door swings open!");
+      this.emit({ t: "door", x, y, kind: "break" });
+      p.kickAt = -1;
+      this.shopDoorBroken?.(x, y);
+    } else { this.msg("WHAMM!"); this.emit({ t: "door", x, y, kind: "kick" }); }
+    this.updateFOV();
+    return true;
+  }
+  // Close an open door next to you.
+  close() {
+    const L = this.level, p = this.p;
+    for (const [dx, dy] of DIR8) {
+      const x = p.x + dx, y = p.y + dy;
+      if (L.door(x, y) !== D_OPEN) continue;
+      if (L.monsterAt(x, y) || L.itemsAt(x, y).length) { this.msg("Something's in the way."); return false; }
+      L.doors[L.idx(x, y)] = D_CLOSED; this.msg("The door closes."); this.emit({ t: "door", x, y, kind: "close" });
+      this.updateFOV();
+      return true;
+    }
+    this.msg("There is no open door next to you.");
+    return false;
+  }
+
   arrive() {
     const p = this.p, L = this.level;
+    this.shopStep();
     const g = L.gold.find((o) => o.x === p.x && o.y === p.y);
     if (g) { p.gold += g.amount; L.gold = L.gold.filter((o) => o !== g); this.msg(`You pick up ${g.amount} gold pieces.`, "gold"); this.emit({ t: "gold", amount: g.amount }); }
     for (const fi of L.itemsAt(p.x, p.y)) {
+      if (this.has("levitation")) { this.msg(`You float over ${this.itemName(fi.item, true)}.`); continue; }
+      if (fi.price || fi.item.def.container) continue; // shop wares and boxes: see the floor card
       if (fi.item.def.corpse) { this.msg(`There is ${this.itemName(fi.item, true)} here. Click it on the floor card (or F) to eat it.`, "hint"); continue; }
       if (!this.canCarry(fi.item)) { this.msg(`You see ${this.itemName(fi.item, true)} here, but your backpack is full.`, "bad"); continue; }
       L.items = L.items.filter((o) => o !== fi);
@@ -372,6 +428,7 @@ export class Game {
   rest() { this.search(0.3); return true; }
 
   descend() {
+    if (this.has("levitation") && this.level.tile(this.p.x, this.p.y) === STAIRS) { this.msg("You are floating high above the stairs."); return false; }
     if (this.level.tile(this.p.x, this.p.y) !== STAIRS) { this.msg("There are no stairs here."); return false; }
     this.newLevel(this.depth + 1);
     return true;
@@ -401,9 +458,12 @@ export class Game {
     if (it.worn && it.buc === "c") { it.bucKnown = true; this.msg(`You can't. Your ${this.baseName(it)} is cursed!`, "bad"); return false; }
     this.unwearSilently(it);
     this.inv = this.inv.filter((o) => o !== it);
-    this.level.items.push({ x: this.p.x, y: this.p.y, item: it, dropped: true });
+    const fi = { x: this.p.x, y: this.p.y, item: it, dropped: true };
+    this.level.items.push(fi);
+    if (it.unpaid) { delete it.unpaid; fi.price = this.priceOf(it); this.msg(`You put back ${this.itemName(it, true)}.`); this.emit({ t: "drop", uid }); return true; }
     this.msg(`You drop ${this.itemName(it, true)}.`);
     this.emit({ t: "drop", uid });
+    this.sell(fi);
     return true;
   }
 
@@ -467,8 +527,14 @@ export class Game {
       if (it.buc === "c") { it.bucKnown = true; this.msg(`The ${d.name} welds itself to your hand!`, "bad"); }
     } else if (d.cat === "armor") {
       it.enchKnown = true;
+      if (d.autocurse) it.buc = "c";
       this.msg(`You put on ${this.itemName(it, true)}.`);
       if (it.buc === "c") { it.bucKnown = true; this.msg("It feels deathly cold. It is cursed!", "bad"); }
+      if (d.effect === "fumble") { this.identifyType(d.id); this.msg("You feel clumsy.", "bad"); }
+      if (d.effect === "dunce") { this.identifyType(d.id); this.msg("You feel giddy.", "bad"); }
+      if (d.effect === "telepathy") { this.identifyType(d.id); this.msg("You feel a strange mental acuity.", "good"); }
+      if (d.effect === "invis") { this.identifyType(d.id); this.msg("Suddenly you can't see yourself.", "good"); }
+      if (d.effect === "magicres" || d.effect === "reflect" || d.effect === "stealth" || d.effect === "kick" || d.effect === "brilliance") this.identifyType(d.id);
       if (d.effect === "speed") { this.msg("You feel yourself speed up.", "good"); }
     } else {
       this.msg(`You put on ${this.itemName(it, true)}.`);
@@ -482,6 +548,17 @@ export class Game {
     if (e === "protection" && it.ench) { this.identifyType(it.def.id); it.enchKnown = true; this.msg(on ? "You feel more protected." : "You feel less protected.", on ? "good" : ""); }
     if (e === "strangle" && on) { this.identifyType(it.def.id); this.p.strangle = 6; this.msg("It constricts your throat!", "bad"); }
     if (e === "hunger" && on) this.msg("You feel a little hollow inside.");
+    if (e === "strength" && it.ench) { this.identifyType(it.def.id); it.enchKnown = true; this.msg(on ? (it.ench > 0 ? "You feel strong!" : "You feel weak!") : "You feel less strong."); }
+    if (e === "levitation") { this.identifyType(it.def.id); this.msg(on ? "You start to float in the air!" : "You float gently to the floor.", on ? "good" : ""); this.p.trapped = 0; }
+    if (e === "invis") { this.identifyType(it.def.id); this.msg(on ? "Suddenly you can't see yourself." : "Your body seems to fade into view.", on ? "good" : ""); }
+    if (e === "aggravate" && on) this.msg("You feel uneasy.");
+    if (e === "change" && on) {
+      this.identifyType(it.def.id);
+      this.char = { ...this.char, gender: this.char.gender === "m" ? "f" : "m" };
+      this.msg(`You are suddenly very ${this.char.gender === "f" ? "feminine" : "masculine"}! The amulet disintegrates.`, "bad");
+      this.removeOne(it); this.emit({ t: "gear" });
+    }
+    if (e === "restful" && on) this.msg("You feel drowsy.");
   }
 
   unequip(it) {
@@ -496,7 +573,7 @@ export class Game {
     this.emit({ t: "unequip", uid: it.uid, slot });
     this.msg(slot === "weapon" ? `You stop wielding the ${this.baseName(it)}.` : `You take off the ${this.baseName(it)}.`);
     if (it.def.effect === "strangle") { this.p.strangle = 0; this.msg("You can breathe again.", "good"); }
-    if (it.def.effect === "protection") this.noticeAccessory(it, false);
+    if (["protection", "strength", "levitation", "invis"].includes(it.def.effect)) this.noticeAccessory(it, false);
     return true;
   }
 
@@ -534,6 +611,8 @@ export class Game {
   read(it) {
     const p = this.p, L = this.level, id = it.def.id, b = it.buc === "b" ? 1 : it.buc === "c" ? -1 : 0;
     if (p.blind) { this.msg("You can't see to read! The scroll crumbles to dust."); return; }
+    if (this.has("dunce") && rand() < 0.5) { this.msg("You can't make out the words. Being a dunce is hard."); return; }
+    if (id === "scroll of blank paper") { this.identifyType(id); this.msg("This scroll seems to be blank."); return; }
     this.identifyType(id);
     switch (id) {
       case "scroll of identify": {
@@ -571,6 +650,7 @@ export class Game {
         const list = b > 0 ? this.inv : this.inv.filter((i) => i.worn);
         if (b < 0) { this.msg("The scroll disintegrates."); break; }
         for (const i of list) if (i.buc === "c") { i.buc = "u"; i.bucKnown = true; }
+        if (p.punished) { p.punished = false; this.msg("The iron ball falls off your leg."); }
         this.msg("You feel like someone is helping you.", "good");
         this.emit({ t: "glow", color: 0xffe080 });
         break;
@@ -603,6 +683,99 @@ export class Game {
         for (const m of L.monsters) if (m.hp > 0 && L.lit[L.idx(m.x, m.y)]) { m.flee = 20 + rn(10); m.asleep = false; }
         this.msg("You hear maniacal laughter in the distance.");
         break;
+      case "scroll of gold detection": {
+        let n = 0;
+        if (b < 0 || p.conf) { for (const t of L.traps) { this.discoverTrap(t); n++; } this.msg(n ? "You feel very greedy, and sense traps!" : "You feel very greedy."); break; }
+        for (const g of L.gold) { L.seen[L.idx(g.x, g.y)] = 1; g.detected = true; n++; }
+        for (const fi of L.items) if (fi.price || fi.item.def.container) { L.seen[L.idx(fi.x, fi.y)] = 1; n++; }
+        this.msg(n ? "You feel very greedy, and sense gold!" : "You feel materially poor.", n ? "good" : ""); this.emit({ t: "map" });
+        break;
+      }
+      case "scroll of food detection": {
+        let n = 0;
+        for (const fi of L.items) if (fi.item.def.cat === "food") { L.seen[L.idx(fi.x, fi.y)] = 1; n++; }
+        this.msg(n ? "Your nose twitches as you smell food." : "Your nose twitches then starts to tingle."); this.emit({ t: "map" });
+        break;
+      }
+      case "scroll of charging":
+        if (p.conf) { p.hp = Math.min(p.maxhp, p.hp + 10); this.msg("You feel charged up!", "good"); break; }
+        if (!this.inv.some((i) => i.def.cat === "wand" || (i.def.cat === "ring" && i.def.charged))) { this.msg("This is a charging scroll. You have nothing to charge."); break; }
+        if (!this.inv.some((i) => i.def.cat === "wand" || (i.def.cat === "ring" && i.def.charged))) { this.msg("You have a feeling of loss. (Nothing to charge.)"); this.identifyType(id); break; }
+        this.pickMode = "charge"; this.chargeBuc = b; this.pendingIdentify = 1;
+        this.msg("This is a charging scroll. Choose a wand or ring to charge.", "ident");
+        break;
+      case "scroll of confuse monster":
+        if (b < 0) { p.conf = Math.max(p.conf, rnd(10)); this.msg("Your hands twitch... you feel confused.", "bad"); break; }
+        p.confTouch = (p.confTouch || 0) + (b > 0 ? 2 + rnd(4) : 1);
+        this.msg("Your hands begin to glow red.", "good");
+        break;
+      case "scroll of taming": {
+        const r = b > 0 ? 3 : 1;
+        let n = 0;
+        for (const m of L.monsters) if (m.hp > 0 && cheb(m.x, m.y, p.x, p.y) <= r && !m.def.fx?.unique) {
+          if (b < 0) { m.peaceful = false; m.aware = true; m.asleep = false; }
+          else if (!m.shk) { m.peaceful = true; m.flee = 0; n++; }
+        }
+        this.msg(b < 0 ? "You feel threatened." : n ? `${n === 1 ? "A monster" : n + " monsters"} calm${n === 1 ? "s" : ""} down and lose${n === 1 ? "s" : ""} interest in you.` : "You feel charismatic.", "good");
+        break;
+      }
+      case "scroll of genocide": {
+        const seen = L.monsters.filter((m) => m.hp > 0 && L.lit[L.idx(m.x, m.y)] && !m.def.fx?.unique && !m.shk);
+        if (b < 0) {
+          const def = pick(this.monsterPool());
+          for (let i = 0; i < 4; i++) this.spawnRandomMonster(false, [p.x, p.y]);
+          this.msg(`Sent in some ${this.plural(def.n)}.`, "bad");
+          break;
+        }
+        const target = seen.sort((a, c) => cheb(a.x, a.y, p.x, p.y) - cheb(c.x, c.y, p.x, p.y))[0]?.def || pick(this.monsterPool());
+        const doomed = b > 0 ? MONSTERS.filter((o) => o.b === target.b && !o.fx?.unique) : [target];
+        for (const o of doomed) this.genocided.add(o.n);
+        let n = 0;
+        for (const m of L.monsters.slice()) if (this.genocided.has(m.def.n) && m.hp > 0) { m.hp = 0; this.emit({ t: "die", who: m.uid, n: m.def.n }); n++; }
+        L.monsters = L.monsters.filter((m) => m.hp > 0);
+        this.msg(b > 0 ? `Wiped out every creature shaped like ${/^[aeiou]/.test(target.n) ? "an" : "a"} ${target.n}.` : `Wiped out all ${this.plural(target.n)}.`, "good");
+        break;
+      }
+      case "scroll of earth": {
+        this.msg("The ceiling rumbles and rocks fall!", "bad");
+        this.emit({ t: "trap", x: p.x, y: p.y, sprung: true, kind: "pit" });
+        if (b >= 0) for (const m of L.monsters.slice()) if (m.hp > 0 && cheb(m.x, m.y, p.x, p.y) === 1) { this.msg(`A boulder hits the ${m.def.n}!`); this.hurtMonster(m, dice(3, 6), "killed"); }
+        if (b <= 0) { const helm = this.gear.head && /iron|helm|pot/.test(this.gear.head.def.id); this.msg(helm ? "A rock bounces off your helmet." : "A rock hits you on the head!", "bad"); this.hurtPlayer(helm ? 2 : dice(2, 6), "a falling rock"); }
+        break;
+      }
+      case "scroll of stinking cloud": {
+        const seen = L.monsters.filter((m) => m.hp > 0 && L.lit[L.idx(m.x, m.y)]);
+        const c = seen.sort((a, d) => cheb(a.x, a.y, p.x, p.y) - cheb(d.x, d.y, p.x, p.y))[0];
+        const at = c ? [c.x, c.y] : [p.x, p.y];
+        this.msg("A cloud of noxious gas billows out!");
+        this.emit({ t: "shatter", at, id: "potion of sickness", look: { hex: 0x80a040 } });
+        for (const m of L.monsters.slice()) if (m.hp > 0 && cheb(m.x, m.y, at[0], at[1]) <= 2) { this.hurtMonster(m, dice(2 + (b > 0 ? 2 : 0), 6), "killed"); if (m.hp > 0) m.flee = 6; }
+        if (cheb(p.x, p.y, at[0], at[1]) <= 2 && !this.has("breathing")) { this.msg("You cough and choke!", "bad"); this.hurtPlayer(this.poisonRes() ? 1 : rnd(8), "a stinking cloud"); }
+        break;
+      }
+      case "scroll of destroy armor": {
+        const worn = SLOTS_ARMOR.map((sl) => this.gear[sl]).filter(Boolean);
+        if (!worn.length) { this.msg("Your skin itches."); break; }
+        const a = this.gear.cloak || pick(worn);
+        if (p.conf) { a.buc = b < 0 ? "c" : "u"; this.msg(`Your ${a.def.name} glows purple for a moment.`); break; }
+        if (b < 0) { a.buc = "c"; a.bucKnown = true; this.msg(`Your ${a.def.name} feels tighter. It is cursed!`, "bad"); break; }
+        a.buc = "u"; this.unwearSilently(a); this.inv = this.inv.filter((o) => o !== a);
+        this.msg(`Your ${a.def.name} crumbles and turns to dust!`, "bad"); this.emit({ t: "gear" });
+        break;
+      }
+      case "scroll of amnesia": {
+        this.msg("Thinking of Maud you forget everything else.", "bad");
+        L.seen.fill(0);
+        const forget = [...this.known].filter((k) => UNIDENTIFIED.has(ITEM[k]?.cat) && k !== id);
+        for (const k of shuffle(forget).slice(0, b > 0 ? 1 : 3)) this.known.delete(k);
+        this.emit({ t: "map" });
+        break;
+      }
+      case "scroll of punishment":
+        if (b > 0) { this.msg("You feel guilty."); break; }
+        p.punished = true;
+        this.msg("You are being punished for your misbehavior! A heavy iron ball is chained to your leg.", "bad");
+        break;
       case "scroll of light": {
         for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) if (L.in(p.x + x, p.y + y) && x * x + y * y < 40) L.seen[L.idx(p.x + x, p.y + y)] = 1;
         this.msg("A lit field surrounds you!", "good");
@@ -614,6 +787,7 @@ export class Game {
 
   // Items with something left to learn: what they are, curse status or enchantment.
   identifiable() {
+    if (this.pickMode === "charge") return this.inv.filter((i) => i.def.cat === "wand" || (i.def.cat === "ring" && i.def.charged));
     return this.inv.filter((i) => i.def.cat !== "goal" && (!this.isKnown(i) || !i.bucKnown || (!i.enchKnown && (i.def.cat === "weapon" || i.def.cat === "armor" || i.def.charged))));
   }
   canIdentify(it) { return this.identifiable().includes(it); }
@@ -629,6 +803,16 @@ export class Game {
     if (!this.pendingIdentify) return false;
     const it = this.inv.find((i) => i.uid === uid);
     if (!it || !this.canIdentify(it)) return false;
+    if (this.pickMode === "charge") {
+      this.pendingIdentify = 0; this.pickMode = "identify";
+      const b = this.chargeBuc;
+      if (it.def.cat === "wand") {
+        if (b < 0) { it.charges = 0; this.msg(`Your ${this.baseName(it)} vibrates briefly. It seems empty.`, "bad"); }
+        else { it.charges += b > 0 ? 5 + rnd(5) : 3 + rnd(4); this.msg(`Your ${this.baseName(it)} glows blue for a moment.`, "good"); }
+      } else { it.ench += b < 0 ? -rnd(2) : b > 0 ? rnd(3) : 1; it.enchKnown = true; this.msg(`Your ${this.baseName(it)} spins ${b < 0 ? "counterclockwise" : "clockwise"} for a moment.`, b < 0 ? "bad" : "good"); }
+      this.emit({ t: "glow", color: b < 0 ? 0x202020 : 0x4080ff });
+      return true;
+    }
     this.identifyItem(it);
     this.pendingIdentify--;
     if (!this.identifiable().length) this.pendingIdentify = 0;
@@ -637,6 +821,7 @@ export class Game {
 
   // Escape: the scroll picks for you.
   identifyRandom() {
+    if (this.pickMode === "charge") { this.pendingIdentify = 0; this.pickMode = "identify"; this.msg("You feel charged up!", "good"); this.p.hp = Math.min(this.p.maxhp, this.p.hp + 5); return; }
     while (this.pendingIdentify > 0 && this.identifiable().length) this.identifyPick(pick(this.identifiable()).uid);
     this.pendingIdentify = 0;
   }
@@ -652,15 +837,372 @@ export class Game {
   }
 
   zap(it, dir) {
-    if (!dir) return false;
+    if (!dir && !it.def.nodir) return false;
     const p = this.p;
     if (it.charges <= 0) {
       if (rand() < 0.12) { this.msg("You wrest one last charge from the worn-out wand.", "hint"); }
       else { this.msg("Nothing happens.", ""); return true; }
     } else it.charges--;
-    this.identifyType(it.def.id);
-    this.ray(p, dir, it.def.ray, "P");
+    if (it.def.nodir) this.zapNodir(it);
+    else { if (it.def.ray !== "nothing" && it.def.ray !== "probe" && it.def.ray !== "open" && it.def.ray !== "lock") this.identifyType(it.def.id); this.ray(p, dir, it.def.ray, "P"); }
     if (it.charges <= 0 && rand() < 0.15) { this.msg("The wand turns to dust.", ""); this.removeOne(it); }
+    return true;
+  }
+
+  zapNodir(it) {
+    const p = this.p, L = this.level;
+    switch (it.def.nodir) {
+      case "light":
+        this.identifyType(it.def.id);
+        for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) if (L.in(p.x + x, p.y + y) && x * x + y * y < 40) L.seen[L.idx(p.x + x, p.y + y)] = 1;
+        for (const m of L.monsters) if (m.hp > 0 && cheb(m.x, m.y, p.x, p.y) <= 5 && /bat|gremlin|light/.test(m.def.n)) m.flee = 10;
+        this.msg("The cave is lit by a shimmering haze!", "good"); this.emit({ t: "burst", x: p.x, y: p.y, color: 0xfff0a0 }); this.emit({ t: "map" });
+        break;
+      case "create":
+        this.identifyType(it.def.id);
+        this.spawnRandomMonster(false, [p.x, p.y]); this.msg("You hear something appear next to you!", "bad");
+        break;
+      case "enlighten":
+        this.identifyType(it.def.id);
+        this.msg("You feel self-knowledgeable...", "good"); this.emit({ t: "journal" });
+        break;
+      case "detect": {
+        let n = 0;
+        for (const t of L.traps) if (!t.seen && cheb(t.x, t.y, p.x, p.y) <= 10) { this.discoverTrap(t); n++; }
+        if (n) this.identifyType(it.def.id);
+        this.msg(n ? "You sense hidden traps around you!" : "You feel nothing in particular.");
+        break;
+      }
+      case "wish":
+        this.identifyType(it.def.id);
+        this.pendingWish = true;
+        this.msg("You may wish for an object.", "good");
+        break;
+    }
+  }
+
+  // ------------------------------------------------------------ boxes ----
+  placeBox(x, y) {
+    const L = this.level, chest = rand() < 0.45;
+    const box = this.makeItem(ITEM[chest ? "chest" : "large box"], { buc: "u" });
+    box.contents = [];
+    const n = rn(chest ? 5 : 4) + (chest ? 1 : 0);
+    for (let i = 0; i < n; i++) box.contents.push(this.randomItem());
+    box.gold = rand() < 0.6 ? dice(this.depth + 2, chest ? 30 : 15) : 0;
+    box.locked = rand() < (chest ? 0.5 : 0.25);
+    box.trap = rand() < 0.08 + this.depth * 0.01 ? pick(["needle", "gas", "shock", "explode", "alarm"]) : null;
+    L.items.push({ x, y, item: box });
+    return box;
+  }
+  // Open the box at your feet (forcing the lock with your weapon if need be).
+  openBox(uid) {
+    const p = this.p, L = this.level;
+    if (this.has("levitation")) { this.msg("You can't reach the floor."); return false; }
+    const fi = this.floorHere().find((f) => f.item.def.container && (uid == null || f.item.uid === uid));
+    if (!fi) { this.msg("There is no box here."); return false; }
+    const box = fi.item, name = box.def.name;
+    if (box.opened) { this.msg(`The ${name} is empty.`); return false; }
+    if (fi.price) { this.msg("You'd better not open the shop's boxes."); return false; }
+    if (box.locked) {
+      box.lockKnown = true;
+      const w = this.gear.weapon;
+      if (!w || w.def.launcher || w.def.ammo) { this.msg(`The ${name} is locked. You need a weapon to force it (or kick it: walk away and use a wand of opening).`); box.forceTries = (box.forceTries || 0) + 1; return true; }
+      const blade = /dagger|knife|sword|saber|scimitar|katana|athame|tsurugi|axe/.test(w.def.id);
+      box.forceTries = (box.forceTries || 0) + 1;
+      this.emit({ t: "door", x: p.x, y: p.y, kind: blade ? "lock" : "kick" });
+      if (rand() < (blade ? 0.3 : 0.4) + p.abil * 0.04) {
+        box.locked = false;
+        this.msg(blade ? `You pry the ${name} open with your ${this.baseName(w)}.` : `You bash the ${name} open!`);
+        if (!blade) { const broke = box.contents.filter((c) => c.def.cat === "potion"); if (broke.length) { box.contents = box.contents.filter((c) => !broke.includes(c)); this.msg(`You hear ${broke.length > 1 ? "bottles" : "a bottle"} shatter inside.`); this.emit({ t: "shatter" }); } }
+      } else {
+        if (blade && w.ench <= 0 && w.def.id !== "katana" && rand() < 0.05) { this.inv = this.inv.filter((o) => o !== w); this.gear.weapon = null; this.msg(`Your ${this.baseName(w)} snaps!`, "bad"); return true; }
+        this.msg(blade ? `You try to pry the lock open with your ${this.baseName(w)}. It holds.` : `WHAMM! The ${name} holds.`);
+        return true;
+      }
+    }
+    if (box.trap) { this.boxTrap(box); box.trap = null; if (this.over) return true; }
+    box.opened = true;
+    this.emit({ t: "box", x: p.x, y: p.y });
+    if (box.gold) { p.gold += box.gold; this.msg(`You find ${box.gold} gold pieces.`, "gold"); this.emit({ t: "gold", amount: box.gold }); box.gold = 0; }
+    if (!box.contents.length) { if (!box.gold) this.msg(`You open the ${name}. It is empty.`); return true; }
+    this.msg(`You open the ${name}: ${box.contents.map((c) => this.itemName(c, true)).join(", ")}.`, "gold");
+    for (const c of box.contents) L.items.push({ x: p.x, y: p.y, item: c });
+    box.contents = [];
+    return true;
+  }
+  boxTrap(box) {
+    const p = this.p;
+    this.emit({ t: "trap", kind: box.trap, sprung: true });
+    switch (box.trap) {
+      case "needle":
+        this.msg("A tiny needle pricks your finger!", "bad");
+        if (!this.has("poisonres")) { p.hp -= rnd(6); this.msg("You feel weaker. The needle was poisoned!", "bad"); if (p.hp <= 0) this.die("a poisoned needle"); }
+        break;
+      case "gas": this.msg("A cloud of gas billows out of the box!", "bad"); if (!this.has("sleepres")) { p.para += rnd(4) + 1; this.msg("You fall asleep.", "bad"); } else p.conf += rnd(5); break;
+      case "shock": if (this.has("shockres")) this.msg("You feel a mild tingle."); else { p.hp -= dice(4, 4); this.msg("You are jolted by a surge of electricity!", "bad"); if (p.hp <= 0) this.die("a booby-trapped box"); } break;
+      case "explode": {
+        this.msg("KABOOM!! The box was booby-trapped!", "bad");
+        this.emit({ t: "burst", x: p.x, y: p.y, color: 0xff8030 });
+        box.contents = box.contents.filter(() => rand() < 0.3);
+        p.hp -= dice(6, 4); if (p.hp <= 0) this.die("an exploding chest");
+        break;
+      }
+      case "alarm": this.msg("You hear a loud alarm!", "bad"); for (const m of this.level.monsters) { m.asleep = false; m.mimic = false; } break;
+    }
+  }
+
+  // ------------------------------------------------------------ shops ----
+  static SHK_NAMES = ["Asidonhopo", "Izchak", "Njezjin", "Tsjernigof", "Ostraticky", "Kabalebo", "Enontekis", "Akalapi", "Sipaliwini", "Lebaksi", "Hebiwerie", "Ymla", "Gomel", "Nosalnef", "Tirebolu", "Brienne", "Yelpur", "Kerloch", "Faldan", "Mirosk"];
+  static SHOP_TYPES = [
+    { name: "general store", cats: null, w: 4 },
+    { name: "armor shop", cats: ["armor"], w: 2 },
+    { name: "weapon shop", cats: ["weapon"], w: 2 },
+    { name: "delicatessen", cats: ["food"], w: 1 },
+    { name: "jewelers", cats: ["ring", "amulet"], w: 1 },
+    { name: "rare books", cats: ["scroll"], w: 1 },
+    { name: "liquor emporium", cats: ["potion"], w: 1 },
+    { name: "quality apparel and accessories", cats: ["wand", "armor"], w: 1 },
+  ];
+  // A room with a single door becomes a shop with a shopkeeper by the door.
+  makeShop() {
+    const L = this.level;
+    const doorsOf = (ri) => { const out = []; for (let k = 0; k < L.tiles.length; k++) if (L.tiles[k] === DOOR && L.wallOf[k] === ri) out.push(k); return out; };
+    const cands = [];
+    L.rooms.forEach((r, ri) => {
+      if (r.w * r.h < 6 || r.w * r.h > 48) return;
+      const inside = (x, y) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
+      if (inside(...L.start) || inside(...L.stairs)) return;
+      const ds = doorsOf(ri);
+      if (ds.length === 1) cands.push({ r, ri, door: ds[0] });
+    });
+    if (!cands.length) return;
+    const { r, ri, door } = pick(cands);
+    const dx0 = door % L.w, dy0 = Math.floor(door / L.w);
+    // the tile just inside the door
+    let home = null;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = dx0 + dx, y = dy0 + dy; if (L.roomOf[L.idx(x, y)] === ri) home = [x, y]; }
+    if (!home) return;
+    const aside = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => [home[0] + dx, home[1] + dy]).find(([x, y]) => L.roomOf[L.idx(x, y)] === ri && cheb(x, y, dx0, dy0) === 2 || (L.roomOf[L.idx(x, y)] === ri && cheb(x, y, dx0, dy0) > 1)) || home;
+    const type = weighted(Game.SHOP_TYPES.map((t) => ({ ...t, prob: t.w })));
+    const shkName = pick(Game.SHK_NAMES);
+    const shop = { id: this.depth, room: ri, door: [dx0, dy0], home, aside, name: `${shkName}'s ${type.name}`, shk: shkName, angry: false, dead: false, greeted: false };
+    L.shop = shop;
+    L.doors[door] = 1; // an open door
+    r.lit = true;
+    // clear the room
+    const inShop = (x, y) => L.roomOf[L.idx(x, y)] === ri;
+    L.monsters = L.monsters.filter((m) => !inShop(m.x, m.y));
+    L.items = L.items.filter((f) => !inShop(f.x, f.y));
+    L.gold = L.gold.filter((g) => !inShop(g.x, g.y));
+    L.traps = (L.traps || []).filter((t) => !inShop(t.x, t.y));
+    // stock
+    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
+      if (!inShop(x, y) || (x === home[0] && y === home[1]) || (x === aside[0] && y === aside[1])) continue;
+      if (rand() < 0.12) continue;
+      let it;
+      for (let n = 0; n < 30; n++) { it = this.randomItem(); if (!type.cats || type.cats.includes(it.def.cat)) break; }
+      if (it.def.cat === "goal") continue;
+      L.items.push({ x, y, item: it, price: this.priceOf(it) });
+    }
+    // the shopkeeper
+    const def = { n: "shopkeeper", b: "humanoid", c: 0xc8a060, s: 1.05, lv: 12, sp: 18, ac: 0, at: [4, 4], fx: { weapon: true, hat: true, beard: true }, nocorpse: true };
+    const m = this.spawnMonster(def, ...home);
+    m.hp = m.maxhp = 60 + this.depth * 10;
+    m.peaceful = true; m.shk = true; m.shkName = shkName; m.gold = 300 + this.depth * 150;
+    m.asleep = false;
+  }
+  basePrice(it) {
+    const d = it.def;
+    if (d.cost) return d.cost;
+    switch (d.cat) {
+      case "weapon": return d.launcher ? 60 : d.ammo || d.thrown ? 4 : 10 + d.dmg[0] * d.dmg[1] * 3;
+      case "armor": return 10 + d.ac * 20 + (d.effect ? 120 : 0) + (d.scales ? 600 : 0);
+      case "ring": return /wish|conflict|free|levitation|regeneration|teleport control/.test(d.id) ? 300 : 150;
+      case "amulet": return d.effect === "lifesave" ? 300 : 150;
+      case "potion": return /full healing|gain level|gain ability/.test(d.id) ? 300 : /water|booze|fruit/.test(d.id) ? 50 : 100;
+      case "scroll": return /genocide|charging/.test(d.id) ? 300 : /identify/.test(d.id) ? 20 : 80;
+      case "wand": return /wish/.test(d.id) ? 500 : /death/.test(d.id) ? 500 : /light|nothing/.test(d.id) ? 100 : 175;
+      case "food": return Math.max(5, Math.round((d.nutrition || 100) / 20));
+      default: return 10;
+    }
+  }
+  // What the shopkeeper asks: more when you look like a tourist, less with a ring of adornment.
+  priceOf(it) {
+    let p = this.basePrice(it) * (it.qty || 1) + Math.max(0, it.ench) * 10;
+    if (this.p.lvl < 3) p *= 1.33;
+    if (this.has("adorn")) p *= 0.67;
+    return Math.max(1, Math.round(p));
+  }
+  shopAt(x, y) { const s = this.level.shop; return s && this.level.roomOf[this.level.idx(x, y)] === s.room ? s : null; }
+  shopkeeper() { return this.level.monsters.find((m) => m.shk && m.hp > 0); }
+  shopAngry(m) { return !m.peaceful || this.level.shop?.angry; }
+  unpaid() { return this.inv.filter((i) => i.unpaid); }
+  // Sell what you drop in a shop.
+  sell(fi) {
+    const s = this.shopAt(fi.x, fi.y), m = this.shopkeeper();
+    if (!s || !m || !m.peaceful || s.dead) return;
+    const it = fi.item;
+    if (it.def.corpse || it.def.container || it.def.cat === "goal") { this.msg(`${m.shkName} seems uninterested.`); return; }
+    let offer = Math.floor(this.basePrice(it) * (it.qty || 1) / (this.isKnown(it) ? 2 : 3));
+    if (it.buc === "c" && it.bucKnown) offer = Math.floor(offer / 2);
+    offer = Math.min(offer, m.gold);
+    if (offer <= 0) { this.msg(`${m.shkName} cannot pay you at present.`); return; }
+    m.gold -= offer; this.p.gold += offer;
+    fi.price = this.priceOf(it); fi.dropped = false;
+    this.msg(`${m.shkName} gives you ${offer} gold for your ${this.baseName(it)}.`, "gold");
+    this.emit({ t: "gold", amount: offer });
+  }
+  // Buy the item at your feet.
+  buy(uid) {
+    const fi = this.floorHere().find((f) => f.price && (uid == null || f.item.uid === uid));
+    const m = this.shopkeeper();
+    if (!fi || !m) { this.msg("There is nothing here for sale."); return false; }
+    if (!this.canCarry(fi.item)) { this.msg("Your backpack is full.", "bad"); return false; }
+    if (this.p.gold < fi.price) { this.msg(`${m.shkName}: "That costs ${fi.price} gold. Come back when you can afford it."`); return false; }
+    this.p.gold -= fi.price; m.gold += fi.price;
+    this.level.items = this.level.items.filter((o) => o !== fi);
+    this.addToInv(fi.item);
+    this.msg(`You buy ${this.itemName(fi.item, true)} for ${fi.price} gold. "Thank you for shopping at ${this.level.shop.name}!"`, "gold");
+    this.emit({ t: "gold", amount: -fi.price });
+    return true;
+  }
+  // Pay for everything unpaid you carry.
+  pay() {
+    const m = this.shopkeeper(), list = this.unpaid();
+    if (!m) { this.msg("There is nobody here to pay."); return false; }
+    if (this.level.shop?.angry || !m.peaceful) {
+      const due = 1000 + this.depth * 100;
+      if (this.p.gold >= due) { this.p.gold -= due; m.gold += due; m.peaceful = true; this.level.shop.angry = false; this.msg(`You give ${m.shkName} ${due} gold. ${m.shkName} calms down.`); return true; }
+      this.msg(`${m.shkName}: "You owe me ${due} gold, thief!"`, "bad"); return false;
+    }
+    if (!list.length) { this.msg(`You do not owe ${m.shkName} anything.`); return false; }
+    const total = list.reduce((s, i) => s + i.unpaid, 0);
+    if (this.p.gold < total) {
+      // pay what you can, cheapest first
+      let paid = 0;
+      for (const it of [...list].sort((a, b) => a.unpaid - b.unpaid)) if (this.p.gold >= it.unpaid) { this.p.gold -= it.unpaid; m.gold += it.unpaid; paid++; delete it.unpaid; }
+      this.msg(paid ? `You pay for ${paid} of the items. You still owe for ${this.unpaid().length}.` : `You don't have enough gold (${total} owed).`, paid ? "" : "bad");
+      return paid > 0;
+    }
+    this.p.gold -= total; m.gold += total;
+    for (const it of list) delete it.unpaid;
+    this.msg(`You pay ${total} gold. "Thank you for shopping at ${this.level.shop.name}!"`, "gold");
+    this.emit({ t: "gold", amount: -total });
+    return true;
+  }
+  // Greetings when you come in; robbery when you leave without paying.
+  shopStep() {
+    const s = this.level.shop, p = this.p;
+    if (!s || s.dead) return;
+    const m = this.shopkeeper(), here = this.shopAt(p.x, p.y);
+    if (here && !s.inside) {
+      s.inside = true;
+      if (m && m.peaceful) this.msg(`"Hello, ${this.char.name || "adventurer"}! Welcome to ${s.name}!"`);
+    } else if (!here && s.inside) {
+      s.inside = false;
+      const owed = this.unpaid();
+      if (owed.length && m && m.peaceful) {
+        const total = owed.reduce((a, i) => a + i.unpaid, 0);
+        for (const it of owed) delete it.unpaid;
+        this.msg(`You stole ${total} gold worth of merchandise.`, "bad");
+        this.angerShopkeeper(m);
+      } else if (owed.length) for (const it of owed) delete it.unpaid;
+    }
+  }
+  swapWithShopkeeper(m) {
+    const p = this.p;
+    if (this.unpaid().length && this.shopAt(p.x, p.y)) {
+      const total = this.unpaid().reduce((a, i) => a + i.unpaid, 0);
+      this.msg(`${m.shkName}: "Will you please pay the ${total} gold before leaving? (P)"`);
+      return;
+    }
+    const [ox, oy] = [p.x, p.y];
+    this.emit({ t: "move", who: m.uid, from: [m.x, m.y], to: [ox, oy] });
+    this.emit({ t: "move", who: "P", from: [ox, oy], to: [m.x, m.y] });
+    p.x = m.x; p.y = m.y; m.x = ox; m.y = oy;
+    this.msg(`You swap places with ${m.shkName}.`);
+    this.arrive();
+  }
+  shopkeeperTurn(m) {
+    const s = this.level.shop, p = this.p;
+    if (!s) return;
+    // stand in front of the door when you carry unpaid goods, step aside otherwise
+    const owes = this.unpaid().length && this.shopAt(p.x, p.y);
+    const near = this.shopAt(p.x, p.y) || cheb(p.x, p.y, ...s.door) <= 2;
+    const want = owes ? s.home : near ? s.aside : s.home;
+    if (m.x === want[0] && m.y === want[1]) return;
+    let best = null, bd = cheb(m.x, m.y, ...want);
+    for (const [dx, dy] of DIR8) {
+      const nx = m.x + dx, ny = m.y + dy;
+      if (!this.level.canStep(m.x, m.y, dx, dy) || this.occupied(nx, ny) || !this.shopAt(nx, ny)) continue;
+      const d = cheb(nx, ny, ...want);
+      if (d < bd) { bd = d; best = [nx, ny]; }
+    }
+    if (!best) return;
+    this.emit({ t: "move", who: m.uid, from: [m.x, m.y], to: best });
+    [m.x, m.y] = best;
+  }
+  angerShopkeeper(m) {
+    if (!m.peaceful && this.level.shop?.angry) return;
+    m.peaceful = false; m.aware = true; m.asleep = false;
+    if (this.level.shop) this.level.shop.angry = true;
+    this.msg(`${m.shkName} gets angry! "You thief!"`, "bad");
+  }
+  shopDoorBroken(x, y) {
+    const s = this.level.shop, m = this.shopkeeper();
+    if (!s || s.door[0] !== x || s.door[1] !== y || !m || !m.peaceful) return;
+    this.msg(`${m.shkName} shouts: "Who broke my door?! That will be 400 gold!"`, "bad");
+    if (this.p.gold >= 400) { this.p.gold -= 400; m.gold += 400; this.msg("You pay for the door."); } else this.angerShopkeeper(m);
+  }
+  shopkeeperDied(m) {
+    const s = this.level.shop, L = this.level;
+    if (!s) return;
+    s.dead = true;
+    for (const f of L.items) if (f.price) delete f.price;
+    for (const it of this.inv) delete it.unpaid;
+    if (m.gold) L.gold.push({ x: m.x, y: m.y, amount: m.gold });
+    this.msg(`${m.shkName}'s shop is yours for the taking.`, "gold");
+  }
+
+  // Wands of opening and locking act on the first door (and boxes) on their path.
+  doorRay(path, kind) {
+    const L = this.level;
+    this.emit({ t: "ray", kind: "magic", from: [this.p.x, this.p.y], path: path.slice(0, 1) });
+    for (const [x, y] of path) {
+      for (const fi of L.itemsAt(x, y)) if (fi.item.def.container && kind === "open" && fi.item.locked) { fi.item.locked = false; this.msg("Klick! A box unlocks."); this.identifyType("wand of opening"); return; }
+      if (L.tile(x, y) !== DOOR) continue;
+      const k = L.idx(x, y);
+      if (kind === "open") {
+        if (L.doors[k] === D_LOCKED) { L.doors[k] = D_CLOSED; this.msg("Klick! The door unlocks."); this.identifyType("wand of opening"); this.emit({ t: "door", x, y, kind: "unlock" }); return; }
+      } else {
+        if (L.monsterAt(x, y) || L.itemsAt(x, y).length || (this.p.x === x && this.p.y === y)) break;
+        const was = L.doors[k];
+        L.doors[k] = D_LOCKED;
+        this.msg(was === D_NONE || was === D_BROKEN ? "A door appears in the doorway and locks itself!" : "Klunk! The door closes and locks.");
+        this.identifyType("wand of locking"); this.emit({ t: "door", x, y, kind: "lock" }); this.updateFOV();
+        return;
+      }
+      break;
+    }
+    this.msg("Nothing seems to happen.");
+  }
+
+  // The wish choices: the best things in the game.
+  wishOptions() {
+    return ["gray dragon scale mail", "silver dragon scale mail", "amulet of life saving", "speed boots", "cloak of magic resistance", "gauntlets of power", "ring of free action", "potion of full healing", "wand of death", "scroll of genocide", "helm of telepathy", "amulet of reflection"];
+  }
+  grantWish(id) {
+    if (!this.pendingWish) return false;
+    this.pendingWish = false;
+    const def = ITEM[id];
+    if (!def) return false;
+    const it = this.makeItem(def, { buc: "b", ench: def.cat === "armor" ? 2 : undefined });
+    if (def.cat === "potion") it.qty = 2;
+    if (def.cat === "wand") it.charges = 3 + rn(3);
+    this.known.add(id); it.bucKnown = true; it.enchKnown = true;
+    const got = this.addToInv(it);
+    this.msg(`${this.itemName(got, true)} appears in your pack!`.replace(/^./, (c) => c.toUpperCase()), "good");
+    this.emit({ t: "glow", color: 0xffe080 });
     return true;
   }
 
@@ -677,6 +1219,15 @@ export class Game {
         if (kind === "dig") { L.tiles[L.idx(x, y)] = CORRIDOR; L.seen[L.idx(x, y)] = 1; path.push([x, y]); continue; }
         break;
       }
+      if (L.closedDoor(x, y) && kind !== "open" && kind !== "lock") {
+        if (kind === "dig" || kind === "force" || kind === "fire" || kind === "lightning") {
+          L.doors[L.idx(x, y)] = D_BROKEN;
+          if (L.seen[L.idx(x, y)]) this.msg(kind === "fire" ? "The door is consumed in flames!" : kind === "lightning" ? "The door splinters!" : "The door crashes open!");
+          this.emit({ t: "door", x, y, kind: "break" });
+          this.updateFOV();
+          if (kind !== "dig") { path.push([x, y]); break; }
+        } else { path.push([x, y]); break; }
+      }
       path.push([x, y]);
       const m = L.monsterAt(x, y);
       if (m && m !== by) hits.push(m);
@@ -685,10 +1236,25 @@ export class Game {
     }
     this.emit({ t: "ray", kind, from: [from.x, from.y], path });
     if (kind === "dig") { this.msg(path.length ? "You dig a tunnel through the rock." : "You dig a little hole."); this.emit({ t: "map" }); return; }
-    const name = { force: "force bolt", magic: "magic missile", fire: "bolt of fire", cold: "bolt of cold", lightning: "bolt of lightning", sleep: "sleep ray", slow: "ray", teleport: "ray" }[kind];
+    const name = { force: "force bolt", magic: "magic missile", fire: "bolt of fire", cold: "bolt of cold", lightning: "bolt of lightning", sleep: "sleep ray", acid: "blast of acid", poison: "blast of poison gas", death: "death ray" }[kind] || "ray";
+    if (["open", "lock"].includes(kind)) { this.doorRay(path, kind); return; }
+    const boost = by === "P" && this.has("brilliance") ? 4 : 0;
     for (const h of hits) {
       if (h === "P") {
-        let dmg = { magic: dice(2, 6), fire: dice(6, 6), cold: dice(6, 6), lightning: dice(6, 6) }[kind] || 0;
+        if (this.has("reflect") && ["magic", "fire", "cold", "lightning", "sleep", "acid", "poison", "death", "poly"].includes(kind)) {
+          this.msg(`The ${name} hits you! But it reflects off you!`, "good");
+          if (by !== "P" && by.hp > 0 && ["magic", "fire", "cold", "lightning", "acid", "poison"].includes(kind)) { this.msg(`The ${name} hits the ${by.def.n}!`); this.hurtMonster(by, dice(6, 6), kind === "fire" ? "burned" : "killed"); }
+          continue;
+        }
+        if (this.has("magicres") && ["magic", "death", "poly", "teleport"].includes(kind)) { this.msg(`The ${name} hits you! But you resist the magic.`, "good"); continue; }
+        if (kind === "death") { this.msg("The death ray hits you!", "bad"); this.die(by === "P" ? "your own wand of death" : `a ${by.def.n}'s death ray`); return; }
+        if (kind === "sleep") {
+          if (this.has("sleepres")) this.msg("The sleep ray hits you! You don't feel sleepy.");
+          else { p.para += rnd(10); this.msg("The sleep ray hits you! You fall asleep.", "bad"); }
+          continue;
+        }
+        if (kind === "poison" && this.has("breathing")) { this.msg("You hold your breath through the gas."); continue; }
+        let dmg = { magic: dice(2, 6), fire: dice(6, 6), cold: dice(6, 6), lightning: dice(6, 6), acid: dice(4, 6), poison: this.poisonRes() ? 0 : dice(3, 6) }[kind] || 0;
         if (kind === "fire" && this.has("fireres")) dmg = Math.ceil(dmg / 2);
         if (kind === "cold" && this.has("coldres")) dmg = Math.ceil(dmg / 4);
         if (kind === "lightning" && this.has("shockres")) dmg = Math.ceil(dmg / 4);
@@ -700,11 +1266,32 @@ export class Game {
       }
       const m = h;
       m.asleep = false; m.aware = true;
+      if (m.peaceful && by === "P" && !["probe", "nothing", "haste", "invis"].includes(kind)) this.provoke(m);
       switch (kind) {
-        case "force": this.msg(`Boing! The force bolt hits the ${m.def.n}.`); this.hurtMonster(m, dice(2, 12), "killed"); break;
-        case "magic": this.msg(`The magic missile hits the ${m.def.n}.`); this.hurtMonster(m, dice(2, 6), "killed"); break;
+        case "nothing": break;
+        case "probe": this.identifyType("wand of probing"); this.msg(`The ${m.def.n} has ${m.hp} of ${m.maxhp} hit points${m.carries ? ` and carries ${this.itemName(m.carries, true)}` : ""}.`); break;
+        case "undead":
+          if (this.mfx(m).undead || /zombie|mummy|lich|ghost|wraith|vampire|Hollow/.test(m.def.n)) { this.msg(`The ${m.def.n} shudders in dread!`); m.flee = 20; this.hurtMonster(m, dice(3, 6) + boost, "killed"); }
+          break;
+        case "invis": m.invis = true; this.msg(`The ${m.def.n} vanishes from sight!`); break;
+        case "haste": m.hasted = true; this.msg(`The ${m.def.n} is moving faster.`); break;
+        case "cancel": m.cancelled = true; this.msg(`The ${m.def.n} looks ordinary.`); break;
+        case "poly": {
+          const pool = MONSTERS.filter((o) => Math.abs(o.lv - m.def.lv) <= 4 && o !== m.def && !o.fx?.unique);
+          if (m.def.fx?.unique || m.shk || !pool.length) { this.msg(`The ${m.def.n} resists!`); break; }
+          const old = m.def.n; m.def = pick(pool); const r = m.hp / m.maxhp; m.maxhp = m.def.lv === 0 ? rnd(4) : dice(m.def.lv, 8); m.hp = Math.max(1, Math.round(m.maxhp * r));
+          this.msg(`The ${old} turns into ${/^[aeiou]/.test(m.def.n) ? "an" : "a"} ${m.def.n}!`); this.emit({ t: "poly", who: m.uid });
+          break;
+        }
+        case "death":
+          if (this.mfx(m).undead || /zombie|mummy|lich|ghost|wraith|vampire|Hollow|demon|golem/.test(m.def.n) || m.def.fx?.unique) this.msg(`The ${m.def.n} seems unharmed.`);
+          else { this.msg(`The death ray hits the ${m.def.n}.`); this.hurtMonster(m, m.hp + 1, "killed"); }
+          break;
+        case "acid": case "poison": this.hurtMonster(m, dice(4, 6), "killed"); break;
+        case "force": this.msg(`Boing! The force bolt hits the ${m.def.n}.`); this.hurtMonster(m, dice(2, 12) + boost, "killed"); break;
+        case "magic": this.msg(`The magic missile hits the ${m.def.n}.`); this.hurtMonster(m, dice(2, 6) + boost, "killed"); break;
         case "fire": case "cold": case "lightning":
-          this.msg(`The ${name} hits the ${m.def.n}.`); this.hurtMonster(m, dice(6, 6), kind === "fire" ? "burned" : "killed"); break;
+          this.msg(`The ${name} hits the ${m.def.n}.`); this.hurtMonster(m, dice(6, 6) + boost, kind === "fire" ? "burned" : "killed"); break;
         case "sleep": m.sleepT = 15 + rnd(20); this.msg(`The ${m.def.n} falls asleep.`); break;
         case "slow": m.slow = true; this.msg(`The ${m.def.n} seems to be moving slower.`); break;
         case "teleport": {
@@ -716,7 +1303,7 @@ export class Game {
       }
     }
     if (!hits.length && by === "P") {
-      this.msg(["force", "sleep", "slow", "teleport"].includes(kind) ? "Nothing seems to happen." : `The ${name} fizzles out against the rock.`);
+      this.msg(["force", "sleep", "slow", "teleport", "nothing", "probe", "undead", "invis", "haste", "cancel", "poly", "death"].includes(kind) ? "Nothing seems to happen." : `The ${name} fizzles out against the rock.`);
     }
   }
 
@@ -768,7 +1355,7 @@ export class Game {
     if (target) {
       const m = target;
       const w = d.cat === "weapon";
-      const tmp = 3 + this.ringBonus("accuracy") + p.abil + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown && !d.ammo ? 3 : 0) + (potion ? 4 : 0) + (this.has("thrower") ? 3 : 0) + (fired ? 4 + bow.ench + (this.has("archer") ? 3 : 0) : d.ammo ? -4 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
+      const tmp = 3 + this.ringBonus("accuracy") + p.abil + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown && !d.ammo ? 3 : 0) + (potion ? 4 : 0) + (this.has("thrower") ? 3 : 0) + (fired ? 4 + bow.ench + (bow.def.bonus || 0) + (this.has("archer") ? 3 : 0) : d.ammo ? -4 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
       hit = tmp > rnd(20);
       m.aware = true; m.asleep = false;
     }
@@ -778,7 +1365,7 @@ export class Game {
       const m = target;
       let dmg;
       if (d.cat === "weapon") {
-        dmg = fired ? dice(...d.dmg) + it.ench + this.ringBonus("damage") + (this.has("archer") ? 2 : 0)
+        dmg = fired ? dice(...d.dmg) + (d.dmgBonus || 0) + (bow.def.bonus || 0) + it.ench + this.ringBonus("damage") + (this.has("archer") ? 2 : 0)
           : d.ammo ? rnd(2)
           : d.thrown ? dice(...d.dmg) + it.ench + this.ringBonus("damage") + p.abil + (this.has("thrower") ? 2 : 0) : Math.ceil(dice(...d.dmg) / 2) + it.ench;
       } else dmg = rnd(2);
@@ -850,7 +1437,7 @@ export class Game {
     const a = this.corpseAge(it);
     return a < 50 ? "fresh" : a < 120 ? "stale" : "rotten";
   }
-  heavy(it) { return !!it.def.corpse && it.def.corpse.s > 1.05; }
+  heavy(it) { return !!it.def.container || (!!it.def.corpse && it.def.corpse.s > 1.05); }
   canCarry(it) {
     if (this.heavy(it)) return false;
     if (this.inv.length < MAX_INV) return true;
@@ -860,6 +1447,7 @@ export class Game {
 
   // Eat what lies at your feet (a corpse, usually).
   eatFloor(uid) {
+    if (this.has("levitation")) { this.msg("You can't reach the floor."); return false; }
     const fi = this.floorHere().find((f) => (uid == null || f.item.uid === uid) && f.item.def.cat === "food");
     if (!fi) { this.msg("There is nothing here to eat."); return false; }
     this.level.items = this.level.items.filter((o) => o !== fi);
@@ -870,13 +1458,15 @@ export class Game {
 
   // Pick something up from the floor.
   pickUp(uid) {
+    if (this.has("levitation")) { this.msg("You can't reach the floor."); return false; }
     const fi = this.floorHere().find((f) => uid == null || f.item.uid === uid);
     if (!fi) { this.msg("There is nothing here to pick up."); return false; }
     if (this.heavy(fi.item)) { this.msg(`The ${this.baseName(fi.item)} is too heavy to lift. You could eat it here, though.`); return false; }
     if (!this.canCarry(fi.item)) { this.msg(`Your backpack is full (${MAX_INV} things). Drop something first.`, "bad"); return false; }
     this.level.items = this.level.items.filter((o) => o !== fi);
+    if (fi.price) { fi.item.unpaid = fi.price; fi.item.shop = this.level.shop?.id; }
     this.addToInv(fi.item);
-    this.msg(`You pick up ${this.itemName(fi.item, true)}.`);
+    this.msg(`You pick up ${this.itemName(fi.item, true)}${fi.price ? ` (unpaid, ${fi.price} gold)` : ""}.`);
     if (fi.item.def.cat === "goal") this.win();
     return true;
   }
@@ -902,7 +1492,9 @@ export class Game {
     if ((race === "dwarf" && /dwarf/.test(n)) || (race === "gnome" && /gnome/.test(n)) || (race === "orc" && /orc/.test(n))) {
       this.msg("You cannibal! You will regret this!", "bad"); p.abil = Math.max(-3, p.abil - 1);
     } else this.msg(fx.poison ? `This ${n} corpse tastes terrible!` : `This ${n} corpse tastes ${rand() < 0.5 ? "okay" : "like chicken"}.`);
-    if (fx.acid) { this.msg("You have a very bad case of stomach acid.", "bad"); this.hurtPlayer(rnd(10), `an acidic ${n} corpse`, true); }
+    if (fx.acid) { this.msg("You have a very bad case of stomach acid.", "bad"); this.hurtPlayer(rnd(10), `an acidic ${n} corpse`, true); this.cureStoning("Your stomach burns."); }
+    if (/lizard|newt|gecko/.test(n) && this.p.stoned) this.cureStoning("You feel the stiffness leave you.");
+    if (fx.stone) { this.msg(`Tasting ${n} meat was not a good idea.`, "bad"); this.startStoning(`eating a ${n} corpse`); }
     if (fx.poison) {
       if (this.poisonRes()) this.msg("You seem unaffected by the poison.");
       else { this.msg("Ecch — that must have been poisonous!", "bad"); this.hurtPlayer(rnd(12), `a poisonous ${n} corpse`, true); if (rand() < 0.3) { p.abil = Math.max(-3, p.abil - 1); this.msg("You feel weaker.", "bad"); } }
@@ -952,6 +1544,7 @@ export class Game {
   // The hero steps onto a trap.
   springTrap(t) {
     const p = this.p, wasSeen = t.seen;
+    if (this.has("levitation") && ["pit", "bear trap", "trap door", "squeaky board", "land mine"].includes(t.kind)) { if (!wasSeen) this.discoverTrap(t, true); this.msg(`You float over the ${t.kind}.`); return; }
     if (wasSeen && t.kind !== "trap door" && t.kind !== "teleport trap" && rand() < 0.5) { this.msg(`You escape ${/^[aeiou]/.test(t.kind) ? "an" : "a"} ${t.kind}.`); return; }
     this.discoverTrap(t, true);
     this.emit({ t: "trap", x: t.x, y: t.y, sprung: true, kind: t.kind });
@@ -1044,12 +1637,21 @@ export class Game {
   attack(m) {
     const p = this.p, w = this.gear.weapon;
     if (m.flee && m.asleep) m.asleep = false;
-    const tmp = 3 + this.ringBonus("accuracy") + p.abil + m.def.ac + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0);
+    const tmp = 3 + this.ringBonus("accuracy") + p.abil + m.def.ac + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0);
+    if (m.mimic) {
+      m.mimic = false; m.asleep = false; m.aware = true;
+      this.msg(`Wait! That's a ${m.def.n}!`, "bad");
+      this.p.held = m.uid;
+      this.emit({ t: "attack", who: m.uid, to: [this.p.x, this.p.y] });
+      return;
+    }
     this.emit({ t: "attack", who: "P", to: [m.x, m.y] });
     m.asleep = false; m.aware = true;
+    if (m.peaceful) this.provoke(m);
     if (tmp > rnd(20)) {
-      let dmg = w ? dice(...w.def.dmg) + w.ench : rnd(2);
-      dmg += this.ringBonus("damage") + p.abil + (this.has("power") ? 3 : 0) + Math.floor(p.lvl / 4);
+      let dmg = w ? dice(...w.def.dmg) + (w.def.dmgBonus || 0) + w.ench : rnd(2);
+      dmg += this.ringBonus("damage") + this.ringBonus("strength") + p.abil + (this.has("power") ? 3 : 0) + Math.floor(p.lvl / 4);
+      if (p.confTouch > 0 && m.hp > dmg) { p.confTouch--; m.conf = 10 + rn(10); this.msg(`Your hands stop glowing. The ${m.def.n} appears confused.`); }
       dmg = Math.max(1, dmg);
       if (this.nutritionState() === "Weak") dmg = Math.max(1, dmg - 1);
       this.msg(`You hit the ${m.def.n}.`);
@@ -1062,8 +1664,16 @@ export class Game {
   }
 
   passive(m) {
-    const p = this.p, pas = m.def.fx?.passive;
+    const p = this.p, pas = this.mfx(m).passive;
     if (!pas) return;
+    const n = m.def.n;
+    if (pas === "fire" && rand() < 0.5) { this.msg(`You are suddenly very hot!`, "bad"); this.hurtPlayer(this.has("fireres") ? 0 : rnd(6), `a ${n}`); return; }
+    if (pas === "cold" && rand() < 0.5) { this.msg(`You are suddenly very cold!`, "bad"); this.hurtPlayer(this.has("coldres") ? 0 : rnd(6), `a ${n}`); return; }
+    if (pas === "shock" && rand() < 0.5) { this.msg(`You get zapped!`, "bad"); this.hurtPlayer(this.has("shockres") ? 0 : rnd(6), `a ${n}`); return; }
+    if (pas === "stone") {
+      if (!this.gear.weapon && !this.gear.gloves) { this.msg(`You hit the ${n} with your bare hands.`, "bad"); this.startStoning(`touching a ${n}`); }
+      return;
+    }
     if (pas === "paralyze") {
       if (m.def.b === "eye" && m.hp > 0 && !p.blind) {
         if (this.has("freeaction")) this.msg("You momentarily stiffen in the floating eye's gaze.");
@@ -1072,8 +1682,8 @@ export class Game {
         if (this.has("freeaction")) this.msg("You momentarily stiffen.");
         else { p.para += 2 + rnd(4); this.msg("You are frozen by the gelatinous cube!", "bad"); }
       }
-    } else if (pas === "acid" && rand() < 0.5) { this.msg("You are splashed by the acid blob's acid!", "bad"); this.hurtPlayer(rnd(4), "an acid blob"); }
-    else if (pas === "sting") { this.msg("You are stung by the yellow mold!", "bad"); this.hurtPlayer(rnd(4), "a yellow mold"); }
+    } else if (pas === "acid" && rand() < 0.5) { this.msg(`You are splashed by the ${n}'s acid!`, "bad"); this.hurtPlayer(rnd(4), `a ${n}`); }
+    else if (pas === "sting") { this.msg(`You are stung by the ${n}!`, "bad"); this.hurtPlayer(rnd(4), `a ${n}`); }
   }
 
   hurtMonster(m, dmg, verb) {
@@ -1084,6 +1694,15 @@ export class Game {
     else if (m.hp < m.maxhp / 4 && rand() < 0.3 && !m.def.fx?.unique) m.flee = 5 + rn(10);
   }
 
+  dropCorpse(m) {
+    const cfx = CORPSE_FX[m.def.n] || {};
+    if (cfx.none || m.def.fx?.nocorpse || m.shk) return;
+    if (m.def.s >= 1 || rand() < 0.6) {
+      const c = this.makeItem(corpseDef(m.def), { buc: "u" }); c.born = this.turn;
+      this.level.items.push({ x: m.x, y: m.y, item: c, dropped: true });
+    }
+  }
+
   killMonster(m, verb = "killed") {
     const p = this.p, L = this.level;
     m.hp = 0;
@@ -1092,11 +1711,8 @@ export class Game {
     this.emit({ t: "die", who: m.uid, n: m.def.n });
     const lv = m.def.lv;
     this.gainXp(1 + lv * lv + 4 * lv + (m.def.sp > 12 ? 5 : 0));
-    const cfx = CORPSE_FX[m.def.n] || {};
-    if (!cfx.none && (m.def.s >= 1 || rand() < 0.6)) {
-      const c = this.makeItem(corpseDef(m.def), { buc: "u" }); c.born = this.turn;
-      L.items.push({ x: m.x, y: m.y, item: c, dropped: true });
-    }
+    this.dropCorpse(m);
+    if (m.shk) this.shopkeeperDied(m);
     if (m.carries) { L.items.push({ x: m.x, y: m.y, item: m.carries }); this.msg("Something glitters where it fell...", "gold"); }
     this.deathDrops(m);
     if (p.held === m.uid) p.held = null;
@@ -1161,12 +1777,14 @@ export class Game {
 
   monsterHits(m) {
     const p = this.p;
-    const d = m.def, fx = d.fx || {};
+    const d = m.def, fx = this.mfx(m);
+    if (fx.explode) { this.explodeMonster(m); return; }
     this.emit({ t: "attack", who: m.uid, to: [p.x, p.y], n: m.def.n });
     let ac = this.ac();
     const acv = ac >= 0 ? ac : -rnd(-ac);
     let tmp = acv + 10 + d.lv;
     if (this.has("displace")) tmp -= 3;
+    if (this.has("invis") && !this.mfx(m).seeinv) tmp -= 3;
     if (p.para > 0) tmp += 4;
     if (tmp <= rnd(20)) { this.msg(`The ${d.n} misses.`); this.emit({ t: "miss", who: "P" }); return; }
     let dmg = d.at[0] ? dice(...d.at) : 0;
@@ -1180,14 +1798,82 @@ export class Game {
       m.x = tx; m.y = ty; m.flee = 30; this.emit({ t: "teleport", who: m.uid });
       return;
     }
-    this.msg(`The ${d.n} ${fx.weapon ? "swings at" : d.b === "humanoid" ? "hits" : "bites"} you!`, "bad");
+    if (fx.stealItem) {
+      const loot = this.inv.filter((i) => !i.worn && i.def.cat !== "goal");
+      if (loot.length) {
+        const it = pick(loot); this.inv = this.inv.filter((o) => o !== it);
+        this.emit({ t: "drop", uid: it.uid });
+        m.carries = it;
+        this.msg(`The ${d.n} stole ${this.itemName(it, true)}! The ${d.n} vanishes!`, "bad");
+        const [tx, ty] = this.level.randomFloor((x, y) => !this.occupied(x, y));
+        m.x = tx; m.y = ty; m.flee = 40; this.emit({ t: "teleport", who: m.uid });
+        return;
+      }
+    }
+    if (fx.rust) {
+      const metal = SLOTS_ARMOR.map((sl) => this.gear[sl]).filter((a) => a && /iron|mail|plate|helm|shoes|gauntlet|shield/.test(a.def.id) && !/mithril|leather|crystal|dragon|elven/.test(a.def.id));
+      if (metal.length) { const a = pick(metal); if (a.ench > -3) a.ench--; a.enchKnown = true; this.msg(`The ${d.n} touches you! Your ${a.def.name} rusts!`, "bad"); this.emit({ t: "gear" }); return; }
+    }
+    this.msg(`The ${d.n} ${fx.weapon ? "swings at" : d.b === "humanoid" ? "hits" : fx.stone ? "touches" : "bites"} you!`, "bad");
+    if (fx.el) {
+      const res = { fire: "fireres", cold: "coldres", shock: "shockres" }[fx.el];
+      if (res && this.has(res)) this.msg(`You are not harmed by the ${fx.el}.`);
+      else { dmg += rnd(6) + Math.floor(d.lv / 2); this.msg(fx.el === "fire" ? "You are on fire!" : fx.el === "cold" ? "You're covered in frost!" : fx.el === "shock" ? "You get zapped!" : "You are covered in acid! It burns!", "bad"); }
+      if (fx.el === "fire" && rand() < 0.3) this.burnScroll();
+    }
+    if (fx.para && rand() < 0.4) { if (this.has("freeaction")) this.msg("You momentarily stiffen."); else { p.para += rnd(4); this.msg("You are frozen!", "bad"); } }
+    if (fx.stone && rand() < 0.35 && !p.stoned) this.startStoning(`a ${d.n}`);
+    if (fx.blind && rand() < 0.4) { p.blind = Math.max(p.blind, 5 + rnd(10)); this.msg("You can't see!", "bad"); }
+    if (fx.conf && rand() < 0.4) { p.conf = Math.max(p.conf, 5 + rnd(6)); this.msg("You are confused by its gaze!", "bad"); }
+    if (fx.disease && rand() < 0.15 && !p.sick) { p.sick = 25; p.sickCause = `a ${d.n}'s disease`; this.msg("You feel very sick.", "bad"); }
     if (fx.poison && rand() < 0.25) {
       if (this.poisonRes()) this.msg("The poison doesn't seem to affect you.");
       else { this.msg("You feel very sick!", "bad"); dmg += rnd(6); }
     }
-    if (fx.sleep && rand() < 0.33 && !this.has("freeaction")) { p.para += rnd(5); this.msg("You suddenly fall asleep!", "bad"); }
+    if (fx.sleep && rand() < 0.33 && !this.has("freeaction") && !this.has("sleepres")) { p.para += rnd(5); this.msg("You suddenly fall asleep!", "bad"); }
     if (fx.drain && rand() < 0.3) this.loseLevel();
     this.hurtPlayer(dmg, `a ${d.n}`);
+  }
+
+  // A cockatrice's touch: five turns to find a cure (an acidic or lizard corpse).
+  startStoning(cause) {
+    const p = this.p;
+    if (p.stoned) return;
+    p.stoned = 6; p.stoneCause = cause;
+    this.msg("You are slowing down. You need a cure, fast!", "bad");
+  }
+  cureStoning(how) { if (this.p.stoned) { this.p.stoned = 0; this.msg(`${how} You feel limber!`, "good"); } }
+
+  // A random unprotected scroll goes up in flames.
+  burnScroll() {
+    const sc = this.inv.filter((i) => i.def.cat === "scroll");
+    if (!sc.length) return;
+    const it = pick(sc);
+    this.msg(`Your ${it.qty > 1 ? this.plural(this.baseName(it)) + " catch" : this.baseName(it) + " catches"} fire and burn${it.qty > 1 ? "" : "s"}!`, "bad");
+    this.removeOne(it);
+  }
+
+  // Spheres and gas spores burst: hurts everything next to them.
+  explodeMonster(m) {
+    const p = this.p, L = this.level, kind = this.mfx(m).explode, n = m.def.n;
+    m.hp = 0;
+    this.emit({ t: "die", who: m.uid, n });
+    this.emit({ t: "burst", x: m.x, y: m.y, color: { fire: 0xff6020, cold: 0xa0e0ff, shock: 0xf0f0ff, blind: 0xfff080, boom: 0xa0a0a0 }[kind] || 0xffffff });
+    L.monsters = L.monsters.filter((o) => o !== m);
+    const near = cheb(m.x, m.y, p.x, p.y) <= 1;
+    if (kind === "blind") { if (near && !p.blind) { p.blind = 10 + rnd(30); this.msg(`The ${n} explodes! You are blinded by a blast of light!`, "bad"); } return; }
+    this.msg(`The ${n} explodes!`, "bad");
+    if (kind === "boom") this.emit({ t: "trap", x: m.x, y: m.y, sprung: true, kind: "land mine" });
+    const res = { fire: "fireres", cold: "coldres", shock: "shockres" }[kind];
+    if (near) this.hurtPlayer(res && this.has(res) ? 0 : dice(4, 6), `a ${n}'s explosion`);
+    for (const o of L.monsters.slice()) if (o.hp > 0 && cheb(o.x, o.y, m.x, m.y) <= 1) this.hurtMonster(o, dice(4, 6), "killed");
+  }
+
+  // A peaceful monster is attacked and turns on you.
+  provoke(m) {
+    m.peaceful = false; m.aware = true;
+    if (m.shk) this.angerShopkeeper(m);
+    else this.msg(`You anger the ${m.def.n}!`, "bad");
   }
 
   die(cause) {
@@ -1203,7 +1889,7 @@ export class Game {
     p.hp = 0;
     this.over = true;
     this.deathReason = `killed by ${cause}`;
-    if (cause.startsWith("starv") || cause.startsWith("strang") || cause.startsWith("died")) this.deathReason = cause;
+    if (/^(starv|strang|died|turned)/.test(cause)) this.deathReason = cause;
     this.msg(`You die... (${this.deathReason})`, "bad");
     this.emit({ t: "dead" });
   }
@@ -1225,7 +1911,7 @@ export class Game {
 
   // ---------------------------------------------------------- monsters ----
   monsterTurn(m, distMap) {
-    const p = this.p, L = this.level, d = m.def, fx = d.fx || {};
+    const p = this.p, L = this.level, d = m.def, fx = this.mfx(m);
     if (m.hp <= 0) return;
     if (fx.regen && m.hp < m.maxhp) m.hp++;
     if (m.sleepT > 0) { m.sleepT--; return; }
@@ -1234,10 +1920,35 @@ export class Game {
     if (m.blindT > 0) { m.blindT--; m.aware = false; }
     const dist = cheb(m.x, m.y, p.x, p.y);
     const sees = !!L.lit[L.idx(m.x, m.y)] && !(m.blindT > 0);
+    if (this.has("aggravate")) { m.asleep = false; m.aware = true; }
+    if (m.mimic) { if (dist === 1 && rand() < 0.15) { m.mimic = false; m.asleep = false; this.msg(`The chest grows teeth! It's a ${d.n}!`, "bad"); } return; }
     if (m.asleep) {
-      if (sees && dist <= 6 && rand() < 0.25) m.asleep = false; else return;
+      if (sees && dist <= 6 && rand() < (this.has("stealth") ? 0.04 : 0.25)) m.asleep = false; else return;
     }
+    if (m.peaceful) { if (m.shk) this.shopkeeperTurn(m, distMap); else if (rand() < 0.5) this.stepMonster(m, () => rand()); return; }
     if (sees) m.aware = true;
+    if (fx.teleport && rand() < 0.08) {
+      const [tx, ty] = L.randomFloor((x2, y2) => !this.occupied(x2, y2));
+      if (sees) this.msg(`The ${d.n} vanishes!`);
+      m.x = tx; m.y = ty; this.emit({ t: "teleport", who: m.uid }); return;
+    }
+    if (fx.summon && m.aware && sees && rand() < 0.04) {
+      this.msg(`The ${d.n} gestures, and something answers its call!`, "bad");
+      const pool = MONSTERS.filter((o) => o.b === d.b && o.lv < d.lv && o.lv >= d.lv - 6);
+      if (pool.length) { const free = DIR8.map(([dx, dy]) => [m.x + dx, m.y + dy]).filter(([x, y]) => L.open(x, y) && !this.occupied(x, y)); if (free.length) this.spawnMonster(pick(pool), ...pick(free)).aware = true; }
+      return;
+    }
+    if (this.has("conflict") && cheb(m.x, m.y, p.x, p.y) <= 6 && rand() < 0.5) {
+      const foe = L.monsters.find((o) => o !== m && o.hp > 0 && cheb(o.x, o.y, m.x, m.y) === 1);
+      if (foe) {
+        const dmg = d.at[0] ? dice(...d.at) : 1;
+        if (L.lit[L.idx(m.x, m.y)]) this.msg(`The ${d.n} attacks the ${foe.def.n}!`);
+        this.emit({ t: "attack", who: m.uid, to: [foe.x, foe.y], n: d.n });
+        foe.hp -= dmg; this.emit({ t: "hurt", who: foe.uid, amount: dmg, n: foe.def.n });
+        if (foe.hp <= 0) { foe.hp = 0; this.msg(`The ${foe.def.n} is killed!`); this.emit({ t: "die", who: foe.uid, n: foe.def.n }); this.dropCorpse(foe); L.monsters = L.monsters.filter((o) => o !== foe); }
+        return;
+      }
+    }
     if (d.sp === 0) return;
 
     if (m.flee > 0) {
@@ -1271,19 +1982,35 @@ export class Game {
     }
   }
 
+  // Hands open doors; giants and the like break locked ones; amorphous things ooze under.
+  monsterOpens(m, state) {
+    const d = m.def;
+    if (state === D_LOCKED) return d.s >= 1.3 && d.b === "humanoid";
+    return d.b === "humanoid" || d.b === "ghost" || d.b === "blob" || d.b === "vortex" || d.b === "elemental";
+  }
+
   stepMonster(m, score) {
     const L = this.level;
     let best = null, bestS = -Infinity;
     const cur = score(m.x, m.y);
     for (const [dx, dy] of DIR8) {
       const nx = m.x + dx, ny = m.y + dy;
-      if (!L.canStep(m.x, m.y, dx, dy) || this.occupied(nx, ny)) continue;
+      if (!L.canStep(m.x, m.y, dx, dy, true) || this.occupied(nx, ny)) continue;
+      if (L.closedDoor(nx, ny) && !this.monsterOpens(m, L.door(nx, ny))) continue;
       if (this.trapAt(nx, ny) && rand() < 0.8) continue; // monsters mostly know their traps
       const s = score(nx, ny);
       if (s > bestS) { bestS = s; best = [dx, dy]; }
     }
     if (!best || bestS < cur) return;
     const [dx, dy] = best;
+    if (L.closedDoor(m.x + dx, m.y + dy)) {
+      // opening (or smashing) the door takes its move
+      const k = L.idx(m.x + dx, m.y + dy), seen = L.lit[k];
+      if (L.doors[k] === D_LOCKED) { L.doors[k] = D_BROKEN; if (seen) this.msg(`The ${m.def.n} smashes down a door!`); this.emit({ t: "door", x: m.x + dx, y: m.y + dy, kind: "break" }); }
+      else { L.doors[k] = D_OPEN; if (seen) this.msg(`The ${m.def.n} opens a door.`); this.emit({ t: "door", x: m.x + dx, y: m.y + dy, kind: "open" }); }
+      this.updateFOV();
+      return;
+    }
     this.emit({ t: "move", who: m.uid, from: [m.x, m.y], to: [m.x + dx, m.y + dy] });
     m.faced = [dx, dy];
     m.x += dx; m.y += dy;
@@ -1334,6 +2061,14 @@ export class Game {
       if (p.strangle) this.msg(`You find it hard to breathe. (${p.strangle})`, "bad");
       if (p.strangle === 0 && this.gear.amulet?.def.effect === "strangle") { this.die("strangled by an amulet"); return; }
     }
+    if (p.stoned > 0) {
+      p.stoned--;
+      const say = ["", "You are a statue.", "You are turning to stone.", "Your limbs have turned to stone.", "Your limbs are stiffening.", "You are slowing down."][p.stoned];
+      if (p.stoned === 0) { this.die(`turned to stone by ${p.stoneCause}`); return; }
+      if (say) this.msg(say, "bad");
+    }
+    if (this.has("restful") && rand() < 0.01 && !this.has("sleepres") && !p.para) { p.para += rnd(6); this.msg("You fall asleep.", "bad"); }
+    if (this.has("fumble") && rand() < 0.03 && !p.para) { p.para += 1; this.msg("You trip over something.", "bad"); }
     if (this.has("teleportitis") && rand() < 0.02) {
       const r = [this.gear.ringL, this.gear.ringR].find((i) => i?.def.effect === "teleportitis");
       this.teleportPlayer(); if (r) this.identifyType(r.def.id);
