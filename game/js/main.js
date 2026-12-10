@@ -97,6 +97,25 @@ function playSound(e) {
   }
 }
 
+function canAct() { return started && !autoplay && !game.over && game.p.para <= 0 && !journalOpen && !game.pendingWish; }
+
+function useCard(uid, dir) {
+  const it = game.inv.find((i) => i.uid === uid);
+  if (!it) return;
+  if (it.def.cat === "wand" && !dir && !it.def.nodir) {
+    pendingWand = uid;
+    document.body.classList.add("picking");
+    view.setDirPicker(true);
+    ui.setPrompt(`Zap the ${game.baseName(it)}: choose a direction (WASD / QEZX), Esc to cancel`);
+    return;
+  }
+  if (it.def.ammo && game.gear.weapon?.def.launcher === it.def.ammo && !dir) { fire(uid); return; }
+  const consumed = ["potion", "scroll", "food"].includes(it.def.cat) || (it.def.cat === "wand");
+  if (consumed) ui.flyCard(uid, "use");
+  game.act("use", uid, dir);
+  after();
+}
+
 function throwCard(uid, dir) {
   cancelThrow();
   if (!game.inv.find((i) => i.uid === uid)) return;
@@ -174,7 +193,7 @@ function updateIdentifyPrompt() {
   const n = game.pendingIdentify;
   if (n > 0) {
     identifyPrompt = true;
-    ui.setPrompt(`Identify: click ${n === 1 ? "the item" : n + " items"} you want to know more about (glowing cards). Esc lets the scroll choose.`);
+    ui.setPrompt(game.pickMode === "charge" ? "Charging: click the wand or ring you want to charge (glowing cards)." : `Identify: click ${n === 1 ? "the item" : n + " items"} you want to know more about (glowing cards). Esc lets the scroll choose.`);
   } else if (identifyPrompt) { identifyPrompt = false; ui.setPrompt(""); }
 }
 
