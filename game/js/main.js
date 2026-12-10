@@ -14,12 +14,16 @@ const bot = new Bot();
 window.__game = game; window.__view = view; // handy for debugging in the console
 let started = autoplay;
 let pendingWand = null;   // uid of a wand waiting for a direction
+let pendingThrow = null;  // "card" while choosing what to throw, else the uid waiting for a direction
 let endShown = false, endTimer = 0;
 let botTimer = 0, botPending = null;
 let paraTimer = 0;
 
 const ui = new UI({
-  useCard: (uid) => { if (canAct()) useCard(uid); },
+  useCard: (uid) => { if (!canAct()) return; if (pendingThrow === "card") chooseThrow(uid); else useCard(uid); },
+  throwCard: (uid, dir) => { if (canAct()) throwCard(uid, dir); },
+  throwDir: (x, y) => view.dirToward(x, y),
+  aim: (dir) => view.setDirPicker(!!dir, dir),
   dropCard: (uid) => { if (canAct()) { ui.flyCard(uid, "drop"); game.act("drop", uid); after(); } },
   equipTo: (uid, slot) => { if (canAct()) { skipFly = uid; game.act("equipTo", uid, slot); after(); skipFly = null; } },
   canAct: () => canAct(),
@@ -43,6 +47,37 @@ function useCard(uid, dir) {
   if (consumed) ui.flyCard(uid, "use");
   game.act("use", uid, dir);
   after();
+}
+
+function throwCard(uid, dir) {
+  cancelThrow();
+  if (!game.inv.find((i) => i.uid === uid)) return;
+  ui.flyCard(uid, "throw");
+  game.act("throw", uid, dir);
+  after();
+}
+
+function startThrow() {
+  cancelWand();
+  pendingThrow = "card";
+  document.body.classList.add("picking");
+  ui.setPrompt("Throw: pick a card from your backpack (click or 1–0), Esc to cancel");
+}
+
+function chooseThrow(uid) {
+  const it = game.inv.find((i) => i.uid === uid);
+  if (!it) return;
+  pendingThrow = uid;
+  view.setDirPicker(true, null, 0xffb040);
+  ui.setPrompt(`Throw the ${game.baseName(it)}: choose a direction (WASD / QEZX), Esc to cancel`);
+}
+
+function cancelThrow() {
+  if (pendingThrow === null) return;
+  pendingThrow = null;
+  document.body.classList.remove("picking");
+  view.setDirPicker(false);
+  ui.setPrompt("");
 }
 
 function cancelWand() {
@@ -83,7 +118,7 @@ function restart() {
   game.reset();
   bot.reset();
   endShown = false; endTimer = 0;
-  cancelWand();
+  cancelWand(); cancelThrow();
   ui.showOverlay("end", false);
   after();
 }
@@ -100,6 +135,14 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (game.p.para > 0) return;
+  if (pendingThrow !== null) {
+    if (k === "escape" || (k === "t" && pendingThrow === "card")) { cancelThrow(); return; }
+    if (pendingThrow === "card") {
+      if (/^[0-9]$/.test(k)) { const it = ui.sortedInv(game)[(parseInt(k, 10) + 9) % 10]; if (it) chooseThrow(it.uid); }
+    } else if (DIRS[k]) throwCard(pendingThrow, DIRS[k]);
+    return;
+  }
+  if (k === "t") { startThrow(); return; }
   if (pendingWand) {
     if (k === "escape") { cancelWand(); return; }
     if (DIRS[k]) { const uid = pendingWand; cancelWand(); useCard(uid, DIRS[k]); }
@@ -131,14 +174,15 @@ function botTick() {
     const a = botPending; botPending = null; ui.hover = null;
     if (a.kind === "use") { const it = game.inv.find((i) => i.uid === a.uid); if (it && ["potion", "scroll", "food", "wand"].includes(it.def.cat)) ui.flyCard(a.uid, "use"); game.act("use", a.uid, a.dir); }
     if (a.kind === "drop") { ui.flyCard(a.uid, "drop"); game.act("drop", a.uid); }
+    if (a.kind === "throw") { ui.flyCard(a.uid, "throw"); game.act("throw", a.uid, a.dir); }
     if (a.kind === "pick") game.identifyPick(a.uid);
     after();
     return 0.25;
   }
   const a = bot.decide(game);
-  if (a.kind === "use" || a.kind === "drop" || a.kind === "pick") {
+  if (a.kind === "use" || a.kind === "drop" || a.kind === "pick" || a.kind === "throw") {
     botPending = a; ui.hover = a.uid; ui.layout();
-    if (a.dir) { view.setDirPicker(true); setTimeout(() => view.setDirPicker(false), 450); }
+    if (a.dir) { view.setDirPicker(true, a.kind === "throw" ? a.dir : null); setTimeout(() => view.setDirPicker(false), 450); }
     return 0.55;
   }
   if (a.kind === "move") game.act("move", a.dx, a.dy);

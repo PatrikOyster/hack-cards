@@ -34,7 +34,7 @@
   <div id="eq-preview" class="card preview"></div>
 
   <div id="rightcol">
-    <canvas id="minimap" width="184" height="120"></canvas>
+    <canvas id="minimap" width="224" height="136"></canvas>
     <div id="inventory" class="side-panel">
       <div class="inv-title">Backpack <span id="inv-count">0</span></div>
       <div id="inv-list"></div>
@@ -42,14 +42,14 @@
   </div>
   <div id="messages"></div>
   <div id="prompt"></div>
-  <div id="help">WASD + QEZX move/attack · Space wait · Enter descend · 1–0 or click: use a backpack card · drag it onto your equipment to put it on, into the cave to drop it · wheel: zoom</div>
+  <div id="help">WASD + QEZX move/attack · Space wait · Enter descend · 1–0 or click: use a backpack card · drag it onto your equipment to put it on, next to you to drop it, farther out to throw it (or T) · wheel: zoom</div>
   <div id="autoplay-tag">AUTOPLAY</div>
 
   <div id="loading" class="overlay show"><div class="panel"><h1>Hack Cards</h1><p>Lighting the torches…</p></div></div>
   <div id="start" class="overlay">
     <div class="panel">
       <h1>Hack Cards</h1>
-      <p class="sub">Delve twelve cave levels deep and take the Ember Crown from the Hollow King.</p>
+      <p class="sub">Delve twelve dungeon levels deep and take the Ember Crown from the Hollow King.</p>
       <div class="keys">
         <div class="pad">
           <span>Q</span><span>W</span><span>E</span>
@@ -59,6 +59,7 @@
         <ul>
           <li><b>Move</b> with WASD, <b>diagonally</b> with Q E Z X. Walk into monsters to fight.</li>
           <li>Everything you pick up becomes a <b>card</b> in your backpack (right). Click it (or press 1–0) to use it. <b>Drag</b> gear onto your equipment (left) to put it on or swap it.</li>
+          <li><b>Throw</b> by dragging a card out into the dungeon, away from your hero (or press <b>T</b>). Daggers and spears fly true; flasks shatter on whatever they hit.</li>
           <li>Potions, scrolls, rings and wands are <b>unknown</b> until you try them.</li>
           <li><b>Space</b> waits a turn, <b>Enter</b> takes the stairs down. Keep an eye on your hunger.</li>
         </ul>

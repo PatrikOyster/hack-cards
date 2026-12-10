@@ -4,7 +4,7 @@ import {
   MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
   makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle,
 } from "./data.js";
-import { Level, computeFOV, DIR8, FLOOR, STAIRS, WALL } from "./dungeon.js";
+import { Level, computeFOV, DIR8, FLOOR, STAIRS, WALL, CORRIDOR } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
 const cheb = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
@@ -101,7 +101,7 @@ export class Game {
     this.equip(this.inv.find((i) => i.def.id === "leather armor"), true);
     this.addToInv(this.makeItem(weighted(ITEMS.filter((i) => i.cat === "potion" && !i.bad))), true);
     this.addToInv(this.makeItem(weighted(ITEMS.filter((i) => i.cat === "scroll" && !i.bad))), true);
-    this.msg("You enter the caves in search of the Ember Crown. Good luck!", "good");
+    this.msg("You enter the dungeon in search of the Ember Crown. Good luck!", "good");
     this.updateFOV();
   }
 
@@ -229,7 +229,7 @@ export class Game {
     const d = it.def, known = this.isKnown(it);
     let stat = "", desc = known ? (DESCRIPTIONS[d.id] || "") : UNKNOWN_HINT[d.cat];
     let action = { weapon: "Wield", armor: "Wear", ring: "Put on", amulet: "Put on", potion: "Drink", scroll: "Read", wand: "Zap", food: "Eat", goal: "" }[d.cat];
-    if (d.cat === "weapon") { stat = `${d.dmg[0]}d${d.dmg[1]}${it.enchKnown && it.ench ? (it.ench > 0 ? "+" : "") + it.ench : ""}`; desc = `A weapon. Damage ${stat}.`; }
+    if (d.cat === "weapon") { stat = `${d.dmg[0]}d${d.dmg[1]}${it.enchKnown && it.ench ? (it.ench > 0 ? "+" : "") + it.ench : ""}`; desc = `A weapon. Damage ${stat}.` + (d.thrown ? " Made for throwing." : ""); }
     if (d.cat === "armor") { const ac = d.ac + (it.enchKnown ? it.ench : 0); stat = `AC ${ac}`; desc = `Armor for your ${d.slot}. Protects ${ac}.` + (d.effect === "speed" ? " Makes you fast." : d.effect === "power" ? " Makes you hit much harder." : d.effect === "displace" ? " Monsters miss you more." : ""); }
     if (d.cat === "wand" && known) stat = `${it.charges} ch`;
     if (d.cat === "food") {
@@ -627,7 +627,7 @@ export class Game {
       x += dx; y += dy;
       if (!L.in(x, y) || x <= 0 || y <= 0 || x >= L.w - 1 || y >= L.h - 1) break;
       if (L.tile(x, y) === WALL) {
-        if (kind === "dig") { L.tiles[L.idx(x, y)] = FLOOR; L.seen[L.idx(x, y)] = 1; path.push([x, y]); continue; }
+        if (kind === "dig") { L.tiles[L.idx(x, y)] = CORRIDOR; L.seen[L.idx(x, y)] = 1; path.push([x, y]); continue; }
         break;
       }
       path.push([x, y]);
@@ -669,6 +669,109 @@ export class Game {
     if (!hits.length && by === "P") {
       this.msg(["force", "sleep", "slow", "teleport"].includes(kind) ? "Nothing seems to happen." : `The ${name} fizzles out against the rock.`);
     }
+  }
+
+  // ------------------------------------------------------------ throwing ----
+  // Throw one of an item in direction dir. Weapons hurt what they hit; flasks shatter.
+  throw(uid, dir) {
+    if (!dir) return false;
+    const p = this.p, L = this.level;
+    const src = this.inv.find((i) => i.uid === uid);
+    if (!src) return false;
+    if (src.worn && src.buc === "c") { src.bucKnown = true; this.msg(`You can't. Your ${this.baseName(src)} is cursed!`, "bad"); return false; }
+    if (src.def.cat === "goal") { this.msg("You would never throw away the Ember Crown!"); return false; }
+    // split one off a stack
+    let it = src;
+    if (src.qty > 1) { src.qty--; it = { ...src, uid: uidCounter++, qty: 1, worn: null }; }
+    else { this.unwearSilently(src); this.inv = this.inv.filter((o) => o !== src); }
+    this.emit({ t: "cardThrow", uid: src.uid });
+    let [dx, dy] = dir;
+    if (p.conf > 0 && rand() < 0.4) [dx, dy] = pick(DIR8);
+    p.faced = [dx, dy];
+    const d = it.def, potion = d.cat === "potion";
+    const range = d.thrown ? 9 : d.cat === "weapon" ? (d.big ? 4 : 6) : 7;
+    const path = [];
+    let x = p.x, y = p.y, target = null;
+    for (let i = 0; i < range; i++) {
+      if (!L.canStep(x, y, dx, dy)) break;
+      x += dx; y += dy; path.push([x, y]);
+      const m = L.monsterAt(x, y);
+      if (m) { target = m; break; }
+    }
+    const end = path.length ? path[path.length - 1] : [p.x, p.y];
+    this.msg(`You throw ${this.itemName(it, true)}.`);
+    let hit = false;
+    if (target) {
+      const m = target;
+      const w = d.cat === "weapon";
+      const tmp = 3 + this.ringBonus("accuracy") + p.abil + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown ? 3 : 0) + (potion ? 4 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
+      hit = tmp > rnd(20);
+      m.aware = true; m.asleep = false;
+    }
+    this.emit({ t: "throw", uid: it.uid, item: it, from: [p.x, p.y], path, hit, shatter: potion });
+    if (potion) { this.shatter(it, end, hit ? target : null); return true; }
+    if (target && hit) {
+      const m = target;
+      let dmg;
+      if (d.cat === "weapon") {
+        dmg = d.thrown ? dice(...d.dmg) + it.ench + this.ringBonus("damage") + p.abil : Math.ceil(dice(...d.dmg) / 2) + it.ench;
+      } else dmg = rnd(2);
+      this.msg(`The ${this.baseName(it)} hits the ${m.def.n}.`);
+      this.hurtMonster(m, Math.max(1, dmg), "killed");
+    } else if (target) {
+      this.msg(`The ${this.baseName(it)} misses the ${target.def.n}.`);
+      this.emit({ t: "miss", who: target.uid });
+    }
+    L.items.push({ x: end[0], y: end[1], item: it, dropped: true });
+    return true;
+  }
+
+  // A flask breaks at `at`, splashing monster m (if it hit one); vapours reach the hero nearby.
+  shatter(it, at, m) {
+    const p = this.p, id = it.def.id, b = it.buc === "b" ? 1 : it.buc === "c" ? -1 : 0;
+    const [x, y] = at;
+    this.emit({ t: "shatter", at, id, look: this.looks[id] });
+    let seen = false;
+    if (m) {
+      const n = m.def.n;
+      this.msg(`The flask crashes on the ${n}'s head and breaks into shards.`);
+      this.hurtMonster(m, 1, "killed");
+      if (m.hp > 0) {
+        seen = true;
+        switch (id) {
+          case "potion of healing": case "potion of extra healing": case "potion of full healing":
+            m.hp = m.maxhp; this.msg(`The ${n} looks sound and hale.`); this.emit({ t: "heal", who: m.uid }); break;
+          case "potion of gain level": m.maxhp += 8; m.hp += 8; this.msg(`The ${n} looks more experienced!`, "bad"); break;
+          case "potion of speed": m.slow = false; m.hasted = true; this.msg(`The ${n} seems to be moving faster.`, "bad"); break;
+          case "potion of sickness":
+            if (m.def.fx?.poison || m.def.b === "blob" || m.def.b === "fungus") { this.msg(`The ${n} looks unharmed.`); seen = false; }
+            else { this.msg(`The ${n} looks rather ill.`); this.hurtMonster(m, Math.max(1, Math.floor(m.hp / 2)) + (b < 0 ? 2 : 0), "killed"); }
+            break;
+          case "potion of confusion": case "potion of booze": m.conf = 10 + rn(10); this.msg(`The ${n} looks confused.`); break;
+          case "potion of blindness": m.blindT = 30 + rn(30); m.aware = false; this.msg(`The ${n} is blinded by the flash!`); break;
+          case "potion of sleeping": m.sleepT = 12 + rnd(12); m.aware = false; this.msg(`The ${n} falls asleep.`); break;
+          case "potion of water": this.msg(`The ${n} gets wet.`); seen = false; break;
+          default: this.msg(`The ${n} looks unharmed.`); seen = false;
+        }
+      }
+    } else {
+      this.msg("The flask shatters.");
+    }
+    // vapours
+    if (cheb(x, y, p.x, p.y) <= 1) {
+      let felt = true;
+      switch (id) {
+        case "potion of healing": case "potion of extra healing": case "potion of full healing": this.heal(1); this.msg("You feel a little better.", "good"); break;
+        case "potion of confusion": case "potion of booze": p.conf += rnd(5); this.msg("You feel somewhat dizzy.", "bad"); break;
+        case "potion of blindness": p.blind += rnd(5); this.msg("It suddenly gets dark.", "bad"); break;
+        case "potion of sleeping": if (this.has("freeaction")) this.msg("You yawn."); else { p.para += rnd(4); this.msg("You feel rather tired.", "bad"); } break;
+        case "potion of speed": p.fast += rnd(5); this.msg("Your knees seem more flexible now."); break;
+        default: felt = false;
+      }
+      if (felt) seen = true;
+      else this.msg("You smell a peculiar odor...");
+    }
+    if (seen && this.identifyType(id)) this.msg(`(That was ${this.itemName({ ...it, qty: 1 }, true)}.)`, "ident");
   }
 
   teleportPlayer() {
@@ -841,8 +944,10 @@ export class Game {
     if (m.hp <= 0) return;
     if (fx.regen && m.hp < m.maxhp) m.hp++;
     if (m.sleepT > 0) { m.sleepT--; return; }
+    if (m.conf > 0) { m.conf--; if (rand() < 0.6) { this.stepMonster(m, () => rand()); return; } }
+    if (m.blindT > 0) { m.blindT--; m.aware = false; }
     const dist = cheb(m.x, m.y, p.x, p.y);
-    const sees = !!L.lit[L.idx(m.x, m.y)];
+    const sees = !!L.lit[L.idx(m.x, m.y)] && !(m.blindT > 0);
     if (m.asleep) {
       if (sees && dist <= 6 && rand() < 0.25) m.asleep = false; else return;
     }
@@ -854,7 +959,7 @@ export class Game {
       this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]);
       return;
     }
-    const adjacent = dist === 1 && L.canStep(m.x, m.y, Math.sign(p.x - m.x), Math.sign(p.y - m.y));
+    const adjacent = dist === 1 && (!(m.blindT > 0) || rand() < 0.5) && L.canStep(m.x, m.y, Math.sign(p.x - m.x), Math.sign(p.y - m.y));
     if (adjacent && (d.at[0] || fx.sticky)) {
       if (fx.erratic && rand() < 0.3) { this.stepMonster(m, () => rand()); return; }
       m.faced = [p.x - m.x, p.y - m.y];
@@ -906,7 +1011,7 @@ export class Game {
     const ps = this.speed();
     for (const m of L.monsters.slice()) {
       if (m.hp <= 0) continue;
-      const sp = (m.slow ? m.def.sp / 2 : m.def.sp);
+      const sp = (m.slow ? m.def.sp / 2 : m.def.sp) * (m.hasted ? 1.5 : 1);
       m.energy += (sp * 12) / ps;
       let guard = 0;
       while (m.energy >= 12 && guard++ < 4 && !this.over) {
@@ -955,6 +1060,16 @@ export class Game {
   updateFOV() {
     const L = this.level, p = this.p;
     computeFOV(L, p.x, p.y, p.blind ? 1 : 7, L.lit);
+    if (!p.blind) {
+      // lit rooms can be seen from afar, as far as the line of sight goes
+      const far = new Uint8Array(L.lit.length);
+      computeFOV(L, p.x, p.y, 40, far);
+      for (let k = 0; k < far.length; k++) {
+        if (!far[k] || L.lit[k]) continue;
+        const r = L.roomOf[k] >= 0 ? L.roomOf[k] : L.wallOf[k];
+        if (r >= 0 && L.rooms[r].lit) L.lit[k] = 1;
+      }
+    }
     for (let k = 0; k < L.lit.length; k++) if (L.lit[k]) L.seen[k] = 1;
   }
 }

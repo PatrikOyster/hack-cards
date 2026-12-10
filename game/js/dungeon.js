@@ -1,20 +1,24 @@
-// Cave levels (cellular automata) and field of view (recursive shadowcasting).
-import { rand, rn } from "./data.js";
+// Dungeon levels: rooms joined by corridors, and field of view (shadowcasting).
+import { rand, rn, shuffle } from "./data.js";
 
-export const WALL = 0, FLOOR = 1, STAIRS = 2;
-export const W = 46, H = 30;
+export const WALL = 0, FLOOR = 1, STAIRS = 2, DOOR = 3, CORRIDOR = 4;
+export const W = 56, H = 34;
 
 export const DIRS = {
   w: [0, -1], s: [0, 1], a: [-1, 0], d: [1, 0],
   q: [-1, -1], e: [1, -1], z: [-1, 1], x: [1, 1],
 };
 export const DIR8 = Object.values(DIRS);
+const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 export class Level {
   constructor(depth) {
     this.depth = depth;
     this.w = W; this.h = H;
     this.tiles = new Uint8Array(W * H);
+    this.roomOf = new Int16Array(W * H).fill(-1); // room interior
+    this.wallOf = new Int16Array(W * H).fill(-1); // room wall ring (and its doors)
+    this.rooms = [];                              // { x, y, w, h, lit }
     this.seen = new Uint8Array(W * H);   // explored
     this.lit = new Uint8Array(W * H);    // visible this turn
     this.items = [];                     // { x, y, item }
@@ -28,12 +32,18 @@ export class Level {
   open(x, y) { return this.tile(x, y) !== WALL; }
   monsterAt(x, y) { return this.monsters.find((m) => m.x === x && m.y === y && m.hp > 0); }
   itemsAt(x, y) { return this.items.filter((i) => i.x === x && i.y === y); }
-  // Diagonal steps may not squeeze between two rock corners.
+  // The room a tile belongs to (its floor, walls or doorways), or -1.
+  roomAt(x, y) { if (!this.in(x, y)) return -1; const k = this.idx(x, y); return this.roomOf[k] >= 0 ? this.roomOf[k] : this.wallOf[k]; }
+  // No diagonal squeezing between rock corners, and no diagonal moves through doorways.
   canStep(x, y, dx, dy) {
     if (!this.open(x + dx, y + dy)) return false;
-    if (dx && dy && !this.open(x + dx, y) && !this.open(x, y + dy)) return false;
+    if (dx && dy) {
+      if (!this.open(x + dx, y) && !this.open(x, y + dy)) return false;
+      if (this.tile(x, y) === DOOR || this.tile(x + dx, y + dy) === DOOR) return false;
+    }
     return true;
   }
+  // A random room floor tile.
   randomFloor(pred = () => true) {
     for (let n = 0; n < 5000; n++) {
       const x = rn(this.w), y = rn(this.h);
@@ -59,61 +69,99 @@ export class Level {
 }
 
 function generate(L) {
-  for (let attempt = 0; attempt < 50; attempt++) {
-    const t = L.tiles;
-    for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
-      const edge = x < 1 || y < 1 || x >= L.w - 1 || y >= L.h - 1;
-      t[L.idx(x, y)] = edge || rand() < 0.45 ? WALL : FLOOR;
-    }
-    const step = (birthAlone) => {
-      const n = new Uint8Array(t);
-      for (let y = 1; y < L.h - 1; y++) for (let x = 1; x < L.w - 1; x++) {
-        let walls = 0, walls2 = 0;
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
-          const w = L.tile(x + dx, y + dy) === WALL ? 1 : 0;
-          if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) walls += w;
-          walls2 += w;
-        }
-        n[L.idx(x, y)] = walls >= 5 || (birthAlone && walls2 <= 2) ? WALL : FLOOR;
+  for (let attempt = 0; attempt < 80; attempt++) {
+    L.tiles.fill(WALL); L.roomOf.fill(-1); L.wallOf.fill(-1); L.rooms = [];
+    // rooms
+    const want = 7 + rn(4);
+    for (let tries = 0; tries < 400 && L.rooms.length < want; tries++) {
+      const w = 4 + rn(7), h = 3 + rn(4);
+      const x = 2 + rn(L.w - w - 4), y = 2 + rn(L.h - h - 4);
+      // keep two tiles of rock between rooms (walls plus a gap)
+      if (L.rooms.some((r) => x - 3 < r.x + r.w && x + w + 3 > r.x && y - 3 < r.y + r.h && y + h + 3 > r.y)) continue;
+      const lit = rand() < (L.depth <= 3 ? 0.9 : Math.max(0.45, 0.85 - L.depth * 0.03));
+      const id = L.rooms.length;
+      L.rooms.push({ x, y, w, h, lit, id });
+      for (let yy = y - 1; yy <= y + h; yy++) for (let xx = x - 1; xx <= x + w; xx++) {
+        const k = L.idx(xx, yy);
+        if (xx >= x && xx < x + w && yy >= y && yy < y + h) { L.tiles[k] = FLOOR; L.roomOf[k] = id; }
+        else L.wallOf[k] = id;
       }
-      t.set(n);
-    };
-    for (let i = 0; i < 4; i++) step(true);
-    for (let i = 0; i < 3; i++) step(false);
-
-    // keep the largest connected cave
-    const region = new Int32Array(L.w * L.h).fill(-1);
-    let best = -1, bestSize = 0, id = 0;
-    for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
-      if (t[L.idx(x, y)] !== FLOOR || region[L.idx(x, y)] >= 0) continue;
-      const q = [[x, y]]; region[L.idx(x, y)] = id;
-      for (let h = 0; h < q.length; h++) {
-        const [cx, cy] = q[h];
-        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-          const nx = cx + dx, ny = cy + dy, k = L.idx(nx, ny);
-          if (L.tile(nx, ny) === FLOOR && region[k] < 0) { region[k] = id; q.push([nx, ny]); }
-        }
-      }
-      if (q.length > bestSize) { bestSize = q.length; best = id; }
-      id++;
     }
-    if (bestSize < L.w * L.h * 0.38) continue;
-    for (let k = 0; k < t.length; k++) if (t[k] === FLOOR && region[k] !== best) t[k] = WALL;
+    if (L.rooms.length < 6) continue;
 
-    // start and stairs far apart
-    L.start = L.randomFloor();
-    const d = L.distances(...L.start);
-    let far = 0, fk = 0;
-    for (let k = 0; k < d.length; k++) if (d[k] > far && t[k] === FLOOR) { far = d[k]; fk = k; }
-    if (far < 18) continue;
-    // pick something 70-100% of the way, so it isn't always in the farthest corner
-    const cands = [];
-    for (let k = 0; k < d.length; k++) if (t[k] === FLOOR && d[k] >= far * 0.7) cands.push(k);
-    const sk = cands.length ? cands[rn(cands.length)] : fk;
-    L.stairs = [sk % L.w, Math.floor(sk / L.w)];
-    t[sk] = STAIRS;
+    // corridors: join rooms left to right, then a few extra loops
+    const order = L.rooms.slice().sort((a, b) => a.x + a.w / 2 - (b.x + b.w / 2));
+    const links = [];
+    for (let i = 1; i < order.length; i++) links.push([order[i - 1], order[i]]);
+    for (let i = 0; i < 2 + rn(3); i++) { const a = order[rn(order.length)], b = order[rn(order.length)]; if (a !== b) links.push([a, b]); }
+    for (const [a, b] of links) connect(L, a, b);
+
+    // everything reachable?
+    const r0 = L.rooms[0];
+    const d = L.distances(r0.x, r0.y);
+    if (L.rooms.some((r) => d[L.idx(r.x, r.y)] < 0)) continue;
+
+    // start in one room, stairs in the room farthest away
+    const startRoom = L.rooms[rn(L.rooms.length)];
+    L.start = [startRoom.x + rn(startRoom.w), startRoom.y + rn(startRoom.h)];
+    const ds = L.distances(...L.start);
+    let far = null, fd = -1;
+    for (const r of L.rooms) { const v = ds[L.idx(r.x + (r.w >> 1), r.y + (r.h >> 1))]; if (r !== startRoom && v > fd) { fd = v; far = r; } }
+    L.stairs = [far.x + rn(far.w), far.y + rn(far.h)];
+    L.tiles[L.idx(...L.stairs)] = STAIRS;
     return;
   }
+}
+
+// Carve a corridor between two rooms, from a doorway in each.
+function connect(L, a, b) {
+  const da = doorway(L, a, b), db = doorway(L, b, a);
+  if (!da || !db) return false;
+  // breadth-first search through rock (corridors may be reused, rooms avoided)
+  const [sx, sy] = da.out, [tx, ty] = db.out;
+  const prev = new Int32Array(L.w * L.h).fill(-2);
+  const start = L.idx(sx, sy), goal = L.idx(tx, ty);
+  const q = [start]; prev[start] = -1;
+  for (let h = 0; h < q.length && prev[goal] === -2; h++) {
+    const k = q[h], cx = k % L.w, cy = (k / L.w) | 0;
+    // a little randomness so corridors wiggle instead of hugging one axis
+    for (const [dx, dy] of shuffle(DIR4.slice())) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 1 || ny < 1 || nx >= L.w - 1 || ny >= L.h - 1) continue;
+      const nk = L.idx(nx, ny);
+      if (prev[nk] !== -2 || L.roomOf[nk] >= 0 || L.wallOf[nk] >= 0) continue;
+      prev[nk] = k; q.push(nk);
+    }
+  }
+  if (prev[goal] === -2) return false;
+  for (let k = goal; k !== -1; k = prev[k]) L.tiles[k] = CORRIDOR;
+  for (const dw of [da, db]) L.tiles[L.idx(...dw.door)] = DOOR;
+  return true;
+}
+
+// A doorway on the side of room r facing room o, with the rock tile outside it.
+function doorway(L, r, o) {
+  const cx = r.x + r.w / 2, cy = r.y + r.h / 2, ox = o.x + o.w / 2, oy = o.y + o.h / 2;
+  const sides = Math.abs(ox - cx) > Math.abs(oy - cy) ? [ox > cx ? "e" : "w", oy > cy ? "s" : "n"] : [oy > cy ? "s" : "n", ox > cx ? "e" : "w"];
+  sides.push(...["n", "s", "e", "w"].filter((s) => !sides.includes(s)));
+  for (const side of sides) {
+    for (let t = 0; t < 6; t++) {
+      let door, out;
+      if (side === "e" || side === "w") {
+        const y = r.y + rn(r.h), x = side === "e" ? r.x + r.w : r.x - 1;
+        door = [x, y]; out = [x + (side === "e" ? 1 : -1), y];
+      } else {
+        const x = r.x + rn(r.w), y = side === "s" ? r.y + r.h : r.y - 1;
+        door = [x, y]; out = [x, y + (side === "s" ? 1 : -1)];
+      }
+      const [ox2, oy2] = out;
+      if (ox2 < 1 || oy2 < 1 || ox2 >= L.w - 1 || oy2 >= L.h - 1) continue;
+      const ok = L.wallOf[L.idx(ox2, oy2)] < 0 && L.roomOf[L.idx(ox2, oy2)] < 0;
+      // reuse an existing doorway on that wall if one is right there
+      if (ok) return { door, out };
+    }
+  }
+  return null;
 }
 
 // Recursive shadowcasting: marks visible tiles in `out` (Uint8Array).

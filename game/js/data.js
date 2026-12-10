@@ -91,7 +91,7 @@ export const MAX_DEPTH = 12;
 // prob: relative chance within its category.
 export const ITEMS = [
   // weapons: dmg [dice, sides]
-  { id: "dagger", cat: "weapon", name: "dagger", dmg: [1, 4], prob: 8, shape: "dagger" },
+  { id: "dagger", cat: "weapon", name: "dagger", dmg: [1, 4], prob: 8, shape: "dagger", thrown: true },
   { id: "short sword", cat: "weapon", name: "short sword", dmg: [1, 6], prob: 8, shape: "sword", len: 0.7 },
   { id: "long sword", cat: "weapon", name: "long sword", dmg: [1, 8], prob: 6, shape: "sword", len: 0.95 },
   { id: "two-handed sword", cat: "weapon", name: "two-handed sword", dmg: [1, 12], prob: 3, shape: "sword", len: 1.25 },
@@ -100,7 +100,7 @@ export const ITEMS = [
   { id: "mace", cat: "weapon", name: "mace", dmg: [2, 3], prob: 6, shape: "mace" },
   { id: "morning star", cat: "weapon", name: "morning star", dmg: [2, 4], prob: 4, shape: "mace", spiky: true },
   { id: "war hammer", cat: "weapon", name: "war hammer", dmg: [1, 7], prob: 4, shape: "hammer" },
-  { id: "spear", cat: "weapon", name: "spear", dmg: [1, 8], prob: 5, shape: "spear" },
+  { id: "spear", cat: "weapon", name: "spear", dmg: [1, 8], prob: 5, shape: "spear", thrown: true },
   { id: "quarterstaff", cat: "weapon", name: "quarterstaff", dmg: [1, 6], prob: 4, shape: "staff" },
   { id: "katana", cat: "weapon", name: "katana", dmg: [1, 10], prob: 2, shape: "sword", len: 1.05, curved: true },
 

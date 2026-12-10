@@ -63,6 +63,20 @@ export class Bot {
       if (wand) return { kind: "use", uid: wand.uid, dir: [Math.sign(dx), Math.sign(dy)] };
     }
 
+    // throw daggers, spears and nasty flasks at monsters coming down a clear line
+    const clear = (m, dx, dy) => { let x = p.x, y = p.y; while (x !== m.x || y !== m.y) { if (!L.canStep(x, y, dx, dy)) return false; x += dx; y += dy; if ((x !== m.x || y !== m.y) && L.monsterAt(x, y)) return false; } return true; };
+    for (const m of visible) {
+      const dx = m.x - p.x, dy = m.y - p.y, d = cheb(m.x, m.y, p.x, p.y);
+      if (d < 2 || d > 6 || isEye(m) || m.def.sp === 0) continue;
+      if (!(dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy))) continue;
+      const dir = [Math.sign(dx), Math.sign(dy)];
+      if (!clear(m, ...dir)) continue;
+      const flask = m.def.lv >= 2 && !m.sleepT && find((i) => i.def.cat === "potion" && game.isKnown(i) && ["potion of sleeping", "potion of confusion", "potion of blindness", "potion of sickness"].includes(i.def.id));
+      if (flask) return { kind: "throw", uid: flask.uid, dir };
+      const missile = find((i) => i.def.cat === "weapon" && i.def.thrown && !i.worn);
+      if (missile) return { kind: "throw", uid: missile.uid, dir };
+    }
+
     // gear up when nothing is next to us
     if (!adjacent.length) {
       const g = game.gear;

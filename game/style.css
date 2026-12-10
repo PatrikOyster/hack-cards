@@ -252,6 +252,11 @@ body.drag-from-slot #inv-list::before {
   content: "DROP"; position: absolute; left: 50%; top: 45%; transform: translateX(-50%) rotate(-8deg);
   padding: 4px 12px; border-radius: 8px; background: #8a1c1c; border: 2px solid #ff8a7a; font-weight: 900; letter-spacing: 2px;
 }
+.card.dragghost.tothrow { transform: translate(-50%, -60%) rotate(-14deg) scale(.6); filter: drop-shadow(0 0 18px rgba(255, 170, 60, .9)); }
+.card.dragghost.tothrow::after {
+  content: "THROW"; position: absolute; left: 50%; top: 45%; transform: translateX(-50%) rotate(14deg);
+  padding: 4px 12px; border-radius: 8px; background: #9a5a10; border: 2px solid #ffc070; font-weight: 900; letter-spacing: 2px;
+}
 .card.flyer { position: fixed; bottom: auto; z-index: 60; pointer-events: none; transition: none; }
 .card.preview { position: fixed; bottom: auto; z-index: 30; pointer-events: none; opacity: 0; transition: opacity .15s; transform: none; }
 .card.preview.show { opacity: 1; }

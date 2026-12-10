@@ -1,7 +1,7 @@
 // DOM interface: the backpack list, equipment panel, HUD, messages, minimap, overlays.
 import { itemIcon } from "./view.js";
 import { CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH } from "./data.js";
-import { WALL, STAIRS } from "./dungeon.js";
+import { WALL, STAIRS, DOOR, CORRIDOR } from "./dungeon.js";
 
 const CAT_ORDER = ["goal", "weapon", "armor", "ring", "amulet", "wand", "potion", "scroll", "food"];
 const $ = (id) => document.getElementById(id);
@@ -222,6 +222,8 @@ export class UI {
     for (const el of Object.values(this.slotEls)) el.classList.toggle("over", target.slot === el.dataset.slot);
     $("inventory").classList.toggle("over", target.kind === "pack" && !!d.fromSlot);
     d.ghost.classList.toggle("todrop", target.kind === "drop");
+    d.ghost.classList.toggle("tothrow", target.kind === "throw");
+    this.h.aim?.(target.kind === "throw" ? target.dir : null);
     d.ghost.classList.toggle("toslot", target.kind === "slot" && this.slotEls[target.slot].classList.contains("valid"));
   }
 
@@ -231,7 +233,9 @@ export class UI {
     if (slotEl) return { kind: "slot", slot: slotEl.dataset.slot };
     if (el?.closest("#equip") || el?.closest("#hud")) return { kind: "panel" };
     if (el?.closest("#rightcol")) return { kind: "pack" };
-    return { kind: "drop" };
+    // out in the dungeon: near the hero drops it, farther away throws it that way
+    const dir = this.h.throwDir?.(e.clientX, e.clientY);
+    return dir ? { kind: "throw", dir } : { kind: "drop" };
   }
 
   dragEnd(e) {
@@ -249,6 +253,7 @@ export class UI {
     if (t.kind === "slot") { if (t.slot !== d.fromSlot) this.h.equipTo(d.uid, t.slot); }
     else if (t.kind === "panel") { if (!d.fromSlot) this.h.useCard(d.uid); }
     else if (t.kind === "pack") { if (d.fromSlot) this.h.useCard(d.uid); }
+    else if (t.kind === "throw") this.h.throwCard(d.uid, t.dir);
     else this.h.dropCard(d.uid);
   }
 
@@ -256,6 +261,7 @@ export class UI {
 
   dragCleanup(d) {
     d.ghost?.remove();
+    this.h.aim?.(null);
     document.body.classList.remove("dragging", "drag-from-slot");
     $("inventory").classList.remove("over");
     for (const el of Object.values(this.slotEls)) el.classList.remove("valid", "over");
@@ -293,7 +299,9 @@ export class UI {
     document.body.append(g);
     const w = g.offsetWidth, h = g.offsetHeight;
     g.style.left = r.left - w * 0.6 + "px"; g.style.top = r.top + r.height / 2 - h / 2 + "px";
-    const frames = kind === "drop"
+    const frames = kind === "throw"
+      ? [{ transform: "scale(.5) rotate(0)", opacity: 0 }, { transform: "scale(.9) rotate(4deg)", opacity: 1, offset: 0.25 }, { transform: "translate(-260px, -60px) scale(.3) rotate(40deg)", opacity: 0 }]
+      : kind === "drop"
       ? [{ transform: "scale(.5) rotate(0)", opacity: 0 }, { transform: "scale(.9) rotate(-4deg)", opacity: 1, offset: 0.25 }, { transform: "translate(-80px, 220px) scale(.5) rotate(-30deg)", opacity: 0 }]
       : [{ transform: "scale(.5)", opacity: 0 }, { transform: "translate(-40px, -10px) scale(1)", opacity: 1, offset: 0.3 }, { transform: "translate(-120px, -10px) scale(1.05)", opacity: 1, filter: "brightness(1.8)", offset: 0.6 }, { transform: "translate(-200px, -40px) scale(.4)", opacity: 0 }];
     g.animate(frames, { duration: 800, easing: "ease-out" }).onfinish = () => g.remove();
@@ -353,7 +361,7 @@ export class UI {
       if (!L.seen[k]) continue;
       const t = L.tiles[k];
       if (t === WALL) continue;
-      ctx.fillStyle = t === STAIRS ? "#ff9a40" : L.lit[k] ? "#8a7a66" : "#4a4250";
+      ctx.fillStyle = t === STAIRS ? "#ff9a40" : t === DOOR ? "#b0702a" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
       ctx.fillRect(x * s, y * s, s, s);
     }
     for (const it of L.items) if (L.seen[L.idx(it.x, it.y)]) { ctx.fillStyle = it.item.def.cat === "goal" ? "#ff4020" : "#7ad0ff"; ctx.fillRect(it.x * s + 1, it.y * s + 1, 2, 2); }

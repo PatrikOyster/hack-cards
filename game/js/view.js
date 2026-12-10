@@ -1,7 +1,7 @@
 // three.js view: the cave, the hero, monsters, items and effects.
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { WALL, STAIRS, DIR8 } from "./dungeon.js";
+import { WALL, STAIRS, DIR8, DOOR, CORRIDOR } from "./dungeon.js";
 import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, mat } from "./models.js";
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpC = new THREE.Color();
@@ -40,6 +40,10 @@ export class View {
     this.scene.add(new THREE.HemisphereLight(0x5a6a90, 0x1a1008, 0.9));
     this.torch = new THREE.PointLight(0xffa058, 30, 14, 1.5);
     this.scene.add(this.torch);
+    // lights up the lit room the hero stands in
+    this.roomLight = new THREE.PointLight(0xffd0a0, 0, 20, 1.2);
+    this.scene.add(this.roomLight);
+    this.roomLightPos = new THREE.Vector3();
     this.levelGroup = new THREE.Group(); this.scene.add(this.levelGroup);
     this.entityGroup = new THREE.Group(); this.scene.add(this.entityGroup);
     this.fxGroup = new THREE.Group(); this.scene.add(this.fxGroup);
@@ -68,91 +72,127 @@ export class View {
     const L = game.level;
     this.L = L;
     for (const c of [...this.levelGroup.children]) { c.removeFromParent(); if (c.isInstancedMesh) c.dispose(); }
+    const open = (x, y) => L.open(x, y);
     const floors = [], walls = [];
     for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
-      const t = L.tile(x, y);
-      if (t !== WALL) floors.push([x, y]);
-      else {
-        let edge = false;
-        for (const [dx, dy] of DIR8) if (L.open(x + dx, y + dy)) edge = true;
-        if (edge) walls.push([x, y]);
+      if (L.tile(x, y) !== WALL) floors.push([x, y]);
+      else if (DIR8.some(([dx, dy]) => open(x + dx, y + dy))) walls.push([x, y]);
+    }
+    // Walls with open floor just north of them are seen from behind: keep them
+    // low so they never hide the hero.
+    const cut = (x, y) => open(x, y - 1) || open(x - 1, y - 1) || open(x + 1, y - 1);
+    const parts = [];   // instanced meshes, each with per-instance tiles
+
+    // floors: flagstones in rooms, rough gravel in corridors
+    const slab = [], gravel = [];
+    for (const [x, y] of floors) (L.tile(x, y) === CORRIDOR ? gravel : slab).push([x, y]);
+    parts.push(this.instancedPart(new THREE.BoxGeometry(0.94, 0.3, 0.94), mat(0xffffff, { rough: 0.95 }), slab.map(([x, y]) => {
+      const h = hash(x, y), moss = hash(x, y, 3) < 0.06;
+      tmpQ.setFromEuler(new THREE.Euler((hash(x, y, 1) - 0.5) * 0.04, (hash(x, y, 7) - 0.5) * 0.08, (hash(x, y, 2) - 0.5) * 0.04));
+      return { tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x, -0.15 - h * 0.03, y), tmpQ, tmpS.set(1, 1, 1)),
+        c: new THREE.Color().setHSL(moss ? 0.22 : 0.08 + h * 0.02, moss ? 0.2 : 0.08, 0.15 + h * 0.06) };
+    })));
+    // grout between the slabs
+    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 0.3, 1), mat(0xffffff, { rough: 1 }), slab.map(([x, y]) => ({
+      tile: [x, y], m: new THREE.Matrix4().makeTranslation(x, -0.19, y), c: new THREE.Color(0x15110e) }))));
+    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 0.3, 1), mat(0xffffff, { rough: 1 }), gravel.map(([x, y]) => {
+      const h = hash(x, y);
+      return { tile: [x, y], m: new THREE.Matrix4().makeTranslation(x, -0.2 - h * 0.04, y), c: new THREE.Color().setHSL(0.07, 0.1, 0.12 + h * 0.05) };
+    })));
+    const pebbles = [];
+    for (const [x, y] of floors) {
+      const n = L.tile(x, y) === CORRIDOR ? 3 : hash(x, y, 9) < 0.15 ? 1 : 0;
+      for (let k = 0; k < n; k++) {
+        const s = 0.5 + hash(x, y, 10 + k) * 1.2;
+        pebbles.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x + (hash(x, y, 11 + k) - 0.5) * 0.8, 0.0, y + (hash(x, y, 12 + k) - 0.5) * 0.8), tmpQ.identity(), tmpS.set(s, s * 0.6, s)), c: new THREE.Color(0xffffff) });
       }
     }
-    // floor slabs
-    const fgeo = new THREE.BoxGeometry(0.98, 0.3, 0.98);
-    const floor = new THREE.InstancedMesh(fgeo, new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.95 }), floors.length);
-    floor.userData.tiles = floors; floor.userData.base = [];
-    floors.forEach(([x, y], i) => {
-      const h = hash(x, y), moss = hash(x, y, 3) < 0.12;
-      const c = new THREE.Color().setHSL(moss ? 0.25 : 0.07 + h * 0.03, moss ? 0.25 : 0.12, 0.17 + h * 0.07);
-      floor.userData.base.push(c);
-      floor.userData.mats = floor.userData.mats || [];
-      tmpQ.setFromEuler(new THREE.Euler((hash(x, y, 1) - 0.5) * 0.06, 0, (hash(x, y, 2) - 0.5) * 0.06));
-      floor.userData.mats.push(new THREE.Matrix4().compose(tmpP.set(x, -0.15 - h * 0.05, y), tmpQ.clone(), tmpS.set(1, 1, 1)));
-      floor.setMatrixAt(i, ZERO); floor.setColorAt(i, c);
-    });
-    this.levelGroup.add(floor);
-    this.floor = floor;
+    parts.push(this.instancedPart(new THREE.IcosahedronGeometry(0.07, 0), mat(0x5a5048), pebbles));
 
-    // pebbles on the floor
-    const pebbles = [];
-    floors.forEach(([x, y]) => { if (hash(x, y, 9) < 0.25) pebbles.push([x, y]); });
-    const pmesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.07, 0), mat(0x5a5048), pebbles.length);
-    pmesh.userData.tiles = pebbles; pmesh.userData.mats = []; pmesh.userData.base = [];
-    pebbles.forEach(([x, y], i) => {
-      const s = 0.6 + hash(x, y, 10) * 1.2;
-      pmesh.userData.mats.push(new THREE.Matrix4().compose(tmpP.set(x + (hash(x, y, 11) - 0.5) * 0.7, 0.02, y + (hash(x, y, 12) - 0.5) * 0.7), tmpQ.identity().clone(), tmpS.set(s, s * 0.6, s)));
-      pmesh.userData.base.push(new THREE.Color(0xffffff));
-      pmesh.setMatrixAt(i, ZERO); pmesh.setColorAt(i, new THREE.Color(0xffffff));
-    });
-    this.levelGroup.add(pmesh);
+    // masonry: room walls are stacked stone blocks
+    const blocks = [], rocks = [[], [], []], crystals = [];
+    for (const [x, y] of walls) {
+      const masonry = L.wallOf[L.idx(x, y)] >= 0;
+      const low = cut(x, y);
+      if (masonry) {
+        const courses = low ? 1 : 3, ch = low ? 0.32 : 0.42;
+        for (let c = 0; c < courses; c++) {
+          const alongX = (c + x + y) % 2 === 0;
+          for (let b = 0; b < 2; b++) {
+            const j = hash(x * 3 + b, y * 5 + c, 33);
+            const w = 0.47 + (j - 0.5) * 0.04;
+            const px = alongX ? x - 0.25 + b * 0.5 : x, pz = alongX ? y : y - 0.25 + b * 0.5;
+            tmpQ.setFromEuler(new THREE.Euler(0, (j - 0.5) * 0.06, 0));
+            blocks.push({ tile: [x, y], m: new THREE.Matrix4().compose(
+              tmpP.set(px + (j - 0.5) * 0.03, c * ch + ch / 2, pz + (hash(x, y, c + b) - 0.5) * 0.03), tmpQ,
+              tmpS.set(alongX ? w : 0.98, ch - 0.04, alongX ? 0.98 : w)),
+              c: new THREE.Color().setHSL(0.07 + j * 0.03, 0.06 + j * 0.04, (c === courses - 1 ? 0.24 : 0.18) + j * 0.06) });
+          }
+        }
+      } else {
+        // corridors run through raw rock
+        for (let k = 0; k < (low ? 1 : 2); k++) {
+          const h = hash(x, y, 20 + k);
+          const sx = 0.9 + h * 0.5, sy = low ? 0.35 + h * 0.2 : k ? 0.8 + h * 0.6 : 1.0 + h * 0.6, sz = 0.9 + hash(x, y, 30 + k) * 0.5;
+          tmpQ.setFromEuler(new THREE.Euler(hash(x, y, 40 + k) * 0.6, hash(x, y, 50 + k) * 6.28, hash(x, y, 60 + k) * 0.4));
+          rocks[Math.floor(hash(x, y, 4 + k) * 3)].push({ tile: [x, y], m: new THREE.Matrix4().compose(
+            tmpP.set(x + (hash(x, y, 70 + k) - 0.5) * 0.3, low ? 0.05 : k ? 0.2 : sy * 0.3, y + (hash(x, y, 80 + k) - 0.5) * 0.3), tmpQ, tmpS.set(sx, sy, sz)),
+            c: new THREE.Color().setHSL(0.06 + h * 0.04, 0.1 + h * 0.06, 0.18 + hash(x, y, 90 + k) * 0.08) });
+        }
+        if (!low && hash(x, y, 99) < 0.06) crystals.push([x, y]);
+      }
+    }
+    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { rough: 0.9 }), blocks));
+    rocks.forEach((list, gi) => parts.push(this.instancedPart(this.rockGeos[gi], mat(0xffffff, { rough: 0.9 }), list)));
 
-    // rocks: two per wall tile, three shapes
-    const rockLists = [[], [], []];
-    walls.forEach(([x, y]) => {
-      rockLists[Math.floor(hash(x, y, 4) * 3)].push([x, y, 0]);
-      if (hash(x, y, 5) < 0.6) rockLists[Math.floor(hash(x, y, 6) * 3)].push([x, y, 1]);
-    });
-    this.rocks = rockLists.map((list, gi) => {
-      const rm = new THREE.InstancedMesh(this.rockGeos[gi], new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.9 }), list.length);
-      rm.userData.tiles = list; rm.userData.mats = []; rm.userData.base = [];
-      list.forEach(([x, y, k], i) => {
-        const h = hash(x, y, 20 + k);
-        const sx = 0.9 + h * 0.5, sy = k ? 0.8 + h * 0.6 : 1.1 + h * 0.9, sz = 0.9 + hash(x, y, 30 + k) * 0.5;
-        tmpQ.setFromEuler(new THREE.Euler(hash(x, y, 40 + k) * 0.6, hash(x, y, 50 + k) * 6.28, hash(x, y, 60 + k) * 0.4));
-        rm.userData.mats.push(new THREE.Matrix4().compose(
-          tmpP.set(x + (hash(x, y, 70 + k) - 0.5) * 0.4, k ? 0.2 : sy * 0.3, y + (hash(x, y, 80 + k) - 0.5) * 0.4),
-          tmpQ.clone(), tmpS.set(sx, sy, sz)));
-        const c = new THREE.Color().setHSL(0.06 + h * 0.04, 0.1 + h * 0.06, 0.2 + hash(x, y, 90 + k) * 0.1);
-        rm.userData.base.push(c);
-        rm.setMatrixAt(i, ZERO); rm.setColorAt(i, c);
-      });
-      this.levelGroup.add(rm);
-      return rm;
-    });
+    // doorways: wooden frames, the door leaf swung open against the wall
+    const posts = [], lintels = [], leaves = [];
+    for (const [x, y] of floors) {
+      if (L.tile(x, y) !== DOOR) continue;
+      const alongX = !open(x - 1, y) && !open(x + 1, y); // walls left and right: passage runs north-south
+      const lowDoor = open(x, y - 1) && alongX; // a doorway in a south wall
+      const ph = lowDoor ? 0.34 : 1.2;
+      for (const s of [-1, 1]) {
+        posts.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(alongX ? x + s * 0.44 : x, ph / 2, alongX ? y : y + s * 0.44), tmpQ.identity(), tmpS.set(0.12, ph, 0.16)), c: new THREE.Color(0x5a3a1e) });
+      }
+      if (!lowDoor) lintels.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x, 1.24, y), tmpQ.identity(), tmpS.set(alongX ? 1.02 : 0.18, 0.14, alongX ? 0.18 : 1.02)), c: new THREE.Color(0x4a2e16) });
+      if (!lowDoor) {
+        tmpQ.setFromEuler(new THREE.Euler(0, alongX ? Math.PI / 2 : 0, 0));
+        leaves.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(alongX ? x - 0.42 : x + 0.0, 0.58, alongX ? y + 0.42 : y - 0.42), tmpQ, tmpS.set(0.8, 1.1, 0.07)), c: new THREE.Color(0x6a4424) });
+      }
+    }
+    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { rough: 0.8 }), [...posts, ...lintels, ...leaves]));
 
-    // glowing crystals in some walls
-    const crystals = walls.filter(([x, y]) => hash(x, y, 99) < 0.05);
+    // wall torches in lit rooms, on north walls
+    const sconces = [], flames = [];
+    for (const r of L.rooms) {
+      if (!r.lit) continue;
+      for (let x = r.x + 1; x < r.x + r.w - 1; x += 3) {
+        const y = r.y - 1;
+        if (L.tile(x, y) !== WALL) continue;
+        sconces.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x, 0.95, y + 0.55), tmpQ.identity(), tmpS.set(0.08, 0.3, 0.08)), c: new THREE.Color(0x3a2a1a) });
+        flames.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x, 1.18, y + 0.57), tmpQ.identity(), tmpS.set(1, 1, 1)), c: new THREE.Color(0xffffff) });
+      }
+    }
+    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff), sconces));
+    parts.push(this.instancedPart(new THREE.ConeGeometry(0.07, 0.2, 5), mat(0xffb040, { glow: 0xff8020, glowI: 3 }), flames));
+
+    // glowing crystals in the rock of some corridors
     const hue = [0x50e0ff, 0xb070ff, 0x60ffa0][L.depth % 3];
-    const cm = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.16, 0), mat(hue, { glow: hue, glowI: 2.2, rough: 0.2 }), crystals.length * 3);
-    cm.userData.tiles = []; cm.userData.mats = []; cm.userData.base = [];
-    crystals.forEach(([x, y]) => {
-      // lean towards the nearest open tile
+    const cr = [];
+    for (const [x, y] of crystals) {
       let ox = 0, oy = 0;
-      for (const [dx, dy] of DIR8) if (L.open(x + dx, y + dy)) { ox += dx; oy += dy; }
+      for (const [dx, dy] of DIR8) if (open(x + dx, y + dy)) { ox += dx; oy += dy; }
       const len = Math.hypot(ox, oy) || 1; ox /= len; oy /= len;
       for (let k = 0; k < 3; k++) {
         const s = 0.6 + hash(x, y, 100 + k) * 0.9;
         tmpQ.setFromEuler(new THREE.Euler(oy * 0.7 + (hash(x, y, 110 + k) - 0.5), 0, -ox * 0.7 + (hash(x, y, 120 + k) - 0.5)));
-        cm.userData.tiles.push([x, y]);
-        cm.userData.mats.push(new THREE.Matrix4().compose(tmpP.set(x + ox * 0.45 + (k - 1) * 0.12, 0.25 + k * 0.12, y + oy * 0.45), tmpQ.clone(), tmpS.set(s * 0.6, s * 1.6, s * 0.6)));
-        cm.userData.base.push(new THREE.Color(0xffffff));
+        cr.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x + ox * 0.45 + (k - 1) * 0.12, 0.25 + k * 0.12, y + oy * 0.45), tmpQ, tmpS.set(s * 0.6, s * 1.6, s * 0.6)), c: new THREE.Color(0xffffff) });
       }
-    });
-    for (let i = 0; i < cm.count; i++) { cm.setMatrixAt(i, ZERO); cm.setColorAt(i, new THREE.Color(0xffffff)); }
-    this.levelGroup.add(cm);
+    }
+    parts.push(this.instancedPart(new THREE.OctahedronGeometry(0.16, 0), mat(hue, { glow: hue, glowI: 2.2, rough: 0.2 }), cr));
 
-    this.instanced = [floor, pmesh, ...this.rocks, cm];
+    this.instanced = parts;
     for (const m of this.instanced) {
       m.userData.shown = new Uint8Array(m.count);
       m.userData.state = new Int8Array(m.count).fill(-1);
@@ -175,6 +215,18 @@ export class View {
     this.heroPos.set(game.p.x, 0, game.p.y);
     this.snapCamera = true;
     this.refresh(game);
+  }
+
+  // An instanced mesh whose instances belong to tiles, shown once the tile is seen.
+  instancedPart(geometry, material, entries) {
+    const m = new THREE.InstancedMesh(geometry, material, Math.max(1, entries.length));
+    m.count = entries.length;
+    m.userData.tiles = entries.map((e) => e.tile);
+    m.userData.mats = entries.map((e) => e.m.clone());
+    m.userData.base = entries.map((e) => e.c.clone());
+    entries.forEach((e, i) => { m.setMatrixAt(i, ZERO); m.setColorAt(i, e.c); });
+    this.levelGroup.add(m);
+    return m;
   }
 
   // Show what the hero has seen; dim what is remembered.
@@ -211,7 +263,7 @@ export class View {
         if (fi.item.def.cat === "goal") { o.userData.spin = true; o.scale.setScalar(1.6); }
         this.entityGroup.add(o); this.floorItems.set(key, o);
       }
-      o.visible = !!L.seen[L.idx(fi.x, fi.y)];
+      o.visible = !!L.seen[L.idx(fi.x, fi.y)] && !(this.inFlight?.has(fi.item.uid));
     }
     for (const g of L.gold) {
       g.id ??= Math.random();
@@ -270,6 +322,16 @@ export class View {
         break;
       }
       case "ray": this.ray(e); break;
+      case "throw": this.throwFx(game, e); break;
+      case "shatter": {
+        const c = e.look?.hex ?? 0xffffff, [x, y] = e.at;
+        setTimeout(() => {
+          this.particles(x, 0.5, y, c, 22, 1.1);
+          this.particles(x, 0.4, y, 0xe8f4ff, 8, 0.8);
+          this.burst(x, y, c, 1.1);
+        }, (this.lastThrowDur || 0) * 1000);
+        break;
+      }
       case "burst": this.burst(e.x, e.y, e.color, 1.6); break;
       case "glow": this.burst(game.p.x, game.p.y, e.color, 0.9); break;
       case "levelup": this.burst(game.p.x, game.p.y, 0xffe070, 1.2); this.floater(this.heroPos, "LEVEL UP", "lvl"); break;
@@ -327,6 +389,31 @@ export class View {
     } });
   }
 
+  // A thrown item flies along its path in an arc, spinning, then lands (or shatters).
+  throwFx(game, e) {
+    const o = makeItemModel(e.item.def, game.looks);
+    o.scale.setScalar(0.9);
+    const from = new THREE.Vector3(e.from[0], 0.9, e.from[1]);
+    const last = e.path.length ? e.path[e.path.length - 1] : e.from;
+    const to = new THREE.Vector3(last[0], e.shatter || !e.path.length ? 0.6 : 0.05, last[1]);
+    const len = Math.max(1, e.path.length);
+    const dur = 0.12 + len * 0.055;
+    this.lastThrowDur = dur;
+    (this.inFlight ??= new Set()).add(e.uid);
+    const spinAxis = new THREE.Vector3(to.z - from.z, 0, from.x - to.x).normalize();
+    if (!spinAxis.lengthSq()) spinAxis.set(1, 0, 0);
+    const pointy = e.item.def.thrown;
+    if (pointy) o.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(to.x - from.x, 0, to.z - from.z).normalize());
+    this.fxGroup.add(o);
+    this.effects.push({ obj: o, life: dur, max: dur, update: (ef) => {
+      const k = 1 - ef.life / ef.max;
+      o.position.lerpVectors(from, to, k);
+      o.position.y += Math.sin(k * Math.PI) * (0.25 + len * 0.06);
+      if (!pointy) o.rotateOnWorldAxis(spinAxis, 0.35);
+      if (ef.life <= 0.02) { this.inFlight.delete(e.uid); this.syncFloorItems(game); }
+    } });
+  }
+
   floater(pos, text, cls) {
     const el = document.createElement("div");
     el.className = "floater " + cls; el.textContent = text;
@@ -343,9 +430,10 @@ export class View {
 
   makeDirPicker() {
     const g = new THREE.Group();
-    const m = new THREE.MeshBasicMaterial({ color: 0x80c0ff, transparent: true, opacity: 0.85, depthWrite: false });
     for (const [dx, dy] of DIR8) {
+      const m = new THREE.MeshBasicMaterial({ color: 0x80c0ff, transparent: true, opacity: 0.85, depthWrite: false });
       const c = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.34, 4), m);
+      c.userData.dir = [dx, dy];
       c.position.set(dx * 0.85, 0.12, dy * 0.85);
       c.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(dx, 0, dy).normalize());
       g.add(c);
@@ -378,6 +466,17 @@ export class View {
     this.torch.intensity = (p.blind ? 5 : 22) * flick;
     this.torch.distance = p.blind ? 4 : 14;
     if (this.hero.userData.flame) this.hero.userData.flame.scale.set(1, 0.8 + flick * 0.4, 1);
+
+    // room light: fades in when the hero is inside a lit room
+    const rid = L.roomAt(p.x, p.y), room = rid >= 0 ? L.rooms[rid] : null;
+    const wantRoom = room && room.lit && !p.blind;
+    if (wantRoom) {
+      this.roomLightPos.set(room.x + (room.w - 1) / 2, 3.2 + Math.max(room.w, room.h) * 0.15, room.y + (room.h - 1) / 2);
+      if (this.roomLight.intensity < 0.5) this.roomLight.position.copy(this.roomLightPos);
+      this.roomLight.distance = Math.max(room.w, room.h) * 1.1 + 5;
+    }
+    this.roomLight.position.lerp(this.roomLightPos, k);
+    this.roomLight.intensity += ((wantRoom ? 9 : 0) - this.roomLight.intensity) * (1 - Math.exp(-dt * 4));
 
     // monsters
     const alive = new Set();
@@ -452,9 +551,39 @@ export class View {
     if (r.hurt > 0) { r.hurt = Math.max(0, r.hurt - dt * 4); const s = 1 + Math.sin(r.hurt * Math.PI) * 0.18; ud.body.scale.setScalar((m ? m.def.s : 1) * s); }
   }
 
-  setDirPicker(on) { this.dirPicker.visible = on; }
+  // Show the eight arrows around the hero; `hi` (a [dx, dy]) is drawn bigger and warmer.
+  setDirPicker(on, hi = null, color = 0x80c0ff) {
+    this.dirPicker.visible = on;
+    for (const c of this.dirPicker.children) {
+      const sel = hi && c.userData.dir[0] === hi[0] && c.userData.dir[1] === hi[1];
+      c.material.color.set(sel ? 0xffb040 : color);
+      c.material.opacity = hi && !sel ? 0.35 : 0.85;
+      c.scale.setScalar(sel ? 1.8 : 1);
+    }
+  }
 
-  // Screen position of a tile (for the bot's fake cursor etc.)
+  // Screen position (CSS px) of a world tile.
+  tileToScreen(x, y, h = 0.4) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    tmpP.set(x, h, y).project(this.camera);
+    return { x: r.left + (tmpP.x * 0.5 + 0.5) * r.width, y: r.top + (-tmpP.y * 0.5 + 0.5) * r.height };
+  }
+
+  // The direction (of eight) from the hero towards a screen point, or null when close to the hero.
+  dirToward(cx, cy, near = 70) {
+    const h = this.tileToScreen(this.heroPos.x, this.heroPos.z);
+    const vx = cx - h.x, vy = cy - h.y, len = Math.hypot(vx, vy);
+    if (len < near) return null;
+    let best = null, bd = -2;
+    for (const [dx, dy] of DIR8) {
+      const s = this.tileToScreen(this.heroPos.x + dx, this.heroPos.z + dy);
+      const ux = s.x - h.x, uy = s.y - h.y, ul = Math.hypot(ux, uy) || 1;
+      const dot = (ux * vx + uy * vy) / (ul * len);
+      if (dot > bd) { bd = dot; best = [dx, dy]; }
+    }
+    return best;
+  }
+
   wheel(dy) { this.zoom = THREE.MathUtils.clamp(this.zoom * (dy > 0 ? 1.1 : 0.9), 0.55, 1.7); }
 }
 
