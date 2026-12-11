@@ -28,7 +28,7 @@
       <div title="Turns"><i>Turn</i><b id="stat-turn">0</b></div>
     </div>
     <div class="stats attrs" id="attrs"></div>
-    <div class="hud-row"><div id="chips"></div><button id="journal-btn" title="Journal (J)">📖 Journal <kbd>J</kbd></button><button id="sound-btn" title="Sound on/off (M)">🔊</button></div>
+    <div class="hud-row"><div id="chips"></div><button id="journal-btn" title="Journal (J)">📖 Journal <kbd>J</kbd></button><button id="pray-btn" title="Pray to your god (Shift+P)">🙏 Pray</button><button id="sound-btn" title="Sound on/off (M)">🔊</button></div>
   </div>
   <div id="equip" class="side-panel"></div>
   </div>
@@ -79,6 +79,14 @@
       <h2>You may wish for an object</h2>
       <p class="sub">Choose one. It arrives blessed in your backpack.</p>
       <div id="wish-list"></div>
+    </div>
+  </div>
+  <div id="write" class="overlay">
+    <div class="panel wish-panel">
+      <h2>Write a scroll</h2>
+      <p class="sub">Your magic marker can write any scroll you know onto blank paper. Harder scrolls take more ink.</p>
+      <div id="write-list"></div>
+      <p><button id="write-cancel" class="ghost">Cancel</button></p>
     </div>
   </div>
   <div id="journal" class="overlay">

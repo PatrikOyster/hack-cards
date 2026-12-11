@@ -520,6 +520,7 @@ export function makeItemModel(def, looks) {
       }
       break;
     }
+    case "tool": toolModel(g, def, look); break;
     case "goal": {
       const gm = mat(0xffb030, { metal: 0.9, rough: 0.25, glow: 0xff5010, glowI: 0.8 });
       g.add(cyl(0.2, 0.2, 0.1, gm, 0, 0.1, 0, 10));
@@ -699,6 +700,60 @@ export function makeUpStairs() {
   const ring = torus(0.47, 0.04, mat(0x9ad0ff, { glow: 0x60b0ff, glowI: 1.2 }), 0, 0.03, 0, 14);
   ring.rotation.x = Math.PI / 2; g.add(ring);
   g.userData.beam = beam;
+  return g;
+}
+
+// Tools: one small model per shape.
+function toolModel(g, def, look) {
+  const metal = mat(0xb8bcc8, { metal: 0.6, rough: 0.35 }), wood = mat(0x7a5030), brass = mat(0xc8a040, { metal: 0.6, rough: 0.35 });
+  switch (def.shape) {
+    case "bag": {
+      const b = ball(0.16, mat(look?.hex ?? 0x8a6a40, { rough: 0.9 }), 0, 0.15, 0, 1); b.scale.set(1, 1.1, 0.9); g.add(b);
+      g.add(cyl(0.06, 0.09, 0.08, mat(0x6a4a28), 0, 0.33, 0, 7)); g.add(torus(0.07, 0.015, mat(0xd0b070), 0, 0.31, 0, 8));
+      break;
+    }
+    case "key": {
+      const r = torus(0.07, 0.02, brass, 0, 0.03, -0.12, 10); r.rotation.x = Math.PI / 2; g.add(r);
+      g.add(box(0.03, 0.03, 0.26, brass, 0, 0.03, 0.06)); g.add(box(0.08, 0.03, 0.03, brass, 0.04, 0.03, 0.17)); g.add(box(0.06, 0.03, 0.03, brass, 0.03, 0.03, 0.12));
+      break;
+    }
+    case "lockpick": g.add(box(0.02, 0.02, 0.32, metal, 0, 0.02, 0)); g.add(box(0.06, 0.02, 0.02, metal, 0.03, 0.02, 0.16)); g.add(box(0.05, 0.04, 0.1, wood, 0, 0.03, -0.14)); break;
+    case "card": { g.add(box(0.26, 0.01, 0.16, mat(0x3060c0), 0, 0.01, 0)); g.add(box(0.06, 0.012, 0.04, mat(0xe0c040, { metal: 0.6 }), -0.07, 0.012, 0)); break; }
+    case "lamp": {
+      const b = ball(0.12, mat(look?.hex ?? 0xc8a040, { metal: 0.6, rough: 0.3 }), 0, 0.1, 0, 1); b.scale.set(1.4, 0.7, 1); g.add(b);
+      const s = cyl(0.025, 0.04, 0.16, brass, 0.18, 0.13, 0, 6); s.rotation.z = -1.0; g.add(s);
+      const h = torus(0.06, 0.015, brass, -0.17, 0.12, 0, 8); g.add(h);
+      g.add(ball(0.03, mat(0xffd070, { glow: 0xffa020, glowI: 2 }), 0.25, 0.2, 0));
+      break;
+    }
+    case "lantern": {
+      g.add(cyl(0.1, 0.1, 0.04, brass, 0, 0.02, 0, 8)); g.add(cyl(0.08, 0.08, 0.2, mat(0xfff0c0, { glow: 0xffc060, glowI: 1.2, opacity: 0.7 }), 0, 0.14, 0, 8));
+      g.add(cone(0.1, 0.08, brass, 0, 0.28, 0, 8)); const r = torus(0.05, 0.012, brass, 0, 0.35, 0, 8); g.add(r);
+      break;
+    }
+    case "mirror": { const f = cyl(0.13, 0.13, 0.03, mat(0x8a6a3a), 0, 0.02, 0, 12); g.add(f); g.add(cyl(0.11, 0.11, 0.035, mat(0xdde8f0, { metal: 0.9, rough: 0.05 }), 0, 0.025, 0, 12)); g.add(box(0.04, 0.03, 0.16, wood, 0, 0.02, 0.2)); break; }
+    case "lenses": { for (const s of [-1, 1]) { const r = torus(0.06, 0.012, metal, s * 0.08, 0.06, 0, 10); g.add(r); const l = cyl(0.055, 0.055, 0.005, mat(0xc0e0ff, { opacity: 0.5, rough: 0.05 }), s * 0.08, 0.06, 0, 10); l.rotation.x = Math.PI / 2; g.add(l); } g.add(box(0.05, 0.01, 0.01, metal, 0, 0.07, 0)); break; }
+    case "blindfold": { const b = box(0.36, 0.02, 0.08, mat(0x202028)); b.position.y = 0.02; g.add(b); for (const s of [-1, 1]) { const t = box(0.12, 0.015, 0.03, mat(0x202028), s * 0.22, 0.015, 0.05); t.rotation.y = s * 0.5; g.add(t); } break; }
+    case "towel": { const t = box(0.3, 0.06, 0.2, mat(0xe8e0d0, { rough: 1 })); t.position.y = 0.03; g.add(t); g.add(box(0.31, 0.065, 0.03, mat(0x4080c0), 0, 0.03, 0.06)); break; }
+    case "stethoscope": { const t = torus(0.12, 0.012, mat(0x202020), 0, 0.02, 0, 12); t.rotation.x = Math.PI / 2; g.add(t); g.add(cyl(0.05, 0.05, 0.03, metal, 0.14, 0.02, 0.1, 10)); break; }
+    case "marker": { const m = cyl(0.025, 0.025, 0.3, mat(0x202030), 0, 0.03, 0, 8); m.rotation.z = Math.PI / 2; g.add(m); const c = cyl(0.028, 0.028, 0.08, mat(0xd02040), 0.14, 0.03, 0, 8); c.rotation.z = Math.PI / 2; g.add(c); break; }
+    case "whistle": { const w = cyl(0.035, 0.035, 0.2, mat(look?.hex ?? 0xb8bcc8, { metal: 0.7, rough: 0.3 }), 0, 0.04, 0, 8); w.rotation.z = Math.PI / 2; g.add(w); g.add(ball(0.06, mat(look?.hex ?? 0xb8bcc8, { metal: 0.7, rough: 0.3 }), 0.1, 0.05, 0)); break; }
+    case "pickaxe": { const h = cyl(0.025, 0.025, 0.5, wood, 0, 0.03, 0, 6); h.rotation.x = Math.PI / 2; g.add(h); const hd = box(0.4, 0.05, 0.05, metal, 0, 0.03, -0.22); g.add(hd); const tip = cone(0.03, 0.12, metal, 0.24, 0.03, -0.22, 6); tip.rotation.z = -Math.PI / 2; g.add(tip); break; }
+    case "horn": { const c = cone(0.05, 0.42, mat(0xf0ead8, { rough: 0.4 }), 0, 0.05, 0, 8); c.rotation.z = -Math.PI / 2; g.add(c); for (let i = 0; i < 4; i++) { const r = torus(0.045 - i * 0.009, 0.006, mat(0xd8d0b8), -0.12 + i * 0.08, 0.05, 0, 8); r.rotation.y = Math.PI / 2; g.add(r); } break; }
+    default: g.add(box(0.2, 0.1, 0.2, metal, 0, 0.05, 0));
+  }
+}
+
+// An altar: a stone block with a slab on top and a glow in the colour of its god.
+export function makeAltar(align) {
+  const g = new THREE.Group();
+  const stone = mat(0x7a7480), slab = mat(0x9a92a0);
+  g.add(box(0.7, 0.42, 0.5, stone, 0, 0.21, 0));
+  g.add(box(0.82, 0.07, 0.6, slab, 0, 0.455, 0));
+  const c = { lawful: 0xfff0b0, neutral: 0xc0c8d8, chaotic: 0xff4020 }[align] || 0xffffff;
+  const glow = box(0.72, 0.02, 0.52, mat(c, { glow: c, glowI: 1.2 }), 0, 0.5, 0); g.add(glow);
+  g.add(cyl(0.04, 0.05, 0.12, mat(0xe8e0c0), -0.25, 0.55, 0, 6)); g.add(ball(0.03, mat(0xffd070, { glow: 0xffa020, glowI: 2 }), -0.25, 0.63, 0));
+  g.userData.glow = glow;
   return g;
 }
 

@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { WALL, STAIRS, UPSTAIRS, DIR8, DOOR, CORRIDOR } from "./dungeon.js";
 import { ROLES } from "./data.js";
-import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, makeUpStairs, makeTrap, makeFountain, mat } from "./models.js";
+import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, makeUpStairs, makeTrap, makeFountain, makeAltar, mat } from "./models.js";
 import { TRAPS } from "./data.js";
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpC = new THREE.Color();
@@ -236,6 +236,8 @@ export class View {
       const o = makeFountain(); o.position.set(f.x, 0, f.y); o.visible = false;
       this.levelGroup.add(o); this.fountains.set(f, o);
     }
+    // altars (rebuilt when one changes god)
+    this.altars = new Map();
     // forget entities of the old level
     for (const [, r] of this.mons) r.obj.removeFromParent();
     this.mons.clear();
@@ -290,6 +292,12 @@ export class View {
     }
     if (this.stairs) this.stairs.visible = !!L.seen[L.idx(...L.stairs)];
     if (this.upstairs) this.upstairs.visible = !!L.seen[L.idx(...L.upstairs)];
+    for (const a of L.altars || []) {
+      let o = this.altars?.get(a);
+      if (o && o.userData.align !== a.align) { o.removeFromParent(); this.altars.delete(a); o = null; }
+      if (!o && this.altars) { o = makeAltar(a.align); o.userData.align = a.align; o.position.set(a.x, 0, a.y); this.levelGroup.add(o); this.altars.set(a, o); }
+      if (o) o.visible = !!L.seen[L.idx(a.x, a.y)];
+    }
     for (const [f, o] of this.fountains || []) {
       if (!L.fountains?.includes(f)) { o.removeFromParent(); this.fountains.delete(f); continue; }
       o.visible = !!L.seen[L.idx(f.x, f.y)];

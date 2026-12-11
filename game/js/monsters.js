@@ -59,7 +59,7 @@ export const MONSTER_LIST = [
 
   // ---- dwarves, hobbits and mind flayers ----
   { n: "hobbit", b: "humanoid", c: 0x40a040, s: 0.45, lv: 1, sp: 9, ac: 10, at: [1, 6], fx: { weapon: true }, drops: { items: [["elven mithril-coat", 0.05], ["dagger", 0.3], ["elven dagger", 0.1], ["apple", 0.2]], gold: [1, 10], goldP: 0.3 } },
-  { n: "dwarf", b: "humanoid", c: 0xb04030, s: 0.6, lv: 2, sp: 6, ac: 10, at: [1, 8], fx: { weapon: true, beard: 0xc06020, helm: true }, drops: { items: [["iron helm", 0.5], ["axe", 0.3], ["wand of digging", 0.12], ["low boots", 0.2]], gold: [2, 20], goldP: 0.5 } },
+  { n: "dwarf", b: "humanoid", c: 0xb04030, s: 0.6, lv: 2, sp: 6, ac: 10, at: [1, 8], fx: { weapon: true, beard: 0xc06020, helm: true }, drops: { items: [["pick-axe", 0.6], ["iron helm", 0.5], ["axe", 0.3], ["wand of digging", 0.12], ["low boots", 0.2]], gold: [2, 20], goldP: 0.5 } },
   { n: "bugbear", b: "humanoid", c: 0x8a5a2a, s: 0.85, lv: 3, sp: 9, ac: 5, at: [2, 4], fx: { weapon: true, ears: true }, drops: { items: [["morning star", 0.3], ["leather armor", 0.2]], gold: [1, 20], goldP: 0.4 } },
   { n: "dwarf lord", b: "humanoid", c: 0x2a5ab0, s: 0.62, lv: 4, sp: 6, ac: 10, at: [2, 4], fx: { weapon: true, beard: 0x804020, helm: true }, drops: { items: [["iron helm", 0.6], ["battle-axe", 0.3], ["wand of digging", 0.2], ["iron shoes", 0.2]], gold: [3, 25] } },
   { n: "dwarf king", b: "humanoid", c: 0xa030a0, s: 0.64, lv: 6, sp: 6, ac: 10, at: [2, 6], fx: { weapon: true, beard: 0x804020, crown: true }, drops: { items: [["dwarvish iron helm", 0.6], ["dwarvish mithril-coat", 0.2], ["battle-axe", 0.4], ["iron shoes", 0.3]], gold: [5, 25] } },
@@ -142,9 +142,9 @@ export const MONSTER_LIST = [
 
   // ---- horses and unicorns ----
   { n: "pony", b: "quad", c: 0x8a5a2a, s: 0.75, lv: 2, sp: 16, ac: 6, at: [1, 6], fx: { mane: 0x4a2a10, tail: true } },
-  { n: "white unicorn", b: "quad", c: 0xf8f8f8, s: 0.95, lv: 4, sp: 24, ac: 2, at: [1, 12], fx: { horn: true, mane: 0xf0f0ff, tail: true }, corpse: { gift: ["poisonres", 0.27] } },
-  { n: "gray unicorn", b: "quad", c: 0x9a9a9a, s: 0.95, lv: 4, sp: 24, ac: 2, at: [1, 12], fx: { horn: true, mane: 0x6a6a6a, tail: true }, corpse: { gift: ["poisonres", 0.27] } },
-  { n: "black unicorn", b: "quad", c: 0x26262e, s: 0.95, lv: 4, sp: 24, ac: 2, at: [1, 12], fx: { horn: true, mane: 0x101014, tail: true }, corpse: { gift: ["poisonres", 0.27] } },
+  { n: "white unicorn", drops: { items: [["unicorn horn", 1]] }, b: "quad", c: 0xf8f8f8, s: 0.95, lv: 4, sp: 24, ac: 2, at: [1, 12], fx: { horn: true, mane: 0xf0f0ff, tail: true }, corpse: { gift: ["poisonres", 0.27] } },
+  { n: "gray unicorn", drops: { items: [["unicorn horn", 1]] }, b: "quad", c: 0x9a9a9a, s: 0.95, lv: 4, sp: 24, ac: 2, at: [1, 12], fx: { horn: true, mane: 0x6a6a6a, tail: true }, corpse: { gift: ["poisonres", 0.27] } },
+  { n: "black unicorn", drops: { items: [["unicorn horn", 1]] }, b: "quad", c: 0x26262e, s: 0.95, lv: 4, sp: 24, ac: 2, at: [1, 12], fx: { horn: true, mane: 0x101014, tail: true }, corpse: { gift: ["poisonres", 0.27] } },
   { n: "horse", b: "quad", c: 0x7a4a22, s: 0.95, lv: 5, sp: 20, ac: 5, at: [1, 8], fx: { mane: 0x3a2010, tail: true } },
   { n: "warhorse", b: "quad", c: 0x5a3418, s: 1.1, lv: 6, sp: 24, ac: 4, at: [1, 10], fx: { mane: 0x201008, tail: true } },
 
@@ -202,6 +202,8 @@ export const MONSTER_LIST = [
   { cls: "dragon", n: "baby green dragon", b: "dragon", c: 0x30a040, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
   { cls: "dragon", n: "baby yellow dragon", b: "dragon", c: 0xe0d040, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
 
+  // ---- djinni (only from lamps) ----
+  { cls: "demon", n: "djinni", b: "humanoid", c: 0xe0c040, s: 0.85, lv: 7, sp: 12, ac: 4, at: [2, 8], nogen: true, fx: { fly: true, nocorpse: true } },
   // ---- dragons ----
   { cls: "dragon", n: "gray dragon", b: "dragon", c: 0x9a9a9a, s: 1.3, lv: 12, sp: 9, ac: -1, at: [3, 8], fx: { breath: "magic", fly: true }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
   { cls: "dragon", n: "silver dragon", b: "dragon", c: 0xd8e0e8, s: 1.3, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "cold", fly: true }, corpse: { gift: ["coldres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },

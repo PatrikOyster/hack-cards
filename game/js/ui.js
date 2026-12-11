@@ -4,7 +4,7 @@ import { CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH, RACES, ROLES, INTRINSICS, TRAPS, 
 import { WALL, STAIRS, UPSTAIRS, DOOR, CORRIDOR } from "./dungeon.js";
 import { MAX_INV } from "./game.js";
 
-const CAT_ORDER = ["goal", "weapon", "armor", "ring", "amulet", "wand", "potion", "scroll", "food"];
+const CAT_ORDER = ["goal", "weapon", "armor", "ring", "amulet", "wand", "potion", "scroll", "tool", "food"];
 const $ = (id) => document.getElementById(id);
 
 // Equipment slots, laid out two by two like a paper doll.
@@ -148,11 +148,13 @@ export class UI {
   renderFloor(game) {
     const el = $("floor"), here = game.over ? [] : game.floorHere();
     const ftn = !game.over && game.fountainAt(game.p.x, game.p.y);
+    const alt = !game.over && game.altarAt(game.p.x, game.p.y), bag = !game.over && game.openBag;
+    const extra = (alt ? "A" + alt.align : "") + (bag ? "B" + bag.uid + ":" + bag.contents.map((i) => i.uid + "x" + i.qty + i.buc + i.bucKnown).join(".") : "");
     const sig = here.map((f) => f.item.uid + (f.item.def.corpse ? game.freshness(f.item) : "") + (f.price || "") + (f.item.opened ? "o" : "") + (f.item.lockKnown ? "l" : "")).join() + "|" + game.inv.length + "|" + game.p.gold;
-    if (el.dataset.sig === sig + (ftn ? "F" + game.has("levitation") : "")) return;
-    el.dataset.sig = sig + (ftn ? "F" + game.has("levitation") : "");
-    el.classList.toggle("show", here.length > 0 || !!ftn);
-    if (!here.length && !ftn) { el.replaceChildren(); return; }
+    if (el.dataset.sig === sig + (ftn ? "F" + game.has("levitation") : "") + extra) return;
+    el.dataset.sig = sig + (ftn ? "F" + game.has("levitation") : "") + extra;
+    el.classList.toggle("show", here.length > 0 || !!ftn || !!alt || !!bag);
+    if (!here.length && !ftn && !alt && !bag) { el.replaceChildren(); return; }
     const head = document.createElement("div");
     head.className = "inv-title"; head.textContent = "On the floor";
     const more = here.length > 5 ? here.length - 5 : 0;
@@ -162,6 +164,7 @@ export class UI {
       row.className = "floor-row"; row.dataset.cat = it.def.cat;
       const fresh = it.def.corpse ? game.freshness(it) : "";
       row.innerHTML = `<img class="inv-art" src="${itemIcon(it.def, game.looks)}" alt=""><div class="inv-text"><div class="inv-name">${info.full}</div><div class="inv-sub ${fresh}">${f.price ? `<b class="price">${f.price} gold</b> · ` : ""}${info.stat || ""}${game.heavy(it) && !it.def.container ? " · too heavy to lift" : ""}</div></div>`;
+      if (alt && it.def.corpse) { const b = document.createElement("button"); b.textContent = "Offer"; b.title = "Sacrifice it on the altar"; b.onclick = () => this.h.offer(it.uid); row.append(b); }
       if (it.def.cat === "food") { const b = document.createElement("button"); b.textContent = "Eat"; b.title = "F"; b.onclick = () => this.h.eatFloor(it.uid); row.append(b); }
       if (it.def.container && !it.opened && !f.price) { const b = document.createElement("button"); b.textContent = it.locked && it.lockKnown ? "Force" : "Open"; b.title = "O"; b.onclick = () => this.h.openBox(it.uid); row.append(b); }
       if (f.price) { const b = document.createElement("button"); b.textContent = "Buy"; b.title = "B"; b.disabled = game.p.gold < f.price || !game.canCarry(it); b.onclick = () => this.h.buy(it.uid); row.append(b); }
@@ -169,6 +172,28 @@ export class UI {
       return row;
     });
     if (more) { const m = document.createElement("div"); m.className = "inv-sub"; m.textContent = `…and ${more} more`; rows.push(m); }
+    if (alt) {
+      const row = document.createElement("div");
+      row.className = "floor-row"; row.dataset.cat = "scroll";
+      row.innerHTML = `<img class="inv-art" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20x%3D%225%22%20y%3D%2214%22%20width%3D%2222%22%20height%3D%2213%22%20fill%3D%22%238a8290%22%2F%3E%3Crect%20x%3D%223%22%20y%3D%2211%22%20width%3D%2226%22%20height%3D%224%22%20fill%3D%22%23b0a8b8%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%224%22%20width%3D%226%22%20height%3D%227%22%20fill%3D%22%23f0e0a0%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%227%22%20r%3D%222%22%20fill%3D%22%23fff8d0%22%2F%3E%3C%2Fsvg%3E" alt=""><div class="inv-text"><div class="inv-name">Altar to ${game.godName(alt.align)} (${alt.align})</div><div class="inv-sub">${alt.align === game.char.align ? "Your god's altar." : "Not your god's altar."} Drop things to see if they are cursed; offer fresh corpses.</div></div>`;
+      const b = document.createElement("button"); b.textContent = "Pray"; b.onclick = () => this.h.pray(); row.append(b);
+      rows.unshift(row);
+    }
+    if (bag) {
+      const top = document.createElement("div");
+      top.className = "floor-row"; top.dataset.cat = "tool";
+      top.innerHTML = `<img class="inv-art" src="${itemIcon(bag.def, game.looks)}" alt=""><div class="inv-text"><div class="inv-name">${cap(game.itemName(bag))}</div><div class="inv-sub">${bag.contents.length ? bag.contents.length + " kind" + (bag.contents.length > 1 ? "s" : "") + " of things inside" : "Empty"}${game.isKnown(bag) ? " (room for " + bag.def.bag + ")" : ""}</div></div>`;
+      const put = document.createElement("button"); put.textContent = "Put in…"; put.onclick = () => this.h.bagPut(); top.append(put);
+      const cl = document.createElement("button"); cl.textContent = "Close"; cl.className = "ghost"; cl.onclick = () => this.h.bagClose(); top.append(cl);
+      const inside = bag.contents.map((it) => {
+        const r = document.createElement("div");
+        r.className = "floor-row"; r.dataset.cat = it.def.cat;
+        r.innerHTML = `<img class="inv-art" src="${itemIcon(it.def, game.looks)}" alt=""><div class="inv-text"><div class="inv-name">${game.cardInfo(it).full}</div><div class="inv-sub">in the bag</div></div>`;
+        const t = document.createElement("button"); t.textContent = "Take out"; t.disabled = !game.canCarry(it); t.onclick = () => this.h.bagTake(it.uid); r.append(t);
+        return r;
+      });
+      rows.unshift(top, ...inside);
+    }
     if (ftn) {
       const row = document.createElement("div");
       row.className = "floor-row"; row.dataset.cat = "potion";
@@ -428,7 +453,7 @@ export class UI {
       if (!L.seen[k]) continue;
       const t = L.tiles[k];
       if (t === WALL) continue;
-      ctx.fillStyle = L.fountains?.some((f) => f.x === x && f.y === y) ? "#4aa8ff" : t === STAIRS ? "#ff9a40" : t === UPSTAIRS ? "#a0ff80" : t === DOOR ? "#b0702a" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
+      ctx.fillStyle = L.altars?.some((a) => a.x === x && a.y === y) ? "#f0e8ff" : L.fountains?.some((f) => f.x === x && f.y === y) ? "#4aa8ff" : t === STAIRS ? "#ff9a40" : t === UPSTAIRS ? "#a0ff80" : t === DOOR ? "#b0702a" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
       ctx.fillRect(x * s, y * s, s, s);
     }
     for (const it of L.items) if (L.seen[L.idx(it.x, it.y)]) { ctx.fillStyle = it.item.def.cat === "goal" ? "#ff4020" : "#7ad0ff"; ctx.fillRect(it.x * s + 1, it.y * s + 1, 2, 2); }
@@ -459,7 +484,7 @@ export class UI {
   // The journal: what you are (abilities), what you have learned (discoveries, traps).
   renderJournal(game) {
     const p = game.p, race = RACES.find((r) => r.id === game.char.race), role = ROLES.find((r) => r.id === game.char.role);
-    $("j-title").textContent = `${game.title()} · level ${p.lvl} · dungeon level ${game.depth} · ${p.kills} slain`;
+    $("j-title").textContent = `${game.title()} · ${game.char.align}, follower of ${game.godName()} · level ${p.lvl} · dungeon level ${game.depth} · ${p.kills} slain`;
     const base = new Set([...race.intr, ...role.intr]);
     const intr = [...new Set(p.intr)];
     const rows = intr.map((id) => { const [name, desc] = INTRINSICS[id] || [id, ""]; const src = p.lvIntr?.[id] ? `${p.lvIntr[id] > 1 ? "level " + p.lvIntr[id] : (LEVEL_INTR[race.id] || []).some(([, i]) => i === id) ? race.name : (game.char.gender === "f" && role.fem ? role.fem : role.name)}` : race.intr.includes(id) ? race.name : role.intr.includes(id) ? (game.char.gender === "f" && role.fem ? role.fem : role.name) : "eaten"; return `<div class="j-item"><div><b>${name}</b><small>${desc}</small></div><span class="src">${src}</span></div>`; });

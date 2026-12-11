@@ -34,6 +34,11 @@ const ui = new UI({
   useCard: (uid) => { if (!canAct()) return; if (pendingThrow === "card") chooseThrow(uid); else useCard(uid); },
   openBox: (uid) => { if (canAct()) { game.act("openBox", uid); after(); } },
   buy: (uid) => { if (canAct()) { game.act("buy", uid); after(); } },
+  bagPut: () => { if (canAct() && game.openBag && !game.pendingIdentify) { game.pickMode = "bag"; game.pendingIdentify = 1; after(); } },
+  bagTake: (uid) => { if (canAct()) { game.bagTake(uid); after(); } },
+  bagClose: () => { game.openBag = null; after(); },
+  offer: (uid) => { if (canAct()) { game.act("offer", uid); after(); } },
+  pray: () => askPray(),
   drinkFountain: () => { if (canAct()) { game.act("quaffFountain"); after(); } },
   dipFountain: () => { if (canAct() && !game.pendingIdentify) { game.startDip(); after(); } },
   eatFloor: (uid) => { if (canAct()) { game.act("eatFloor", uid); after(); } },
@@ -111,16 +116,42 @@ function playSound(e) {
   }
 }
 
-function canAct() { return started && !autoplay && !game.over && game.p.para <= 0 && !journalOpen && !game.pendingWish; }
+function canAct() { return started && !autoplay && !game.over && game.p.para <= 0 && !journalOpen && !game.pendingWish && !game.pendingWrite; }
+// NetHack asks "Are you sure you want to pray?": a second press (or click) does it.
+let prayArmed = false;
+function askPray() {
+  if (!canAct()) return;
+  if (!prayArmed) { prayArmed = true; ui.setPrompt("Are you sure you want to pray? Press Shift+P (or click Pray) again to pray, anything else to cancel."); return; }
+  prayArmed = false; ui.setPrompt(""); game.act("pray"); after();
+}
+// A magic marker: pick a scroll you know to write on blank paper.
+function showWrite() {
+  const el = document.getElementById("write");
+  if (!game.pendingWrite) { el.classList.remove("show"); return; }
+  if (el.classList.contains("show")) return;
+  const list = document.getElementById("write-list");
+  list.innerHTML = "";
+  for (const id of game.writable()) {
+    const b = document.createElement("button");
+    const c = game.inkCost(id);
+    b.innerHTML = `${id.replace("scroll of ", "")}<small> · ink ${Math.floor(c / 2)}–${c - 1}</small>`;
+    b.onclick = () => { el.classList.remove("show"); game.act("writeScroll", id); after(); };
+    list.appendChild(b);
+  }
+  el.classList.add("show");
+}
+document.getElementById("write-cancel").addEventListener("click", () => { game.pendingWrite = null; document.getElementById("write").classList.remove("show"); after(); });
+document.getElementById("pray-btn").addEventListener("click", () => askPray());
 
 function useCard(uid, dir) {
   const it = game.inv.find((i) => i.uid === uid);
   if (!it) return;
-  if (it.def.cat === "wand" && !dir && !it.def.nodir) {
+  if (((it.def.cat === "wand" && !it.def.nodir) || it.def.dir) && !dir) {
     pendingWand = uid;
     document.body.classList.add("picking");
     view.setDirPicker(true);
-    ui.setPrompt(`Zap the ${game.baseName(it)}: choose a direction (${dirKeys()}, . at yourself, > down), Esc to cancel`);
+    const verb = it.def.id === "pick-axe" ? "Dig with" : it.def.id === "mirror" ? "Hold up" : it.def.id === "stethoscope" ? "Listen with" : "Zap";
+    ui.setPrompt(`${verb} the ${game.baseName(it)}: choose a direction (${dirKeys()}, . at yourself, > down), Esc to cancel`);
     return;
   }
   if (it.def.ammo && game.gear.weapon?.def.launcher === it.def.ammo && !dir) { fire(uid); return; }
@@ -198,6 +229,7 @@ function after() {
   updateIdentifyPrompt();
   if (fx.some((e) => e.t === "journal") && !autoplay) toggleJournal(true);
   showWish();
+  showWrite();
   for (const uid of pulses) if (uid) ui.pulseCard(uid);
   ui.render(game);
   const L = game.level, near = L.monsters.filter((m) => game.sees(m.x, m.y) && !m.tame && !m.peaceful).length;
@@ -227,7 +259,7 @@ function updateIdentifyPrompt() {
   const n = game.pendingIdentify;
   if (n > 0) {
     identifyPrompt = true;
-    ui.setPrompt(game.pickMode === "dip" ? "Dip: click the card you want to dip into the fountain. Esc: never mind." : game.pickMode === "charge" ? "Charging: click the wand or ring you want to charge (glowing cards)." : `Identify: click ${n === 1 ? "the item" : n + " items"} you want to know more about (glowing cards). Esc lets the scroll choose.`);
+    ui.setPrompt(game.pickMode === "bag" ? `Put in: click the card you want to put into the ${game.openBag ? game.baseName(game.openBag) : "bag"}. Esc: never mind.` : game.pickMode === "dip" ? "Dip: click the card you want to dip into the fountain. Esc: never mind." : game.pickMode === "charge" ? "Charging: click the wand or ring you want to charge (glowing cards)." : `Identify: click ${n === 1 ? "the item" : n + " items"} you want to know more about (glowing cards). Esc lets the scroll choose.`);
   } else if (identifyPrompt) { identifyPrompt = false; ui.setPrompt(""); }
 }
 
@@ -313,6 +345,8 @@ addEventListener("keydown", (e) => {
   if (k === (viKeys ? "e" : "f")) { game.act("eatFloor"); after(); return; }
   if (k === "o") { game.act("openBox"); after(); return; }
   if (viKeys ? e.key === "B" : k === "b") { game.act("buy"); after(); return; }
+  if (e.key === "P") { askPray(); return; }
+  if (prayArmed) { prayArmed = false; ui.setPrompt(""); }
   if (k === "p") { game.act("pay"); after(); return; }
   if (k === "g" || k === ",") { game.act("pickUp"); after(); return; }
   if (pendingWand) {
@@ -375,7 +409,7 @@ function botTick() {
   if (a.kind === "move") game.act("move", a.dx, a.dy);
   else if (a.kind === "descend") game.act("descend");
   else if (a.kind === "eatFloor") game.act("eatFloor");
-  else if (a.kind === "openBox" || a.kind === "pay" || a.kind === "buy" || a.kind === "quaffFountain") game.act(a.kind);
+  else if (a.kind === "openBox" || a.kind === "pay" || a.kind === "buy" || a.kind === "quaffFountain" || a.kind === "pray") game.act(a.kind);
   else game.act("rest");
   after();
   const busy = game.level.monsters.some((m) => game.sees(m.x, m.y) && !m.tame);

@@ -282,6 +282,27 @@ export const ITEMS = [
   { id: "lump of royal jelly", cat: "food", name: "lump of royal jelly", nutrition: 200, prob: 0, shape: "blob", tint: 0xf0d040 },
 
   // the goal
+  // ---- tools (NetHack's odds within the class; appearance groups share a look until identified) ----
+  { id: "sack", cat: "tool", name: "sack", look: "bag", shape: "bag", prob: 35, cost: 2, bag: 10 },
+  { id: "oilskin sack", cat: "tool", name: "oilskin sack", look: "bag", shape: "bag", prob: 5, cost: 100, bag: 10 },
+  { id: "bag of holding", cat: "tool", name: "bag of holding", look: "bag", shape: "bag", prob: 20, cost: 100, bag: 30 },
+  { id: "bag of tricks", cat: "tool", name: "bag of tricks", look: "bag", shape: "bag", prob: 20, cost: 100, tricks: true },
+  { id: "skeleton key", cat: "tool", name: "skeleton key", shape: "key", prob: 80, cost: 10, unlock: "key" },
+  { id: "lock pick", cat: "tool", name: "lock pick", shape: "lockpick", prob: 60, cost: 20, unlock: "pick" },
+  { id: "credit card", cat: "tool", name: "credit card", shape: "card", prob: 15, cost: 10, unlock: "card" },
+  { id: "oil lamp", cat: "tool", name: "oil lamp", look: "lamp", shape: "lamp", prob: 45, cost: 10, lamp: 1500 },
+  { id: "magic lamp", cat: "tool", name: "magic lamp", look: "lamp", shape: "lamp", prob: 15, cost: 500, lamp: -1 },
+  { id: "brass lantern", cat: "tool", name: "brass lantern", shape: "lantern", prob: 30, cost: 12, lamp: 1500 },
+  { id: "mirror", cat: "tool", name: "mirror", shape: "mirror", prob: 45, cost: 10, dir: true },
+  { id: "lenses", cat: "tool", name: "lenses", shape: "lenses", prob: 5, cost: 80, face: true, effect: "searching" },
+  { id: "blindfold", cat: "tool", name: "blindfold", shape: "blindfold", prob: 50, cost: 20, face: true },
+  { id: "towel", cat: "tool", name: "towel", shape: "towel", prob: 50, cost: 50, face: true },
+  { id: "stethoscope", cat: "tool", name: "stethoscope", shape: "stethoscope", prob: 25, cost: 75, dir: true },
+  { id: "magic marker", cat: "tool", name: "magic marker", shape: "marker", prob: 15, cost: 50 },
+  { id: "tin whistle", cat: "tool", name: "tin whistle", look: "whistle", shape: "whistle", prob: 100, cost: 10 },
+  { id: "magic whistle", cat: "tool", name: "magic whistle", look: "whistle", shape: "whistle", prob: 30, cost: 10 },
+  { id: "pick-axe", cat: "tool", name: "pick-axe", shape: "pickaxe", prob: 20, cost: 50, dir: true },
+  { id: "unicorn horn", cat: "tool", name: "unicorn horn", shape: "horn", prob: 0, cost: 100 },
   { id: "ember crown", cat: "goal", name: "the Ember Crown", prob: 0 },
 ];
 // containers: never random loot, placed by the level
@@ -338,14 +359,14 @@ for (const a of ARTIFACTS) {
 export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 
 // NetHack mkobj.c odds (without tools, gems and spellbooks, which this game has none of).
-export const CATEGORY_PROB = { weapon: 10, armor: 10, ring: 3, amulet: 1, potion: 16, scroll: 16, wand: 4, food: 20 };
+export const CATEGORY_PROB = { weapon: 10, armor: 10, ring: 3, amulet: 1, potion: 16, scroll: 16, wand: 4, food: 20, tool: 8 };
 // Categories whose look is shuffled each game, so you must find out what they do.
 export const UNIDENTIFIED = new Set(["ring", "amulet", "potion", "scroll", "wand"]);
 export const STACKS = new Set(["potion", "scroll", "food"]);
 
 export const CATEGORY_LABEL = {
   weapon: "Weapon", armor: "Armor", ring: "Ring", amulet: "Amulet", potion: "Potion",
-  scroll: "Scroll", wand: "Wand", food: "Food", goal: "Relic",
+  scroll: "Scroll", wand: "Wand", food: "Food", tool: "Tool", goal: "Relic",
 };
 
 // Appearance pools: { name, hex } — names are what an unidentified card says.
@@ -403,6 +424,8 @@ export function makeAppearances() {
     looks[i.id] = { name: l, hex: 0xe8d8b0 };
   }
   looks["scroll of blank paper"] = { name: "unlabeled", hex: 0xf0ece0 };
+  const TOOL_LOOKS = { bag: 0x8a6a40, lamp: 0xc8a040, whistle: 0xb8bcc8 };
+  for (const i of ITEMS.filter((i) => i.cat === "tool" && i.look)) looks[i.id] = { name: i.look, hex: TOOL_LOOKS[i.look] };
   return looks;
 }
 
@@ -443,7 +466,7 @@ export const ROLES = [
     kit: [["katana", { equip: true }], ["studded leather armor", { equip: true }], ["dagger", { qty: 3 }]] },
   { id: "rogue", name: "Rogue", hp: 14, attr: [7, 10, 7, 7, 7, 6], dist: [20, 30, 20, 10, 10, 10], intr: ["thrower"], color: 0x3a3a3a,
     desc: "A sneak who never runs out of knives.", perk: "Throws with deadly aim · stealthy · searching from level 10",
-    kit: [["short sword", { equip: true }], ["dagger", { qty: 8, ench: 1 }], ["leather armor", { equip: true }], ["potion of sickness", { qty: 2 }], ["food ration", {}]] },
+    kit: [["short sword", { equip: true }], ["dagger", { qty: 8, ench: 1 }], ["leather armor", { equip: true }], ["potion of sickness", { qty: 2 }], ["lock pick", { buc: "u" }], ["food ration", {}]] },
   { id: "wizard", name: "Wizard", hp: 11, attr: [7, 7, 7, 10, 7, 7], dist: [10, 20, 20, 30, 10, 10], intr: [], color: 0x5a3aa0,
     desc: "Frail, but steeped in magic.", perk: "Starts with a wand, a ring and magic · teleport control at level 17",
     kit: [["quarterstaff", { equip: true }], ["cloak of protection", { equip: true }], ["*attackwand", {}], ["*ring", { equip: true }], ["*potion", {}], ["*scroll", { qty: 2 }], ["apple", { qty: 2 }]] },
@@ -452,13 +475,13 @@ export const ROLES = [
     kit: [["mace", { equip: true, buc: "b" }], ["leather cloak", { equip: true }], ["potion of water", { qty: 4, buc: "b", name: "holy water" }], ["potion of healing", {}], ["carrot", { qty: 2 }], ["apple", {}]] },
   { id: "healer", name: "Healer", hp: 12, attr: [7, 7, 11, 7, 13, 16], dist: [15, 15, 25, 20, 20, 5], intr: [], color: 0xf0f0f0, gold: 500,
     desc: "A physician with a bag full of potions.", perk: "Poison resistant · rich",
-    kit: [["dagger", { equip: true }], ["leather gloves", { equip: true, ench: 1 }], ["potion of healing", { qty: 4 }], ["potion of extra healing", { qty: 3 }], ["wand of sleep", {}], ["apple", { qty: 3 }]] },
+    kit: [["dagger", { equip: true }], ["leather gloves", { equip: true, ench: 1 }], ["potion of healing", { qty: 4 }], ["potion of extra healing", { qty: 3 }], ["wand of sleep", {}], ["stethoscope", { buc: "u" }], ["apple", { qty: 3 }]] },
   { id: "ranger", name: "Ranger", hp: 14, attr: [13, 9, 13, 13, 13, 7], dist: [30, 20, 20, 10, 10, 10], intr: ["archer", "keen"], color: 0x3a6a3a,
     desc: "A hunter of the wilds who strikes from afar.", perk: "Fires several arrows at once · keen eyes · searching",
     kit: [["dagger", { ench: 1 }], ["bow", { equip: true, ench: 1 }], ["arrow", { qty: 40, ench: 2 }], ["leather cloak", { equip: true }], ["cram ration", { qty: 4 }]] },
   { id: "archeologist", name: "Archeologist", hp: 14, attr: [7, 7, 7, 10, 10, 7], dist: [20, 10, 20, 20, 20, 10], intr: [], color: 0x8a6a3a,
-    desc: "An explorer who digs through anything.", perk: "Fast · wand of digging · searching from level 10",
-    kit: [["dagger", { equip: true, ench: 2 }], ["leather armor", { equip: true }], ["leather cap", { equip: true }], ["wand of digging", {}], ["scroll of magic mapping", {}], ["food ration", { qty: 2 }]] },
+    desc: "An explorer who digs through anything.", perk: "Fast · pick-axe and sack · searching from level 10",
+    kit: [["dagger", { equip: true, ench: 2 }], ["leather armor", { equip: true }], ["leather cap", { equip: true }], ["pick-axe", {}], ["sack", { buc: "u" }], ["scroll of magic mapping", {}], ["food ration", { qty: 2 }]] },
 ];
 
 // ---------------------------------------------------------------- corpses --
@@ -512,6 +535,15 @@ export const LEVEL_TEXT = {
   searching: ["You feel perceptive!", "You feel dull."], fireres: ["You feel cool!", "You feel warmer."], coldres: ["You feel full of hot air.", "You feel cooler."],
   sleepres: ["You feel wide awake.", "You feel tired!"], poisonres: ["You feel healthy.", "You feel a little sick!"], tcontrol: ["You feel in control of yourself.", "You feel less in control."],
   infravision: ["", ""], seeinv: ["", ""],
+};
+// NetHack's alignments by role and race, and each role's pantheon (lawful, neutral, chaotic).
+export const ALIGNS = ["lawful", "neutral", "chaotic"];
+export const ROLE_ALIGN = { archeologist: ["lawful", "neutral"], barbarian: ["neutral", "chaotic"], healer: ["neutral"], priest: ALIGNS, ranger: ["neutral", "chaotic"], rogue: ["chaotic"], samurai: ["lawful"], valkyrie: ["lawful", "neutral"], wizard: ["neutral", "chaotic"] };
+export const RACE_ALIGN = { human: ALIGNS, elf: ["chaotic"], dwarf: ["lawful"], gnome: ["neutral"], orc: ["chaotic"] };
+export const GODS = {
+  archeologist: ["Quetzalcoatl", "Camaxtli", "Huhetotl"], barbarian: ["Mitra", "Crom", "Set"], healer: ["Athena", "Hermes", "Poseidon"],
+  ranger: ["Mercury", "Venus", "Mars"], rogue: ["Issek", "Mog", "Kos"], samurai: ["Amaterasu Omikami", "Raijin", "Susanowo"],
+  valkyrie: ["Tyr", "Odin", "Loki"], wizard: ["Ptah", "Thoth", "Anhur"],
 };
 export const GIFT_TEXT = {
   disintres: ["You feel very firm.", "Disintegration resistant"],

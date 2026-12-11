@@ -408,6 +408,10 @@ body.autoplay #sound-btn { display: none; }
 #wish-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 #wish-list button { padding: 10px 8px; border-radius: 8px; border: 1px solid #8a6a40; background: #2a2018; color: #f0e0c0; cursor: pointer; font: inherit; font-size: 13px; text-transform: capitalize; }
 #wish-list button:hover { background: #4a3420; border-color: #e0b060; }
+#write-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 10px; }
+#write-list button { padding: 10px 8px; border-radius: 8px; border: 1px solid #8a6a40; background: #2a2018; color: #f0e0c0; cursor: pointer; font: inherit; font-size: 13px; text-transform: capitalize; }
+#write-list button small { opacity: .6; text-transform: none; }
+#write-list button:hover { background: #4a3420; border-color: #e0b060; }
 
 .floor-row .price { color: #ffd060; }
 
