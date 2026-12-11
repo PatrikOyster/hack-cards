@@ -110,7 +110,7 @@ function useCard(uid, dir) {
     pendingWand = uid;
     document.body.classList.add("picking");
     view.setDirPicker(true);
-    ui.setPrompt(`Zap the ${game.baseName(it)}: choose a direction (WASD / QEZX), Esc to cancel`);
+    ui.setPrompt(`Zap the ${game.baseName(it)}: choose a direction (${dirKeys()}), Esc to cancel`);
     return;
   }
   if (it.def.ammo && game.gear.weapon?.def.launcher === it.def.ammo && !dir) { fire(uid); return; }
@@ -144,7 +144,7 @@ function fire(uid) {
   pendingThrow = uid;
   document.body.classList.add("picking");
   view.setDirPicker(true, null, 0x90d060);
-  ui.setPrompt("Shoot: choose a direction (WASD / QEZX), Esc to cancel");
+  ui.setPrompt(`Shoot: choose a direction (${dirKeys()}), Esc to cancel`);
 }
 
 function chooseThrow(uid) {
@@ -152,7 +152,7 @@ function chooseThrow(uid) {
   if (!it) return;
   pendingThrow = uid;
   view.setDirPicker(true, null, 0xffb040);
-  ui.setPrompt(`Throw the ${game.baseName(it)}: choose a direction (WASD / QEZX), Esc to cancel`);
+  ui.setPrompt(`Throw the ${game.baseName(it)}: choose a direction (${dirKeys()}), Esc to cancel`);
 }
 
 function cancelThrow() {
@@ -232,13 +232,38 @@ function restart() {
 }
 
 // ---------------------------------------------------------------- input ----
+// Keys: WASD + QEZX, or NetHack's vi-keys HJKL + YUBN. Arrow keys work in both.
+let viKeys = false;
+try { viKeys = localStorage.getItem("hackcards-keys") === "vi"; } catch { /* no storage in the sandbox */ }
+const VI = { h: [-1, 0], j: [0, 1], k: [0, -1], l: [1, 0], y: [-1, -1], u: [1, -1], b: [-1, 1], n: [1, 1] };
+const ARROWS = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+const dirOf = (k) => (viKeys ? VI[k] : DIRS[k]) || ARROWS[k];
+const dirKeys = () => (viKeys ? "HJKL / YUBN" : "WASD / QEZX");
+function setKeys(vi) {
+  viKeys = vi;
+  try { localStorage.setItem("hackcards-keys", vi ? "vi" : "wasd"); } catch { /* fine */ }
+  for (const b of document.querySelectorAll("#cc-keys button")) b.classList.toggle("on", (b.dataset.keys === "vi") === vi);
+  const jk = vi ? "I" : "J";
+  document.querySelector("#journal-btn kbd").textContent = jk;
+  document.getElementById("journal-btn").title = `Journal (${jk})`;
+  document.getElementById("j-close").title = `Close (${jk} or Esc)`;
+  const move = vi ? "<b>HJKL</b> moves, <b>Y U B N</b> diagonally" : "<b>WASD</b> moves, <b>Q E Z X</b> diagonally";
+  document.getElementById("cc-move").innerHTML = move;
+  document.getElementById("help").textContent = (vi
+    ? "HJKL + YUBN move/attack · Space wait · Enter use stairs (< up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · F shoot a bow · C close a door · O open a box · Shift+B buy · P pay · drop in a shop to sell · E eat / G pick up what you stand on · I journal · M sound · wheel: zoom"
+    : "WASD + QEZX move/attack · Space wait · Enter use stairs (< up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · V shoot a bow · C close a door · O open a box · B buy · P pay · drop in a shop to sell · F eat / G pick up what you stand on · J journal · M sound · wheel: zoom");
+}
+for (const b of document.querySelectorAll("#cc-keys button")) b.addEventListener("click", () => setKeys(b.dataset.keys === "vi"));
+setKeys(viKeys);
+
 addEventListener("keydown", (e) => {
   if (autoplay) return;
   startSound();
   const k = e.key.toLowerCase();
   if (!started) { if (k === "enter") { e.preventDefault(); begin(); } return; }
-  if (journalOpen) { if (k === "j" || k === "escape") toggleJournal(false); return; }
-  if (k === "j" && !game.over) { toggleJournal(true); return; }
+  const journalKey = viKeys ? "i" : "j";
+  if (journalOpen) { if (k === journalKey || k === "escape") toggleJournal(false); return; }
+  if (k === journalKey && !game.over) { toggleJournal(true); return; }
   if (k === "m") { toggleSound(); return; }
   if (game.over) { if (endShown && (k === "enter" || k === " ")) restart(); return; }
   if (game.pendingIdentify) {
@@ -251,23 +276,23 @@ addEventListener("keydown", (e) => {
     if (k === "escape" || (k === "t" && pendingThrow === "card")) { cancelThrow(); return; }
     if (pendingThrow === "card") {
       if (/^[0-9]$/.test(k)) { const it = ui.sortedInv(game)[(parseInt(k, 10) + 9) % 10]; if (it) chooseThrow(it.uid); }
-    } else if (DIRS[k]) throwCard(pendingThrow, DIRS[k]);
+    } else if (dirOf(k)) throwCard(pendingThrow, dirOf(k));
     return;
   }
   if (k === "t") { startThrow(); return; }
-  if (k === "v") { fire(); return; }
+  if (k === (viKeys ? "f" : "v")) { fire(); return; }
   if (k === "c") { if (game.act("close")) after(); else after(); return; }
-  if (k === "f") { game.act("eatFloor"); after(); return; }
+  if (k === (viKeys ? "e" : "f")) { game.act("eatFloor"); after(); return; }
   if (k === "o") { game.act("openBox"); after(); return; }
-  if (k === "b") { game.act("buy"); after(); return; }
+  if (viKeys ? e.key === "B" : k === "b") { game.act("buy"); after(); return; }
   if (k === "p") { game.act("pay"); after(); return; }
   if (k === "g" || k === ",") { game.act("pickUp"); after(); return; }
   if (pendingWand) {
     if (k === "escape") { cancelWand(); return; }
-    if (DIRS[k]) { const uid = pendingWand; cancelWand(); useCard(uid, DIRS[k]); }
+    if (dirOf(k)) { const uid = pendingWand; cancelWand(); useCard(uid, dirOf(k)); }
     return;
   }
-  if (DIRS[k]) { e.preventDefault(); game.act("move", ...DIRS[k]); after(); return; }
+  if (dirOf(k)) { e.preventDefault(); game.act("move", ...dirOf(k)); after(); return; }
   if (k === " " || k === ".") { e.preventDefault(); game.act("rest"); after(); return; }
   if (k === "enter" || k === ">") { game.act("descend"); after(); return; }
   if (k === "<") { game.act("ascend"); after(); return; }
