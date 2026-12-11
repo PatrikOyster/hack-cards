@@ -424,3 +424,7 @@ body.autoplay #sound-btn { display: none; }
 @keyframes artifact-pulse { 50% { box-shadow: 0 0 0 2px #ffd870, 0 0 22px 6px rgba(120, 160, 255, 0.9); } }
 .inv-row.artifact, .eq-slot.artifact { box-shadow: inset 0 0 0 1px #ffd870, 0 0 10px 1px rgba(120, 160, 255, 0.55); animation: artifact-row 2.4s ease-in-out infinite; }
 @keyframes artifact-row { 50% { box-shadow: inset 0 0 0 1px #ffd870, 0 0 16px 3px rgba(120, 160, 255, 0.85); } }
+
+/* potion of hallucination: the colours swim */
+body.halluc canvas { animation: halluc 4s linear infinite; }
+@keyframes halluc { from { filter: hue-rotate(0deg) saturate(1.6); } to { filter: hue-rotate(360deg) saturate(1.6); } }

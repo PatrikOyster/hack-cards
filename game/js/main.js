@@ -110,7 +110,7 @@ function useCard(uid, dir) {
     pendingWand = uid;
     document.body.classList.add("picking");
     view.setDirPicker(true);
-    ui.setPrompt(`Zap the ${game.baseName(it)}: choose a direction (${dirKeys()}, . at yourself), Esc to cancel`);
+    ui.setPrompt(`Zap the ${game.baseName(it)}: choose a direction (${dirKeys()}, . at yourself, > down), Esc to cancel`);
     return;
   }
   if (it.def.ammo && game.gear.weapon?.def.launcher === it.def.ammo && !dir) { fire(uid); return; }
@@ -172,6 +172,7 @@ function cancelWand() {
 
 // After anything happened: play the effects, update cards and HUD.
 function after() {
+  document.body.classList.toggle("halluc", game.p.tmp?.halluc > 0);
   const fx = game.fx.splice(0);
   blowKind = null; blowDelay = 0; shots = 0; lastAttacker = null;
   const pulses = [];
@@ -291,6 +292,7 @@ addEventListener("keydown", (e) => {
     if (k === "escape") { cancelWand(); return; }
     if (dirOf(k)) { const uid = pendingWand; cancelWand(); useCard(uid, dirOf(k)); }
     else if (k === ".") { const uid = pendingWand; cancelWand(); useCard(uid, [0, 0]); }
+    else if (k === ">") { const uid = pendingWand; cancelWand(); useCard(uid, [0, 0, 1]); }
     return;
   }
   if (dirOf(k)) { e.preventDefault(); game.act("move", ...dirOf(k)); after(); return; }

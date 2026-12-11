@@ -48,7 +48,17 @@ const DESCRIPTIONS = {
   "potion of blindness": "Blinds you for a long while.",
   "potion of sleeping": "Puts you to sleep. Dangerous near monsters.",
   "potion of booze": "Cheers you up and makes you a bit confused.",
-  "potion of water": "Just water.",
+  "potion of water": "Just water. Blessed, it is holy water.",
+  "potion of acid": "Burns going down, but cures turning to stone.",
+  "potion of enlightenment": "Shows you what you are made of.",
+  "potion of fruit juice": "A little nourishment.",
+  "potion of hallucination": "Makes the world look very strange for a long while.",
+  "potion of invisibility": "Makes you invisible for a while (for good if blessed).",
+  "potion of levitation": "You float in the air for a while: no stairs, no picking things up.",
+  "potion of monster detection": "Shows you where the monsters are.",
+  "potion of object detection": "Shows you where the items on this level are.",
+  "potion of oil": "Smooth.",
+  "potion of paralysis": "Freezes you in place. Dangerous near monsters.",
   "scroll of identify": "Tells you what your unknown cards are.",
   "scroll of enchant weapon": "Makes your wielded weapon better.",
   "scroll of enchant armor": "Makes a piece of your armor better.",
@@ -314,7 +324,11 @@ export class Game {
     const L = this.level, def = pick(this.monsterPool());
     let pos;
     if (near) {
-      const free = DIR8.map(([dx, dy]) => [near[0] + dx, near[1] + dy]).filter(([x, y]) => L.open(x, y) && !this.occupied(x, y));
+      // the nearest free squares, as NetHack's enexto() looks further out when crowded
+      let free = [];
+      for (let r = 1; r <= 5 && !free.length; r++)
+        for (let y = near[1] - r; y <= near[1] + r; y++) for (let x = near[0] - r; x <= near[0] + r; x++)
+          if (cheb(x, y, near[0], near[1]) === r && L.open(x, y) && !L.closedDoor(x, y) && !this.occupied(x, y)) free.push([x, y]);
       if (!free.length) return null;
       pos = pick(free);
     } else {
@@ -460,7 +474,7 @@ export class Game {
   }
   has(effect) {
     const g = this.gear;
-    return this.p.intr.includes(effect) || Object.values(g).some((i) => i?.def.effect === effect);
+    return this.p.intr.includes(effect) || this.p.tmp?.[effect] > 0 || Object.values(g).some((i) => i?.def.effect === effect);
   }
   // NetHack's way: start from the role's base and hand out the rest of 75 points by its odds.
   static rollAttrs(role, race) {
@@ -540,7 +554,7 @@ export class Game {
 
   move(dx, dy) {
     const p = this.p, L = this.level;
-    if (p.conf > 0 && rand() < 0.4) { [dx, dy] = pick(DIR8); }
+    if ((p.conf > 0 && rand() < 0.4) || p.stun > 0) { [dx, dy] = pick(DIR8); }
     p.faced = [dx, dy];
     const nx = p.x + dx, ny = p.y + dy;
     const m = L.monsterAt(nx, ny);
@@ -627,6 +641,7 @@ export class Game {
       if (fi.mine) continue; // what you dropped yourself stays put (take it from the floor card)
       if (fi.item.def.corpse) { this.msg(`There is ${this.itemName(fi.item, true)} here. Click it on the floor card (or F) to eat it.`, "hint"); continue; }
       if (!this.canCarry(fi.item)) { this.msg(`You see ${this.itemName(fi.item, true)} here, but your backpack is full.`, "bad"); continue; }
+      if (fi.item.def.id === "scroll of scare monster") continue; // pick it up by hand (it may crumble)
       L.items = L.items.filter((o) => o !== fi);
       const it = this.addToInv(fi.item);
       this.msg(`You pick up ${this.itemName(fi.item, true)}.`);
@@ -808,12 +823,34 @@ export class Game {
 
   quaff(it) {
     const p = this.p, id = it.def.id, b = it.buc === "b" ? 1 : it.buc === "c" ? -1 : 0;
+    p.tmp ||= {};
     let ident = true;
     switch (id) {
-      case "potion of healing": this.heal(dice(6 + 2 * b, 4), 1); p.blind = 0; if (p.sick && b >= 0) { p.sick = 0; this.msg("Your stomach settles.", "good"); } this.msg("You feel better.", "good"); break;
-      case "potion of extra healing": this.heal(dice(6 + 2 * b, 8), b + 2); p.blind = 0; if (p.sick) { p.sick = 0; this.msg("Your stomach settles.", "good"); } this.msg("You feel much better.", "good"); break;
-      case "potion of full healing": this.heal(400, 4 + 4 * b); p.blind = 0; p.sick = 0; this.msg("You feel completely healed.", "good"); break;
-      case "potion of gain level": this.msg("You feel more experienced.", "good"); this.gainLevel(); break;
+      // NetHack's healup(): heal, raise max HP when overhealed, cure sickness and blindness
+      case "potion of healing":
+        this.heal(dice(6 + 2 * b, 4), b >= 0 ? 1 : 0);
+        if (b >= 0) p.blind = 0;
+        if (b > 0 && p.sick) { p.sick = 0; this.msg("Your stomach settles.", "good"); }
+        this.msg("You feel better.", "good"); break;
+      case "potion of extra healing":
+        this.heal(dice(6 + 2 * b, 8), b > 0 ? 5 : b === 0 ? 2 : 0);
+        p.blind = 0; if (b > 0) p.tmp.halluc = 0;
+        if (b >= 0 && p.sick) { p.sick = 0; this.msg("Your stomach settles.", "good"); }
+        this.msg("You feel much better.", "good"); break;
+      case "potion of full healing":
+        this.heal(400, 4 + 4 * b); p.blind = 0; p.tmp.halluc = 0;
+        if (b >= 0) p.sick = 0;
+        this.msg("You feel completely healed.", "good"); break;
+      case "potion of gain level":
+        if (b < 0) {
+          // NetHack: a cursed one lifts you up through the ceiling
+          if (this.depth > 1) { this.msg("You rise up, through the ceiling!", "bad"); this.newLevel(this.depth - 1, "fall"); }
+          else { this.msg("You have an uneasy feeling. You hit your head on the ceiling!", "bad"); this.hurtPlayer(rnd(10), "a cursed potion of gain level"); }
+          break;
+        }
+        this.msg("You feel more experienced.", "good"); this.gainLevel();
+        if (b > 0) p.xp = Math.max(p.xp, 0);
+        break;
       case "potion of gain ability": {
         if (b < 0) { this.msg("Ulch! That potion tasted foul!"); break; }
         if (b > 0) { let any = false; for (const [k] of ATTRS) any = this.changeAttr(k, 1, false) || any; this.msg(any ? "You feel great all over!" : "You feel strangely unchanged.", "good"); break; }
@@ -829,17 +866,75 @@ export class Game {
         if (any) this.emit({ t: "attr" });
         break;
       }
-      case "potion of speed": p.fast += rnd(80) + 60; this.msg("You are suddenly moving much faster.", "good"); break;
-      case "potion of see invisible": p.blind = 0; this.msg("Your vision clears. You feel watched."); ident = false; break;
-      case "potion of sickness": if (this.poisonRes()) this.msg("(But in fact it was mildly stale fruit juice.)"); else { this.msg("Yecch! This stuff tastes like poison.", "bad"); this.hurtPlayer(rnd(10), "a potion of sickness", true); } break;
-      case "potion of confusion": p.conf += 12 + rn(8); this.msg("Huh, what? Where am I?", "bad"); break;
-      case "potion of blindness": p.blind += 40 + rn(40); this.msg("Everything goes dark!", "bad"); break;
+      case "potion of speed":
+        p.fast += 100 + 60 * b + rn(10);
+        this.msg(this.has("speed") ? "Your legs get new energy." : "You are suddenly moving much faster.", "good"); break;
+      case "potion of see invisible":
+        if (b < 0) { this.msg("Yecch! This tastes rotten."); ident = false; break; }
+        p.blind = 0;
+        if (b > 0) { if (!p.intr.includes("seeinv")) p.intr.push("seeinv"); }
+        else p.tmp.seeinv = (p.tmp.seeinv || 0) + 750 + rn(100);
+        this.msg(this.level.monsters.some((m) => m.invis || m.def.fx?.invis) ? "You can see through yourself, but you are visible!" : "This tastes like slime mold juice.");
+        ident = false; break;
+      case "potion of sickness":
+        if (b > 0 || this.poisonRes()) { this.msg("(But in fact it was mildly stale fruit juice.)"); if (b <= 0) this.hurtPlayer(1, "a potion of sickness", true); break; }
+        this.msg("Yecch! This stuff tastes like poison.", "bad");
+        this.changeAttr("str", b < 0 ? -2 : -1);
+        this.hurtPlayer(rnd(10) + (b < 0 ? 5 : 0), "a potion of sickness", true); break;
+      case "potion of confusion": p.conf += 16 - 8 * b + rn(7); this.msg("Huh, what? Where am I?", "bad"); break;
+      case "potion of blindness": p.blind += 40 - 20 * b + rn(40); this.msg("Everything goes dark!", "bad"); break;
       case "potion of sleeping":
         if (this.has("freeaction") || this.has("sleepres")) { this.msg("You yawn."); ident = false; }
-        else { p.para += 8 + rn(8); this.msg("You suddenly fall asleep.", "bad"); }
+        else { p.para += 12 - 6 * b + rn(8); this.msg("You suddenly fall asleep.", "bad"); }
         break;
-      case "potion of booze": p.conf += 4 + rn(6); p.nutrition += 10; this.heal(1); this.msg("Ooph! This tastes like liquid fire!"); break;
-      case "potion of water": this.msg("This tastes like water."); break;
+      case "potion of paralysis":
+        if (this.has("freeaction")) { this.msg("You stiffen momentarily."); ident = false; }
+        else { p.para += 12 - 6 * b + rn(10); this.msg(this.has("levitation") ? "You are motionlessly suspended." : "Your feet are frozen to the floor!", "bad"); }
+        break;
+      case "potion of booze":
+        p.nutrition += 10 * (2 + b);
+        if (b >= 0) this.heal(1);
+        if (b <= 0) p.conf += dice(3, 8);
+        this.msg("Ooph! This tastes like liquid fire!");
+        if (b < 0) { p.para += rnd(15); this.msg("You pass out.", "bad"); }
+        break;
+      case "potion of fruit juice": p.nutrition += 10 * (2 + b); this.msg(b < 0 ? "This tastes like spoiled fruit juice." : "This tastes like fruit juice."); ident = false; break;
+      case "potion of water":
+        if (b > 0) { this.msg("You feel full of awe.", "good"); p.sick = 0; }
+        else if (b < 0) this.msg("You feel full of dread.", "bad");
+        else this.msg("This tastes like water.");
+        break;
+      case "potion of oil": this.msg("That was smooth!"); ident = false; break;
+      case "potion of acid":
+        if (p.stoned) { p.stoned = 0; this.msg("You feel more limber.", "good"); }
+        this.msg("This burns" + (b < 0 ? " a lot!" : "!"), "bad");
+        this.hurtPlayer(dice(b < 0 ? 2 : 1, b > 0 ? 5 : 10), "a potion of acid"); break;
+      case "potion of hallucination":
+        p.tmp.halluc = (p.tmp.halluc || 0) + 150 - 75 * b + rn(100);
+        this.msg("Oh wow! Everything seems so cosmic!", "bad"); break;
+      case "potion of invisibility":
+        if (b < 0) { for (const m of this.level.monsters) { m.asleep = false; m.aware = true; } this.msg("For some reason, you feel your presence is known.", "bad"); }
+        if (b > 0) { if (!p.intr.includes("invis")) p.intr.push("invis"); }
+        else p.tmp.invis = (p.tmp.invis || 0) + 31 + rn(15);
+        this.msg("Gee! All of a sudden, you can't see yourself.", "good"); break;
+      case "potion of levitation":
+        if (b < 0) this.msg("You hit your head on the ceiling.", "bad"), this.hurtPlayer(rnd(this.gear.helmet ? 2 : 10), "hitting the ceiling");
+        p.tmp.levitation = (p.tmp.levitation || 0) + (b > 0 ? 250 + rn(50) : 10 + rn(140));
+        this.msg("You start to float in the air!"); break;
+      case "potion of monster detection":
+        if (!this.level.monsters.length) { this.msg("You feel threatened."); ident = false; break; }
+        p.tmp.telepathy = Math.max(p.tmp.telepathy || 0, b > 0 ? 21 + rn(40) : 2);
+        this.msg("You sense the presence of monsters.", "good"); break;
+      case "potion of object detection": {
+        const L = this.level;
+        if (b < 0 || !L.items.length) { this.msg("You have a strange feeling for a moment, then it passes."); ident = false; break; }
+        for (const fi of L.items) L.seen[L.idx(fi.x, fi.y)] = 1;
+        this.msg("You sense the presence of objects.", "good"); this.emit({ t: "map" }); break;
+      }
+      case "potion of enlightenment":
+        if (b < 0) { this.msg("You have an uneasy feeling..."); break; }
+        if (b > 0) this.changeAttr("wis", 1);
+        this.msg("You feel self-knowledgeable...", "good"); this.emit({ t: "journal" }); break;
     }
     if (ident && this.identifyType(id)) this.msg(`(That was ${this.itemName({ ...it, qty: 1 }, true)}.)`, "ident");
   }
@@ -850,11 +945,15 @@ export class Game {
     if (this.has("dunce") && rand() < 0.5) { this.msg("You can't make out the words. Being a dunce is hard."); return; }
     if (id === "scroll of blank paper") { this.identifyType(id); this.msg("This scroll seems to be blank."); return; }
     this.identifyType(id);
+    const conf = p.conf > 0;
     switch (id) {
       case "scroll of identify": {
         const unknown = this.identifiable();
+        if (conf) { this.msg("You identify this as an identify scroll.", "ident"); break; }
         if (!unknown.length) { this.msg("You feel self-knowledgeable."); break; }
-        const n = b > 0 ? unknown.length : b < 0 ? 1 : rand() < 0.2 ? 2 : 1;
+        // NetHack: blessed rn2(5) items (0 = all), uncursed 1 (or rn2(5) one time in five)
+        const roll = rn(5);
+        const n = b < 0 ? 1 : b > 0 || rand() < 0.2 ? (roll === 0 ? unknown.length : roll) : 1;
         if (n >= unknown.length) {
           this.msg("This is an identify scroll.", "ident");
           for (const u of unknown) this.identifyItem(u);
@@ -868,8 +967,15 @@ export class Game {
       case "scroll of enchant weapon": {
         const w = this.gear.weapon;
         if (!w) { this.msg("Your hands twitch."); break; }
-        w.ench += b < 0 ? -1 : 1; if (b >= 0) w.buc = w.buc === "c" ? "u" : w.buc; w.enchKnown = true;
-        this.msg(`Your ${w.def.name} glows ${b < 0 ? "black" : "blue"} for a moment.`, b < 0 ? "bad" : "good");
+        if (conf) { this.msg(`Your ${w.def.name} is covered by a shimmering golden shield!`); w.fixed = true; break; }
+        // too much magic makes it evaporate
+        if (b >= 0 && w.ench > 5 && rand() < 2 / 3) {
+          this.msg(`Your ${w.def.name} violently glows blue for a while and then evaporates.`, "bad");
+          this.unwearSilently(w); this.inv = this.inv.filter((o) => o !== w); this.emit({ t: "gear" }); break;
+        }
+        const amt = b < 0 ? -1 : b > 0 && w.ench < 9 ? rnd(Math.max(1, 3 - Math.floor(w.ench / 3))) : 1;
+        w.ench += amt; if (b >= 0) w.buc = b > 0 ? "b" : w.buc === "c" ? "u" : w.buc; w.enchKnown = true;
+        this.msg(`Your ${w.def.name} glows ${b < 0 ? "black" : "blue"} for ${Math.abs(amt) > 1 ? "a while" : "a moment"}.`, b < 0 ? "bad" : "good");
         this.emit({ t: "glow", color: b < 0 ? 0x202020 : 0x4080ff });
         break;
       }
@@ -877,14 +983,26 @@ export class Game {
         const worn = SLOTS_ARMOR.map((s) => this.gear[s]).filter(Boolean);
         if (!worn.length) { this.msg("Your skin glows then fades."); break; }
         const a = pick(worn);
-        a.ench += b < 0 ? -1 : 1; if (b >= 0 && a.buc === "c") a.buc = "u"; a.enchKnown = true;
-        this.msg(`Your ${a.def.name} glows ${b < 0 ? "black" : "silver"} for a moment.`, b < 0 ? "bad" : "good");
+        if (conf) { this.msg(`Your ${a.def.name} is covered by a shimmering gold shield!`); a.fixed = true; break; }
+        const limit = /elven/.test(a.def.id) ? 5 : 3;
+        if (b >= 0 && a.ench > limit && rn(a.ench) > 0) {
+          this.msg(`Your ${a.def.name} violently glows silver for a while, then evaporates.`, "bad");
+          this.unwearSilently(a); this.inv = this.inv.filter((o) => o !== a); this.emit({ t: "gear" }); break;
+        }
+        const amt = b < 0 ? -1 : b > 0 && a.ench < 9 ? rnd(Math.max(1, 3 - Math.floor(a.ench / 3))) : 1;
+        a.ench += amt; if (b > 0) a.buc = "b"; else if (b === 0 && a.buc === "c") a.buc = "u"; else if (b < 0) a.buc = "c"; a.enchKnown = true;
+        this.msg(`Your ${a.def.name} glows ${b < 0 ? "black" : "silver"} for ${Math.abs(amt) > 1 ? "a while" : "a moment"}.`, b < 0 ? "bad" : "good");
         this.emit({ t: "glow", color: b < 0 ? 0x202020 : 0xe0e8ff });
         break;
       }
       case "scroll of remove curse": {
         const list = b > 0 ? this.inv : this.inv.filter((i) => i.worn);
         if (b < 0) { this.msg("The scroll disintegrates."); break; }
+        if (conf) {
+          // confused: blesses and curses things at random
+          for (const i of list) if (rand() < 0.5) { i.buc = rand() < 0.5 ? "b" : "c"; i.bucKnown = false; }
+          this.msg("You feel like you need some help.", "bad"); break;
+        }
         for (const i of list) if (i.buc === "c") { i.buc = "u"; i.bucKnown = true; }
         if (p.punished) { p.punished = false; this.msg("The iron ball falls off your leg."); }
         this.msg("You feel like someone is helping you.", "good");
@@ -892,32 +1010,53 @@ export class Game {
         break;
       }
       case "scroll of teleportation":
-        if (b < 0 && this.depth < MAX_DEPTH) {
-          const to = Math.min(MAX_DEPTH, this.depth + rnd(2));
-          this.msg("You fall through a hole in reality!", "bad");
-          this.newLevel(to, "fall");
+        // NetHack: confused or cursed, it sends you to a random level
+        if ((b < 0 || conf) && MAX_DEPTH > 1) {
+          let to = rnd(Math.min(MAX_DEPTH, this.depth + 3));
+          if (to === this.depth) to = Math.min(MAX_DEPTH, to + 1);
+          if (to === MAX_DEPTH && !this.levels[MAX_DEPTH]) to = MAX_DEPTH - 1;
+          this.msg(to < this.depth ? "You rise up, through the ceiling!" : "You sink through the floor!", "bad");
+          this.newLevel(to, to < this.depth ? "up" : "fall");
         } else this.teleportPlayer();
         break;
       case "scroll of magic mapping":
+        if (conf || b < 0) {
+          this.msg(conf ? "Your mind is filled with crazy lines!" : "Unfortunately, you can't grasp the details.", "bad");
+          if (conf) p.conf += rnd(4);
+          else for (let k = 0; k < L.seen.length; k++) if (rand() < 0.5) L.seen[k] = 1;
+          this.emit({ t: "map" }); break;
+        }
         L.seen.fill(1); for (let k = 0; k < L.seen.length; k++) if (L.tiles[k] === WALL) L.seen[k] = 1;
         this.msg("A map coalesces in your mind!", "good"); this.emit({ t: "map" });
         break;
       case "scroll of fire": {
+        if (conf) { this.msg("Oh, look, what a pretty fire in your hands.", "hint"); if (!this.has("fireres")) this.hurtPlayer(1, "a scroll of fire"); break; }
         this.msg("The scroll erupts in a tower of flame!", "bad");
         this.emit({ t: "burst", x: p.x, y: p.y, color: 0xff6020 });
-        for (const m of L.monsters.filter((m) => m.hp > 0 && cheb(m.x, m.y, p.x, p.y) <= 1)) this.hurtMonster(m, dice(3, 4), "burned");
-        this.hurtPlayer(this.has("fireres") ? 1 : rnd(4), "a scroll of fire");
+        const fdam = Math.max(1, Math.floor((2 * (3 + rn(3) + 2 * b) + 1) / 3));
+        for (const m of L.monsters.filter((m) => m.hp > 0 && cheb(m.x, m.y, p.x, p.y) <= 1)) this.hurtMonster(m, fdam * 2, "burned");
+        if (!this.has("fireres")) this.hurtPlayer(fdam, "a scroll of fire"); else this.msg("You are uninjured.");
         break;
       }
       case "scroll of create monster": {
-        const n = b < 0 ? 4 : 1;
-        for (let i = 0; i < n; i++) this.spawnRandomMonster(false, [p.x, p.y]);
-        this.msg("You hear something appear next to you!", "bad");
+        // NetHack: cursed or confused makes a dozen or more; confused makes acid blobs
+        const n = 1 + (b < 0 || conf ? 12 : 0) + (rn(73) === 0 ? rnd(4) : 0);
+        const blob = MONSTERS.find((o) => o.n === "acid blob");
+        for (let i = 0; i < n; i++) {
+          if (conf && blob) { const spot = DIR8.map(([dx, dy]) => [p.x + dx, p.y + dy]).find(([x, y]) => L.open(x, y) && !L.closedDoor(x, y) && !this.occupied(x, y)); if (spot) this.spawnMonster(blob, ...spot); }
+          else this.spawnRandomMonster(false, [p.x, p.y]);
+        }
+        this.msg(n > 1 ? "You hear a lot of things appear around you!" : "You hear something appear next to you!", "bad");
         break;
       }
       case "scroll of scare monster":
-        for (const m of L.monsters) if (m.hp > 0 && this.sees(m.x, m.y)) { m.flee = 20 + rn(10); m.asleep = false; }
-        this.msg("You hear maniacal laughter in the distance.");
+        if (conf || b < 0) {
+          for (const m of L.monsters) if (m.hp > 0 && this.sees(m.x, m.y)) { m.flee = 0; m.asleep = false; m.aware = true; }
+          this.msg("You hear sad wailing close by.", "bad");
+        } else {
+          for (const m of L.monsters) if (m.hp > 0 && this.sees(m.x, m.y) && !m.peaceful) { m.flee = 20 + rn(10); m.asleep = false; }
+          this.msg("You hear maniacal laughter close by.");
+        }
         break;
       case "scroll of gold detection": {
         let n = 0;
@@ -941,12 +1080,16 @@ export class Game {
         this.msg("This is a charging scroll. Choose a wand or ring to charge.", "ident");
         break;
       case "scroll of confuse monster":
-        if (b < 0) { p.conf = Math.max(p.conf, rnd(10)); this.msg("Your hands twitch... you feel confused.", "bad"); break; }
-        p.confTouch = (p.confTouch || 0) + (b > 0 ? 2 + rnd(4) : 1);
+        if (b < 0 || conf) {
+          // NetHack: cursed (or read while confused) makes your hands glow purple and confuses you
+          p.confTouch = 0; p.conf += rnd(100) > 50 ? rnd(10) : 1;
+          this.msg("Your hands begin to glow purple. You feel confused.", "bad"); break;
+        }
+        p.confTouch = (p.confTouch || 0) + (b > 0 ? 2 + rn(8) : 1);
         this.msg("Your hands begin to glow red.", "good");
         break;
       case "scroll of taming": {
-        const r = b > 0 ? 3 : 1;
+        const r = conf ? 5 : 1; // NetHack: the monsters next to you, or within 5 squares when confused
         let n = 0;
         for (const m of L.monsters) if (m.hp > 0 && cheb(m.x, m.y, p.x, p.y) <= r && !m.def.fx?.unique) {
           if (b < 0) { m.peaceful = false; m.aware = true; m.asleep = false; }
@@ -957,6 +1100,12 @@ export class Game {
       }
       case "scroll of genocide": {
         const seen = L.monsters.filter((m) => m.hp > 0 && this.sees(m.x, m.y) && !m.def.fx?.unique && !m.shk);
+        if (conf && b >= 0) {
+          // NetHack: a confused uncursed reading genocides your own kind
+          this.msg(`Wiped out all ${this.plural(this.char.race)}.`, "bad");
+          if (!this.lifeSave?.()) { this.msg("You feel dead inside.", "bad"); this.die("genocide"); }
+          break;
+        }
         if (b < 0) {
           const def = pick(this.monsterPool());
           for (let i = 0; i < 4; i++) this.spawnRandomMonster(false, [p.x, p.y]);
@@ -975,8 +1124,10 @@ export class Game {
       case "scroll of earth": {
         this.msg("The ceiling rumbles and rocks fall!", "bad");
         this.emit({ t: "trap", x: p.x, y: p.y, sprung: true, kind: "pit" });
-        if (b >= 0) for (const m of L.monsters.slice()) if (m.hp > 0 && cheb(m.x, m.y, p.x, p.y) === 1) { this.msg(`A boulder hits the ${m.def.n}!`); this.hurtMonster(m, dice(3, 6), "killed"); }
-        if (b <= 0) { const helm = this.gear.head && /iron|helm|pot/.test(this.gear.head.def.id); this.msg(helm ? "A rock bounces off your helmet." : "A rock hits you on the head!", "bad"); this.hurtPlayer(helm ? 2 : dice(2, 6), "a falling rock"); }
+        const rock = conf ? "rock" : "boulder";
+        if (b >= 0) for (const m of L.monsters.slice()) if (m.hp > 0 && cheb(m.x, m.y, p.x, p.y) === 1) { this.msg(`A ${rock} hits the ${m.def.n}!`); this.hurtMonster(m, conf ? rnd(6) : dice(3, 6), "killed"); }
+        if (b <= 0 && conf) { this.msg("A rock hits you on the head!", "bad"); this.hurtPlayer(rnd(this.gear.head ? 2 : 6), "a falling rock"); }
+        else if (b <= 0) { const helm = this.gear.head && /iron|helm|pot/.test(this.gear.head.def.id); this.msg(helm ? "A rock bounces off your helmet." : "A rock hits you on the head!", "bad"); this.hurtPlayer(helm ? 2 : dice(2, 6), "a falling rock"); }
         break;
       }
       case "scroll of stinking cloud": {
@@ -994,7 +1145,8 @@ export class Game {
         if (!worn.length) { this.msg("Your skin itches."); break; }
         const a = this.gear.cloak || pick(worn);
         if (p.conf) { a.buc = b < 0 ? "c" : "u"; this.msg(`Your ${a.def.name} glows purple for a moment.`); break; }
-        if (b < 0) { a.buc = "c"; a.bucKnown = true; this.msg(`Your ${a.def.name} feels tighter. It is cursed!`, "bad"); break; }
+        // NetHack: a cursed scroll on cursed armor only makes it vibrate (and lose a point); otherwise it is destroyed
+        if (b < 0 && a.buc === "c") { a.ench--; a.enchKnown = true; p.stun = (p.stun || 0) + rnd(10); this.msg(`Your ${a.def.name} vibrates. You stagger...`, "bad"); break; }
         a.buc = "u"; this.unwearSilently(a); this.inv = this.inv.filter((o) => o !== a);
         this.msg(`Your ${a.def.name} crumbles and turns to dust!`, "bad"); this.emit({ t: "gear" });
         break;
@@ -1008,11 +1160,18 @@ export class Game {
         break;
       }
       case "scroll of punishment":
-        if (b > 0) { this.msg("You feel guilty."); break; }
+        if (b > 0 || conf) { this.msg("You feel guilty."); break; }
         p.punished = true;
         this.msg("You are being punished for your misbehavior! A heavy iron ball is chained to your leg.", "bad");
         break;
       case "scroll of light": {
+        // NetHack's litroom(): lights (or, cursed, darkens) the room you are in
+        const room = L.roomOf[L.idx(p.x, p.y)];
+        if (b < 0) {
+          if (room >= 0) L.rooms[room].lit = false;
+          this.msg("Darkness surrounds you.", "bad"); this.emit({ t: "map" }); break;
+        }
+        if (room >= 0) L.rooms[room].lit = true;
         for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) if (L.in(p.x + x, p.y + y) && x * x + y * y < 40) L.seen[L.idx(p.x + x, p.y + y)] = 1;
         this.msg("A lit field surrounds you!", "good");
         this.emit({ t: "burst", x: p.x, y: p.y, color: 0xfff0a0 }); this.emit({ t: "map" });
@@ -1043,8 +1202,20 @@ export class Game {
       this.pendingIdentify = 0; this.pickMode = "identify";
       const b = this.chargeBuc;
       if (it.def.cat === "wand") {
+        const n = it.recharged || 0;
+        if ((it.def.nodir === "wish" && n > 0) || (n > 0 && n * n * n > rn(343))) {
+          this.msg(`Your ${this.baseName(it)} vibrates violently, and explodes!`, "bad");
+          this.removeOne(it); this.hurtPlayer(rnd(Math.max(1, (it.charges || 0) * 4)), "an exploding wand"); return true;
+        }
+        it.recharged = n + 1;
         if (b < 0) { it.charges = 0; this.msg(`Your ${this.baseName(it)} vibrates briefly. It seems empty.`, "bad"); }
-        else { it.charges += b > 0 ? 5 + rnd(5) : 3 + rnd(4); this.msg(`Your ${this.baseName(it)} glows blue for a moment.`, "good"); }
+        else {
+          const lim = it.def.nodir === "wish" ? 3 : it.def.nodir ? 15 : 8;
+          const add = b > 0 ? lim - 4 + rn(5) : rnd(lim);
+          it.charges = it.charges < add ? add : it.charges + 1;
+          if (it.def.nodir === "wish" && it.charges > 3) it.charges = 3;
+          this.msg(`Your ${this.baseName(it)} glows ${b > 0 ? "blue" : "white"} for a moment.`, "good");
+        }
       } else { it.ench += b < 0 ? -rnd(2) : b > 0 ? rnd(3) : 1; it.enchKnown = true; this.msg(`Your ${this.baseName(it)} spins ${b < 0 ? "counterclockwise" : "clockwise"} for a moment.`, b < 0 ? "bad" : "good"); }
       this.emit({ t: "glow", color: b < 0 ? 0x202020 : 0x4080ff });
       return true;
@@ -1072,6 +1243,29 @@ export class Game {
     else this.msg(p.nutrition > 1500 ? `You finish the ${d.name}. You're having a hard time getting it all down.` : `This ${d.name} is delicious!`);
   }
 
+  // Zapping a wand down at the floor.
+  zapDown(it) {
+    const L = this.level, p = this.p, k = it.def.ray;
+    if (k === "dig") {
+      this.identifyType(it.def.id);
+      if (this.has("levitation")) { this.msg("You can't reach the floor to dig."); return; }
+      if (this.depth >= MAX_DEPTH || L.tile(p.x, p.y) === STAIRS || L.tile(p.x, p.y) === UPSTAIRS || this.shopAt(p.x, p.y)) { this.msg("The floor here is too hard to dig in."); return; }
+      this.msg("You dig a hole through the floor. You fall through...");
+      this.newLevel(this.depth + 1, "fall");
+      return;
+    }
+    if (k === "sleep" || k === "death") { this.msg("The bugs on the floor stop moving!"); return; }
+    if (k === "fire") { this.msg("You burn the floor."); return; }
+    if (k === "cold") { this.msg("A layer of frost covers the floor."); return; }
+    if (k === "lightning") { this.identifyType(it.def.id); this.msg("Lightning arcs from the wand. You are blinded by the flash!", "bad"); if (!this.has("shockres")) this.hurtPlayer(rnd(6), "zapping lightning at the floor"); p.blind += rnd(50); return; }
+    if (k === "force") { this.msg("Thump!"); return; }
+    if (k === "teleport") {
+      const here = L.items.filter((fi) => fi.x === p.x && fi.y === p.y && !fi.price);
+      for (const fi of here) { const [x, y] = L.randomFloor(() => true); fi.x = x; fi.y = y; }
+      this.msg(here.length ? "The objects on the floor vanish!" : "You zap the floor."); return;
+    }
+    this.msg("You zap the floor.");
+  }
   // Zapping a wand at yourself, as in NetHack.
   zapSelf(it) {
     const p = this.p, k = it.def.ray, know = () => this.identifyType(it.def.id);
@@ -1116,7 +1310,10 @@ export class Game {
         else { this.msg("You irradiate yourself with pure energy! You die.", "bad"); this.die(why); }
         break;
       case "undead": this.msg("You shudder in dread."); break;
-      case "probe": know(); this.msg(`You probe yourself: ${p.hp} of ${p.maxhp} hit points.`); break;
+      case "nothing": this.msg("You feel self-knowledgeable... no, nothing happens."); break;
+      case "probe": know(); this.msg(`You probe yourself: ${p.hp} of ${p.maxhp} hit points.`); for (const i of this.inv) { i.bucKnown = true; if (i.def.cat === "wand") i.enchKnown = true; } break;
+      case "open": if (p.punished) { p.punished = false; this.msg("Your chain quivers for a moment, then falls off.", "good"); } else this.msg("You feel self-knowledgeable... no, nothing happens."); break;
+      case "lock": this.msg("Nothing happens."); break;
       case "cancel": this.msg("You are covered in sparkling lights!"); break;
       case "poly": this.msg("You feel a little strange."); break;
       default: this.msg("Nothing happens.");
@@ -1125,14 +1322,17 @@ export class Game {
   zap(it, dir) {
     if (!dir && !it.def.nodir) return false;
     const p = this.p;
+    let wrested = false;
     if (it.charges <= 0) {
-      if (rand() < 0.12) { this.msg("You wrest one last charge from the worn-out wand.", "hint"); }
+      // NetHack: one chance in 121 to wrest a last charge from an empty wand
+      if (rn(121) === 0) { this.msg("You wrest one last charge from the worn-out wand.", "hint"); wrested = true; }
       else { this.msg("Nothing happens.", ""); return true; }
     } else it.charges--;
     if (it.def.nodir) this.zapNodir(it);
+    else if (dir[2]) this.zapDown(it);
     else if (dir[0] === 0 && dir[1] === 0) this.zapSelf(it);
     else { if (it.def.ray !== "nothing" && it.def.ray !== "probe" && it.def.ray !== "open" && it.def.ray !== "lock") this.identifyType(it.def.id); this.ray(p, dir, it.def.ray, "P"); }
-    if (it.charges <= 0 && rand() < 0.15) { this.msg("The wand turns to dust.", ""); this.removeOne(it); }
+    if (wrested) { this.msg("The wand turns to dust.", ""); this.removeOne(it); }
     return true;
   }
 
@@ -1141,13 +1341,14 @@ export class Game {
     switch (it.def.nodir) {
       case "light":
         this.identifyType(it.def.id);
+        if (L.roomOf[L.idx(p.x, p.y)] >= 0) L.rooms[L.roomOf[L.idx(p.x, p.y)]].lit = true;
         for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) if (L.in(p.x + x, p.y + y) && x * x + y * y < 40) L.seen[L.idx(p.x + x, p.y + y)] = 1;
         for (const m of L.monsters) if (m.hp > 0 && cheb(m.x, m.y, p.x, p.y) <= 5 && /bat|gremlin|light/.test(m.def.n)) m.flee = 10;
         this.msg("The cave is lit by a shimmering haze!", "good"); this.emit({ t: "burst", x: p.x, y: p.y, color: 0xfff0a0 }); this.emit({ t: "map" });
         break;
       case "create":
         this.identifyType(it.def.id);
-        this.spawnRandomMonster(false, [p.x, p.y]); this.msg("You hear something appear next to you!", "bad");
+        { const n = rn(23) === 0 ? 2 + rn(6) : 1; for (let i = 0; i < n; i++) this.spawnRandomMonster(false, [p.x, p.y]); this.msg(n > 1 ? "You hear a lot of things appear around you!" : "You hear something appear next to you!", "bad"); }
         break;
       case "enlighten":
         this.identifyType(it.def.id);
@@ -1527,10 +1728,24 @@ export class Game {
   ray(from, [dx, dy], kind, by) {
     const L = this.level, p = this.p, path = [];
     let x = from.x, y = from.y;
-    const range = kind === "dig" ? 8 : 9;
+    // NetHack: rays (fire, cold, sleep, death, lightning, magic missile, breath) travel 7-13 squares and bounce off walls
+    const bounces = ["magic", "fire", "cold", "lightning", "sleep", "death", "acid", "poison"].includes(kind);
+    const range = kind === "dig" ? 8 : bounces ? 7 + rn(7) : 9;
     const hits = [];
+    let bounced = false;
     for (let i = 0; i < range; i++) {
       x += dx; y += dy;
+      const solid = (tx, ty) => !L.in(tx, ty) || tx <= 0 || ty <= 0 || tx >= L.w - 1 || ty >= L.h - 1 || L.tile(tx, ty) === WALL || (L.closedDoor(tx, ty) && kind !== "dig");
+      if (bounces && solid(x, y)) {
+        // step back and turn: flip the side that hit the wall (both in a corner)
+        const bx = x - dx, by2 = y - dy;
+        const flipX = dx && solid(bx + dx, by2) , flipY = dy && solid(bx, by2 + dy);
+        if (flipX || (!flipY && dx)) dx = -dx;
+        if (flipY || (!flipX && dy)) dy = -dy;
+        x = bx; y = by2; bounced = true;
+        if (L.seen[L.idx(x, y)]) this.msg(`The ${kind === "magic" ? "magic missile" : kind === "death" ? "death ray" : kind === "sleep" ? "sleep ray" : "bolt"} bounces!`);
+        continue;
+      }
       if (!L.in(x, y) || x <= 0 || y <= 0 || x >= L.w - 1 || y >= L.h - 1) break;
       if (L.tile(x, y) === WALL) {
         if (kind === "dig") { L.tiles[L.idx(x, y)] = CORRIDOR; L.seen[L.idx(x, y)] = 1; path.push([x, y]); continue; }
@@ -1547,8 +1762,8 @@ export class Game {
       }
       path.push([x, y]);
       const m = L.monsterAt(x, y);
-      if (m && m !== by) hits.push(m);
-      if (p.x === x && p.y === y && by !== "P") hits.push("P");
+      if (m && (m !== by || bounced) && !hits.includes(m)) hits.push(m);
+      if (p.x === x && p.y === y && (by !== "P" || bounced) && !hits.includes("P")) hits.push("P");
       if (kind === "force" && hits.length) break;
     }
     this.emit({ t: "ray", kind, from: [from.x, from.y], path });
@@ -1740,6 +1955,9 @@ export class Game {
           case "potion of blindness": m.blindT = 30 + rn(30); m.aware = false; this.msg(`The ${n} is blinded by the flash!`); break;
           case "potion of sleeping": m.sleepT = 12 + rnd(12); m.aware = false; this.msg(`The ${n} falls asleep.`); break;
           case "potion of water": this.msg(`The ${n} gets wet.`); seen = false; break;
+          case "potion of acid": this.msg(`The ${n} is burned by the acid!`); this.hurtMonster(m, dice(b < 0 ? 2 : 1, b > 0 ? 5 : 10), "killed"); break;
+          case "potion of paralysis": m.sleepT = 12 + rnd(12); this.msg(`The ${n} is frozen in place!`); break;
+          case "potion of invisibility": m.invis = true; this.msg(`The ${n} vanishes!`); break;
           default: this.msg(`The ${n} looks unharmed.`); seen = false;
         }
       }
@@ -1755,6 +1973,10 @@ export class Game {
         case "potion of blindness": p.blind += rnd(5); this.msg("It suddenly gets dark.", "bad"); break;
         case "potion of sleeping": if (this.has("freeaction") || this.has("sleepres")) this.msg("You yawn."); else { p.para += rnd(4); this.msg("You feel rather tired.", "bad"); } break;
         case "potion of speed": p.fast += rnd(5); this.msg("Your knees seem more flexible now."); break;
+        case "potion of paralysis": if (this.has("freeaction")) this.msg("You stiffen momentarily."); else { p.para += rnd(5); this.msg("Something seems to be holding you.", "bad"); } break;
+        case "potion of invisibility": this.msg("For an instant you could see through yourself!"); break;
+        case "potion of hallucination": this.msg("You have a momentary vision."); break;
+        case "potion of acid": this.msg("You smell something sharp."); break;
         default: felt = false;
       }
       if (felt) seen = true;
@@ -1792,6 +2014,16 @@ export class Game {
   }
 
   // Pick something up from the floor.
+  // NetHack: a scroll of scare monster crumbles if it was picked up before or is cursed.
+  liftScare(it) {
+    if (it.def.id !== "scroll of scare monster") return false;
+    if (it.buc === "c" || it.lifted) { this.msg("The scroll turns to dust as you pick it up.", "bad"); return true; }
+    if (it.buc === "b") it.buc = "u"; else it.lifted = true;
+    return false;
+  }
+  // Monsters that ignore the scroll of scare monster.
+  fearless(m) { return m.shk || m.def.fx?.unique || /human|minotaur|watch|kop|soldier|sergeant|lieutenant|captain|nurse|elf|priest/.test(m.def.n); }
+  scaryAt(x, y) { return this.level.itemsAt(x, y).some((fi) => fi.item.def.id === "scroll of scare monster"); }
   pickUp(uid) {
     if (this.has("levitation")) { this.msg("You can't reach the floor."); return false; }
     const fi = this.floorHere().find((f) => uid == null || f.item.uid === uid);
@@ -1799,6 +2031,7 @@ export class Game {
     if (this.heavy(fi.item)) { this.msg(`The ${this.baseName(fi.item)} is too heavy to lift. You could eat it here, though.`); return false; }
     if (!this.canCarry(fi.item)) { this.msg(`Your backpack is full (${MAX_INV} things). Drop something first.`, "bad"); return false; }
     this.level.items = this.level.items.filter((o) => o !== fi);
+    if (!fi.price && this.liftScare(fi.item)) return true;
     if (fi.price) { fi.item.unpaid = fi.price; fi.item.shop = this.level.shop?.id; }
     this.addToInv(fi.item);
     this.msg(`You pick up ${this.itemName(fi.item, true)}${fi.price ? ` (unpaid, ${fi.price} gold)` : ""}.`);
@@ -2351,6 +2584,7 @@ export class Game {
       this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]);
       return;
     }
+    if (dist <= 2 && this.scaryAt(p.x, p.y) && !this.fearless(m)) { m.flee = Math.max(m.flee, 2 + rn(3)); this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]); return; }
     const adjacent = dist === 1 && (!(m.blindT > 0) || rand() < 0.5) && L.canStep(m.x, m.y, Math.sign(p.x - m.x), Math.sign(p.y - m.y));
     if (adjacent && (d.at[0] || fx.sticky)) {
       if (fx.erratic && rand() < 0.3) { this.stepMonster(m, () => rand()); return; }
@@ -2451,7 +2685,13 @@ export class Game {
     // statuses
     if (p.conf > 0 && --p.conf === 0) this.msg("You feel less confused now.");
     if (p.blind > 0 && --p.blind === 0) this.msg("You can see again.");
+    if (p.stun > 0 && --p.stun === 0) this.msg("You feel a bit steadier now.");
     if (p.fast > 0 && --p.fast === 0) this.msg("You feel yourself slow down.");
+    if (p.tmp) for (const k of Object.keys(p.tmp)) if (p.tmp[k] > 0 && --p.tmp[k] === 0 && !this.has(k)) {
+      const say = { invis: "Your body seems to fade into view.", levitation: "You float gently to the floor.", halluc: "Everything looks SO boring now.", seeinv: "Your vision dims a little." }[k];
+      if (say) this.msg(say);
+      if (k === "levitation") this.arrive();
+    }
     if (p.para > 0 && --p.para === 0) this.msg("You can move again.");
     if (p.strangle > 0) {
       p.strangle--;

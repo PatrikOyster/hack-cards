@@ -386,6 +386,10 @@ export class UI {
     if (hs) chips.push([hs, hs === "Satiated" ? "ok" : "bad"]);
     if (p.conf) chips.push(["Confused", "bad"]);
     if (p.blind) chips.push(["Blind", "bad"]);
+    if (p.stun) chips.push(["Stunned", "bad"]);
+    if (p.tmp?.halluc) chips.push(["Hallucinating", "bad"]);
+    if (p.tmp?.levitation) chips.push(["Levitating", "ok"]);
+    if (p.tmp?.invis) chips.push(["Invisible", "ok"]);
     if (p.para) chips.push(["Can't move", "bad"]);
     if (p.held) chips.push(["Stuck", "bad"]);
     if (p.strangle) chips.push([`Choking ${p.strangle}`, "bad"]);

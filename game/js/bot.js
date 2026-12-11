@@ -170,7 +170,7 @@ export class Bot {
     const hunt = visible.filter((m) => !isEye(m) && cheb(m.x, m.y, p.x, p.y) <= (this.calm > 0 ? 1 : 8));
     if (hunt.length) goals.push(...hunt.map((m) => [m.x, m.y]));
     else {
-      for (const it of L.items) if (L.seen[L.idx(it.x, it.y)] && !it.dropped && !it.price && !(it.item.def.container && (it.item.opened || (it.item.forceTries || 0) >= 8))) goals.push([it.x, it.y]);
+      for (const it of L.items) if (L.seen[L.idx(it.x, it.y)] && !it.dropped && !it.price && it.item.def.id !== "scroll of scare monster" && !(it.item.def.container && (it.item.opened || (it.item.forceTries || 0) >= 8))) goals.push([it.x, it.y]);
       for (const g of L.gold) if (L.seen[L.idx(g.x, g.y)]) goals.push([g.x, g.y]);
       if (!goals.length) {
         const fr = this.frontier(game);
