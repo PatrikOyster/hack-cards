@@ -1072,6 +1072,56 @@ export class Game {
     else this.msg(p.nutrition > 1500 ? `You finish the ${d.name}. You're having a hard time getting it all down.` : `This ${d.name} is delicious!`);
   }
 
+  // Zapping a wand at yourself, as in NetHack.
+  zapSelf(it) {
+    const p = this.p, k = it.def.ray, know = () => this.identifyType(it.def.id);
+    const why = `zapped ${this.char?.gender === "f" ? "her" : "him"}self with a ${it.def.name}`;
+    switch (k) {
+      case "haste":
+        know();
+        if (!p.intr.includes("speed")) { p.intr.push("speed"); this.msg("You are suddenly moving faster.", "good"); }
+        else { p.fast += rnd(20) + 10; this.msg("Your legs get new energy.", "good"); }
+        break;
+      case "invis":
+        know();
+        if (!p.intr.includes("invis")) { p.intr.push("invis"); this.msg("Suddenly you can't see yourself.", "good"); }
+        else this.msg("You feel rather airy.");
+        break;
+      case "slow": know(); p.intr = p.intr.filter((e) => e !== "speed"); p.fast = 0; this.msg("You slow down.", "bad"); break;
+      case "sleep":
+        know();
+        if (this.has("sleepres")) this.msg("You don't feel sleepy.");
+        else { p.para += 10 + rnd(20); this.msg("The sleep ray hits you! You fall asleep.", "bad"); }
+        break;
+      case "force": know(); this.msg("You bash yourself!", "bad"); this.hurtPlayer(dice(2, 12), why); break;
+      case "magic":
+        know();
+        if (this.has("magicres")) this.msg("The missiles bounce off!");
+        else { this.msg("The missiles hit you!", "bad"); this.hurtPlayer(dice(4, 6), why); }
+        break;
+      case "fire": case "cold": case "lightning": {
+        know();
+        const res = { fire: "fireres", cold: "coldres", lightning: "shockres" }[k];
+        const say = { fire: "You've set yourself afire!", cold: "You imitate a popsicle!", lightning: "You shock yourself!" }[k];
+        if (this.has(res)) this.msg(`${say} But it does not hurt.`);
+        else { this.msg(say, "bad"); this.hurtPlayer(dice(6, 6), why); }
+        if (k === "lightning" && !p.blind && !this.over) { p.blind += rnd(50); this.msg("You are blinded by the flash!", "bad"); }
+        break;
+      }
+      case "teleport": know(); this.teleportPlayer(); break;
+      case "dig": know(); this.msg("You loosen a rock from the ceiling. It falls on your head!", "bad"); this.hurtPlayer(rnd(6) + (this.gear.helmet ? 0 : 2), why); break;
+      case "death":
+        know();
+        if (this.has("magicres")) this.msg("You seem no deader than before.");
+        else { this.msg("You irradiate yourself with pure energy! You die.", "bad"); this.die(why); }
+        break;
+      case "undead": this.msg("You shudder in dread."); break;
+      case "probe": know(); this.msg(`You probe yourself: ${p.hp} of ${p.maxhp} hit points.`); break;
+      case "cancel": this.msg("You are covered in sparkling lights!"); break;
+      case "poly": this.msg("You feel a little strange."); break;
+      default: this.msg("Nothing happens.");
+    }
+  }
   zap(it, dir) {
     if (!dir && !it.def.nodir) return false;
     const p = this.p;
@@ -1080,6 +1130,7 @@ export class Game {
       else { this.msg("Nothing happens.", ""); return true; }
     } else it.charges--;
     if (it.def.nodir) this.zapNodir(it);
+    else if (dir[0] === 0 && dir[1] === 0) this.zapSelf(it);
     else { if (it.def.ray !== "nothing" && it.def.ray !== "probe" && it.def.ray !== "open" && it.def.ray !== "lock") this.identifyType(it.def.id); this.ray(p, dir, it.def.ray, "P"); }
     if (it.charges <= 0 && rand() < 0.15) { this.msg("The wand turns to dust.", ""); this.removeOne(it); }
     return true;
@@ -1369,6 +1420,9 @@ export class Game {
     const near = this.shopAt(p.x, p.y) || cheb(p.x, p.y, ...s.door) <= 2;
     const want = owes ? s.home : near ? s.aside : s.home;
     // when you hang back, the shopkeeper does not stand where you could shoot or zap him
+    // he can only dodge what he sees: invisible, you can sneak into a line with him
+    const seesYou = !this.has("invis") || m.def.fx?.seeinv;
+    if (!owes && !seesYou) return;
     if (!owes && cheb(m.x, m.y, p.x, p.y) > 2) {
       const exposed = (x, y) => { const dx = x - p.x, dy = y - p.y; return (dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy)) && this.clearLine(p.x, p.y, x, y); };
       const opts = [[m.x, m.y], ...DIR8.map(([dx, dy]) => [m.x + dx, m.y + dy]).filter(([nx, ny]) => this.level.canStep(m.x, m.y, nx - m.x, ny - m.y) && !this.occupied(nx, ny) && this.shopAt(nx, ny) && cheb(nx, ny, p.x, p.y) > 1)];
