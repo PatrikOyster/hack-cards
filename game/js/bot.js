@@ -52,6 +52,7 @@ export class Bot {
     }
 
     const visible = L.monsters.filter((m) => m.hp > 0 && game.sees(m.x, m.y) && !m.peaceful && !m.mimic);
+    if (game.fountainAt(p.x, p.y) && !visible.length && p.hp > p.maxhp / 2 && !game.has("levitation") && this.drankAt !== game.turn - 1 && Math.random() < 0.5) { this.drankAt = game.turn; return { kind: "quaffFountain" }; }
     if (game.unpaid().length || (game.level.shop?.angry && game.p.gold > 1000 + game.depth * 100 && game.shopkeeper())) return { kind: "pay" };
     const adjacent = visible.filter((m) => cheb(m.x, m.y, p.x, p.y) === 1 && L.canStep(p.x, p.y, Math.sign(m.x - p.x), Math.sign(m.y - p.y)));
     const find = (pred) => inv.find(pred);

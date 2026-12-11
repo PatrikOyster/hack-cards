@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { WALL, STAIRS, UPSTAIRS, DIR8, DOOR, CORRIDOR } from "./dungeon.js";
 import { ROLES } from "./data.js";
-import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, makeUpStairs, makeTrap, mat } from "./models.js";
+import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, makeUpStairs, makeTrap, makeFountain, mat } from "./models.js";
 import { TRAPS } from "./data.js";
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpC = new THREE.Color();
@@ -230,6 +230,12 @@ export class View {
       this.upstairs.visible = false;
       this.levelGroup.add(this.upstairs);
     }
+    // fountains
+    this.fountains = new Map();
+    for (const f of L.fountains || []) {
+      const o = makeFountain(); o.position.set(f.x, 0, f.y); o.visible = false;
+      this.levelGroup.add(o); this.fountains.set(f, o);
+    }
     // forget entities of the old level
     for (const [, r] of this.mons) r.obj.removeFromParent();
     this.mons.clear();
@@ -284,6 +290,11 @@ export class View {
     }
     if (this.stairs) this.stairs.visible = !!L.seen[L.idx(...L.stairs)];
     if (this.upstairs) this.upstairs.visible = !!L.seen[L.idx(...L.upstairs)];
+    for (const [f, o] of this.fountains || []) {
+      if (!L.fountains?.includes(f)) { o.removeFromParent(); this.fountains.delete(f); continue; }
+      o.visible = !!L.seen[L.idx(f.x, f.y)];
+      if (o.visible) { o.userData.jet.position.y = 0.66 + Math.abs(Math.sin(this.time * 3 + f.x)) * 0.06; o.userData.jet.scale.setScalar(0.9 + Math.sin(this.time * 5 + f.y) * 0.15); }
+    }
     this.syncFloorItems(game);
   }
 

@@ -34,6 +34,8 @@ const ui = new UI({
   useCard: (uid) => { if (!canAct()) return; if (pendingThrow === "card") chooseThrow(uid); else useCard(uid); },
   openBox: (uid) => { if (canAct()) { game.act("openBox", uid); after(); } },
   buy: (uid) => { if (canAct()) { game.act("buy", uid); after(); } },
+  drinkFountain: () => { if (canAct()) { game.act("quaffFountain"); after(); } },
+  dipFountain: () => { if (canAct() && !game.pendingIdentify) { game.startDip(); after(); } },
   eatFloor: (uid) => { if (canAct()) { game.act("eatFloor", uid); after(); } },
   pickUp: (uid) => { if (canAct()) { game.act("pickUp", uid); after(); } },
   throwCard: (uid, dir) => { if (canAct()) throwCard(uid, dir); },
@@ -225,7 +227,7 @@ function updateIdentifyPrompt() {
   const n = game.pendingIdentify;
   if (n > 0) {
     identifyPrompt = true;
-    ui.setPrompt(game.pickMode === "charge" ? "Charging: click the wand or ring you want to charge (glowing cards)." : `Identify: click ${n === 1 ? "the item" : n + " items"} you want to know more about (glowing cards). Esc lets the scroll choose.`);
+    ui.setPrompt(game.pickMode === "dip" ? "Dip: click the card you want to dip into the fountain. Esc: never mind." : game.pickMode === "charge" ? "Charging: click the wand or ring you want to charge (glowing cards)." : `Identify: click ${n === 1 ? "the item" : n + " items"} you want to know more about (glowing cards). Esc lets the scroll choose.`);
   } else if (identifyPrompt) { identifyPrompt = false; ui.setPrompt(""); }
 }
 
@@ -373,7 +375,7 @@ function botTick() {
   if (a.kind === "move") game.act("move", a.dx, a.dy);
   else if (a.kind === "descend") game.act("descend");
   else if (a.kind === "eatFloor") game.act("eatFloor");
-  else if (a.kind === "openBox" || a.kind === "pay" || a.kind === "buy") game.act(a.kind);
+  else if (a.kind === "openBox" || a.kind === "pay" || a.kind === "buy" || a.kind === "quaffFountain") game.act(a.kind);
   else game.act("rest");
   after();
   const busy = game.level.monsters.some((m) => game.sees(m.x, m.y) && !m.tame);

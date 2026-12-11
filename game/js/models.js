@@ -702,6 +702,20 @@ export function makeUpStairs() {
   return g;
 }
 
+// A stone fountain: a round basin of glowing water, a pillar and a spout.
+export function makeFountain() {
+  const g = new THREE.Group();
+  const stone = mat(0x6e6874), rim = mat(0x8a8290);
+  g.add(cyl(0.44, 0.48, 0.18, stone, 0, 0.09, 0, 14));
+  const r = torus(0.42, 0.05, rim, 0, 0.19, 0, 16); r.rotation.x = Math.PI / 2; g.add(r);
+  const water = cyl(0.39, 0.39, 0.02, mat(0x2a7ad8, { glow: 0x1a5ab0, glowI: 0.8, rough: 0.2, metal: 0.3 }), 0, 0.17, 0, 14); g.add(water);
+  g.add(cyl(0.07, 0.09, 0.42, rim, 0, 0.36, 0, 8));
+  g.add(cyl(0.16, 0.08, 0.06, stone, 0, 0.58, 0, 10));
+  const jet = ball(0.07, mat(0xbfe4ff, { glow: 0x7ac0ff, glowI: 1.4, opacity: 0.8 }), 0, 0.66, 0, 1); g.add(jet);
+  g.userData.jet = jet; g.userData.water = water;
+  return g;
+}
+
 // ----------------------------------------------------------------- traps --
 export function makeTrap(kind) {
   const g = new THREE.Group();

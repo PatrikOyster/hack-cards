@@ -215,6 +215,17 @@ export class Game {
     }
     this.placeTraps();
     if (!final && depth >= 2 && rand() < 0.6) this.makeShop();
+    // NetHack's mklev: each room has a 1 in 10 chance of a fountain, 1 in 7 of them magic (none in shops)
+    L.fountains = [];
+    for (const r of L.rooms) {
+      if (rand() >= 0.1) continue;
+      for (let tries = 0; tries < 10; tries++) {
+        const [x, y] = inRoom(r);
+        if (L.tile(x, y) !== FLOOR || this.trapAt(x, y) || L.itemsAt(x, y).length || L.gold.some((g) => g.x === x && g.y === y) || this.shopAt(x, y) || this.occupied(x, y)) continue;
+        L.fountains.push({ x, y, magic: rand() < 1 / 7 });
+        break;
+      }
+    }
     this.placePets();
     if (depth > 1) this.msg(final ? `You reach the bottom of the dungeon (level ${depth}). Something ancient stirs.` : `You climb down to dungeon level ${depth}.`, final ? "bad" : "");
     this.emit({ t: "level" });
@@ -414,6 +425,7 @@ export class Game {
     let s = this.baseName(it);
     const showEnch = it.enchKnown && (it.def.cat === "weapon" || it.def.cat === "armor" || (it.def.charged && this.isKnown(it)));
     if (showEnch) s = `${it.ench >= 0 ? "+" : ""}${it.ench} ${s}`;
+    if (it.diluted && it.def.cat === "potion") s = "diluted " + s;
     if (it.bucKnown && it.def.cat !== "goal" && !/holy water/.test(s)) s = `${{ b: "blessed", u: "uncursed", c: "cursed" }[it.buc]} ${s}`;
     if (it.qty > 1) return `${it.qty} ${plural(s)}`;
     if (article && it.def.cat !== "goal" && !it.def.artifact && !/^the /.test(s)) s = (/^[aeiou+]/i.test(s) && !s.startsWith("+") ? "an " : "a ") + s;
@@ -453,7 +465,7 @@ export class Game {
   addToInv(it, silent = false) {
     if (this.has("bucsight")) it.bucKnown = true;
     if ((STACKS.has(it.def.cat) || it.def.thrown) && !it.def.corpse) {
-      const same = this.inv.find((o) => o.def.id === it.def.id && o.buc === it.buc && o.bucKnown === it.bucKnown && o.ench === it.ench && o.enchKnown === it.enchKnown && !o.unpaid && !it.unpaid);
+      const same = this.inv.find((o) => o.def.id === it.def.id && o.buc === it.buc && o.bucKnown === it.bucKnown && o.ench === it.ench && o.enchKnown === it.enchKnown && !o.diluted === !it.diluted && !o.unpaid && !it.unpaid);
       if (same) { same.qty += it.qty; if (!silent) this.emit({ t: "pickup", uid: same.uid }); return same; }
     }
     this.inv.push(it);
@@ -637,6 +649,7 @@ export class Game {
   arrive() {
     const p = this.p, L = this.level;
     this.shopStep();
+    if (this.fountainAt(p.x, p.y)) this.msg(this.has("levitation") ? "There is a fountain here, far below you." : "There is a fountain here. Drink from it or dip something into it (floor card).", "hint");
     const g = L.gold.find((o) => o.x === p.x && o.y === p.y);
     if (g) { p.gold += g.amount; L.gold = L.gold.filter((o) => o !== g); this.msg(`You pick up ${g.amount} gold pieces.`, "gold"); this.emit({ t: "gold", amount: g.amount }); }
     for (const fi of L.itemsAt(p.x, p.y)) {
@@ -1184,6 +1197,7 @@ export class Game {
   // Items with something left to learn: what they are, curse status or enchantment.
   identifiable() {
     if (this.pickMode === "charge") return this.inv.filter((i) => i.def.cat === "wand" || (i.def.cat === "ring" && i.def.charged));
+    if (this.pickMode === "dip") return this.inv.filter((i) => i.def.cat !== "goal");
     return this.inv.filter((i) => i.def.cat !== "goal" && (!this.isKnown(i) || !i.bucKnown || (!i.enchKnown && (i.def.cat === "weapon" || i.def.cat === "armor" || i.def.charged))));
   }
   canIdentify(it) { return this.identifiable().includes(it); }
@@ -1199,6 +1213,7 @@ export class Game {
     if (!this.pendingIdentify) return false;
     const it = this.inv.find((i) => i.uid === uid);
     if (!it || !this.canIdentify(it)) return false;
+    if (this.pickMode === "dip") { this.pendingIdentify = 0; this.pickMode = "identify"; this.dipFountain(it); this.endTurn(); return true; }
     if (this.pickMode === "charge") {
       this.pendingIdentify = 0; this.pickMode = "identify";
       const b = this.chargeBuc;
@@ -1229,6 +1244,7 @@ export class Game {
 
   // Escape: the scroll picks for you.
   identifyRandom() {
+    if (this.pickMode === "dip") { this.pendingIdentify = 0; this.pickMode = "identify"; this.msg("Never mind."); return; }
     if (this.pickMode === "charge") { this.pendingIdentify = 0; this.pickMode = "identify"; this.msg("You feel charged up!", "good"); this.p.hp = Math.min(this.p.maxhp, this.p.hp + 5); return; }
     while (this.pendingIdentify > 0 && this.identifiable().length) this.identifyPick(pick(this.identifiable()).uid);
     this.pendingIdentify = 0;
@@ -2299,6 +2315,161 @@ export class Game {
     this.newLevel(to, to < this.depth ? "up" : "fall");
   }
 
+  // -------------------------------------------------------- fountains ----
+  fountainAt(x, y) { return (this.level.fountains || []).find((f) => f.x === x && f.y === y); }
+  // NetHack's dryup: a 1 in 3 chance after each quaff or dip
+  dryUp(f) {
+    if (rand() >= 1 / 3) return;
+    this.msg("The fountain dries up!");
+    this.level.fountains = this.level.fountains.filter((o) => o !== f);
+    this.emit({ t: "map" });
+  }
+  // A few monsters around the hero (NetHack's water snakes, demons, nymphs).
+  spawnNear(name, n = 1) {
+    const def = MONSTERS.find((m) => m.n === name), p = this.p, L = this.level, out = [];
+    if (!def) return out;
+    for (let r = 1; r <= 4 && out.length < n; r++)
+      for (const [dx, dy] of shuffle([...Array((2 * r + 1) ** 2).keys()].map((i) => [(i % (2 * r + 1)) - r, Math.floor(i / (2 * r + 1)) - r])))
+        if (out.length < n && Math.max(Math.abs(dx), Math.abs(dy)) === r && L.open(p.x + dx, p.y + dy) && !L.closedDoor(p.x + dx, p.y + dy) && !this.occupied(p.x + dx, p.y + dy)) {
+          const m = this.spawnMonster(def, p.x + dx, p.y + dy); if (m) { m.asleep = false; m.aware = true; out.push(m); }
+        }
+    return out;
+  }
+  waterDemon() {
+    const [m] = this.spawnNear("water demon");
+    if (!m) return;
+    this.msg("You unleash a water demon!", "bad");
+    // NetHack: the deeper you are, the less likely he is grateful
+    if (rnd(100) > 80 + this.depth) {
+      this.msg("Grateful for his release, he grants you a wish!", "good");
+      this.level.monsters = this.level.monsters.filter((o) => o !== m); this.emit({ t: "die", who: m.uid, n: m.def.n, quiet: true });
+      this.msg("The water demon vanishes.");
+      this.pendingWish = true;
+    }
+  }
+  waterNymph() { if (this.spawnNear("water nymph").length) this.msg("You attract a water nymph!", "bad"); else this.msg("A large bubble rises to the surface and pops."); }
+  waterSnakes() { const n = this.spawnNear("water moccasin", 2 + rn(5)).length; if (n) this.msg(n > 1 ? "An endless stream of snakes pours forth!" : "A snake slithers out of the fountain!", "bad"); }
+
+  quaffFountain() {
+    const p = this.p, f = this.fountainAt(p.x, p.y);
+    if (!f) return false;
+    if (this.has("levitation")) { this.msg("You are floating high above the fountain."); return false; }
+    const fate = rnd(30);
+    if (f.magic && fate >= 10) {
+      // restore ability, then gain one point in a random attribute
+      this.msg("Wow!  This makes you feel great!", "good");
+      for (const [k] of ATTRS) if (p.attr[k] < p.attrMax[k]) p.attr[k] = p.attrMax[k];
+      this.changeAttr(pick(ATTRS)[0], 1, false);
+      this.msg("A wisp of vapor escapes the fountain...");
+      f.magic = false; this.emit({ t: "glow", color: 0x60c0ff }); this.emit({ t: "journal" });
+      return true;
+    }
+    if (fate < 10) { this.msg("The cool draught refreshes you."); p.nutrition += rnd(10); }
+    else switch (fate) {
+      case 19: this.msg("You feel self-knowledgeable...", "good"); this.emit({ t: "journal" }); break;
+      case 20: this.msg("The water is foul!  You gag and vomit.", "bad"); p.nutrition = Math.max(0, p.nutrition - (11 + rn(20)) - 20); break;
+      case 21:
+        if (this.has("poisonres")) { this.msg("Perhaps it is runoff from the nearby orange farm."); this.hurtPlayer(rnd(4), "an unrefrigerated sip of juice"); }
+        else { this.msg("The water is contaminated!", "bad"); this.changeAttr("str", -(3 + rn(4))); this.hurtPlayer(rnd(10), "contaminated water"); }
+        break;
+      case 22: this.waterSnakes(); break;
+      case 23: this.waterDemon(); break;
+      case 24: {
+        this.msg("This water's no good!", "bad");
+        p.nutrition = Math.max(0, p.nutrition - (11 + rn(20)));
+        for (const it of this.inv) if (it.def.cat !== "goal" && rand() < 0.2) it.buc = "c";
+        this.emit({ t: "inv" });
+        break;
+      }
+      case 25:
+        if (p.blind) this.msg("You feel transparent."); else this.msg("You see an image of someone stalking you.  But it disappears.");
+        if (!p.intr.includes("seeinv")) p.intr.push("seeinv");
+        break;
+      case 26:
+        if (this.level.monsters.some((m) => m.hp > 0)) { p.tmp ||= {}; p.tmp.telepathy = Math.max(p.tmp.telepathy || 0, 5); this.msg("You sense the presence of monsters.", "good"); }
+        else this.msg("You feel threatened.");
+        break;
+      case 28: this.waterNymph(); break;
+      case 29:
+        this.msg("This water gives you bad breath!");
+        for (const m of this.level.monsters) if (m.hp > 0 && !m.tame && !m.peaceful && !this.fearless(m)) { m.flee = 20 + rn(10); m.asleep = false; }
+        break;
+      case 30: this.msg("Water gushes forth from the overflowing fountain!"); break;
+      default: this.msg("This tepid water is tasteless."); p.nutrition += rnd(10);
+    }
+    this.dryUp(f);
+    return true;
+  }
+
+  // Choose a card to dip (the fountain card's Dip button).
+  startDip() {
+    const f = this.fountainAt(this.p.x, this.p.y);
+    if (!f || this.over) return false;
+    if (this.has("levitation")) { this.msg("You can't reach the fountain."); return false; }
+    if (!this.inv.some((i) => i.def.cat !== "goal")) { this.msg("You have nothing to dip."); return false; }
+    this.pickMode = "dip"; this.pendingIdentify = 1;
+    return true;
+  }
+  dipFountain(it) {
+    const p = this.p, L = this.level, f = this.fountainAt(p.x, p.y);
+    if (!f) return;
+    const n = this.baseName(it);
+    // NetHack: a lawful hero of level 5 or more may be given Excalibur (1 in 6)
+    if (it.def.id === "long sword" && p.lvl >= 5 && rand() < 1 / 6 && !this.artifactsMade.has("Excalibur")) {
+      const lawful = ["valkyrie", "samurai", "priest", "archeologist"].includes(this.char.role) && ["human", "dwarf"].includes(this.char.race);
+      L.fountains = L.fountains.filter((o) => o !== f); this.emit({ t: "map" });
+      if (!lawful) {
+        this.msg("A freezing mist rises from the water and envelopes the sword.", "bad");
+        this.msg("The fountain disappears!");
+        it.buc = "c"; if (it.ench > -5) it.ench--;
+      } else {
+        this.msg("From the murky depths, a hand reaches up to bless the sword.", "good");
+        this.msg("As the hand retreats, the fountain disappears!");
+        it.def = ITEM["Excalibur"]; this.artifactsMade.add("Excalibur");
+        it.buc = "b"; it.bucKnown = true; it.enchKnown = true;
+        this.emit({ t: "glow", color: 0x8090ff });
+      }
+      this.emit({ t: "gear" }); this.emit({ t: "inv" });
+      return;
+    }
+    // the water itself: scrolls wash blank, potions dilute (and then turn to water)
+    this.msg(`You dip ${this.itemName(it, true)} into the fountain.`);
+    if (it.def.cat === "scroll" && it.def.id !== "scroll of blank paper") {
+      it.def = ITEM["scroll of blank paper"]; this.msg(`Your ${it.qty > 1 ? "scrolls fade" : "scroll fades"}.`);
+    } else if (it.def.cat === "potion" && it.def.id !== "potion of water") {
+      if (it.diluted) { it.def = ITEM["potion of water"]; it.diluted = false; it.buc = "u"; this.msg(`Your ${it.qty > 1 ? plural(n) + " turn" : n + " turns"} into water.`); }
+      else { it.diluted = true; this.msg(`Your ${it.qty > 1 ? plural(n) + " dilute" : n + " dilutes"}.`); }
+    } else if (it.def.cat === "potion" && it.buc !== "u") { it.buc = "u"; } // holy or unholy water mixes with the fountain
+    switch (rnd(30)) {
+      case 16: it.buc = "c"; break;
+      case 17: case 18: case 19: case 20:
+        if (it.buc === "c") { this.msg("The water glows for a moment.", "good"); it.buc = "u"; }
+        else this.msg("A feeling of loss comes over you.");
+        break;
+      case 21: this.waterDemon(); break;
+      case 22: this.waterNymph(); break;
+      case 23: this.waterSnakes(); break;
+      case 25: this.msg("Water gushes forth from the overflowing fountain!"); break;
+      case 26: this.msg("A strange tingling runs up your arm."); break;
+      case 27: this.msg("You feel a sudden chill."); break;
+      case 28:
+        this.msg("An urge to take a bath overwhelms you.");
+        if (p.gold > 10) { const lost = Math.max(1, Math.floor((p.gold * (0.2 + rand() * 0.8)) / 10)); p.gold -= lost; f.coins = (f.coins || 0) + lost; this.msg("You lost some of your gold in the fountain!", "bad"); }
+        break;
+      case 29:
+        // NetHack: coins once per fountain (more the higher up you are), plus any you lost in it
+        if (!f.looted) {
+          f.looted = true;
+          const amount = rnd((20 - this.depth + 1) * 2) + 5 + (f.coins || 0); f.coins = 0;
+          this.msg("Far below you, you see coins glistening in the water.");
+          p.gold += amount; this.msg(`You pick up ${amount} gold pieces.`, "gold"); this.emit({ t: "gold", amount });
+        }
+        break;
+    }
+    this.emit({ t: "inv" }); this.emit({ t: "gear" });
+    this.dryUp(f);
+  }
+
   // ------------------------------------------------------------ combat ----
   attack(m) {
     const p = this.p, w = this.gear.weapon;
@@ -2430,16 +2601,6 @@ export class Game {
     p.maxhp += up; p.hp += up;
     this.msg(`Welcome to experience level ${p.lvl}!`, "good");
     this.emit({ t: "levelup" });
-    // NetHack's Lady of the Lake, without the fountain: a lawful hero of level 5 or more
-    // wielding a plain long sword may be given Excalibur
-    const w = this.gear.weapon;
-    if (p.lvl >= 5 && w?.def.id === "long sword" && ["valkyrie", "samurai", "priest", "archeologist"].includes(this.char.role) && !this.artifactsMade.has("Excalibur") && rand() < 0.5) {
-      w.def = ITEM["Excalibur"]; this.artifactsMade.add("Excalibur");
-      w.buc = "b"; w.bucKnown = true; w.enchKnown = true;
-      this.msg("A ghostly hand reaches out of the dark and touches your long sword. It glows with a blinding light!", "good");
-      this.msg("Your sword is now Excalibur!", "good");
-      this.emit({ t: "gear" }); this.emit({ t: "glow", color: 0x8090ff });
-    }
   }
 
   // Intrinsics a role or race gains at an experience level (all up to it at the start).

@@ -147,11 +147,12 @@ export class UI {
   // What lies under the hero (corpses mostly): eat it there or pick it up.
   renderFloor(game) {
     const el = $("floor"), here = game.over ? [] : game.floorHere();
+    const ftn = !game.over && game.fountainAt(game.p.x, game.p.y);
     const sig = here.map((f) => f.item.uid + (f.item.def.corpse ? game.freshness(f.item) : "") + (f.price || "") + (f.item.opened ? "o" : "") + (f.item.lockKnown ? "l" : "")).join() + "|" + game.inv.length + "|" + game.p.gold;
-    if (el.dataset.sig === sig) return;
-    el.dataset.sig = sig;
-    el.classList.toggle("show", here.length > 0);
-    if (!here.length) { el.replaceChildren(); return; }
+    if (el.dataset.sig === sig + (ftn ? "F" + game.has("levitation") : "")) return;
+    el.dataset.sig = sig + (ftn ? "F" + game.has("levitation") : "");
+    el.classList.toggle("show", here.length > 0 || !!ftn);
+    if (!here.length && !ftn) { el.replaceChildren(); return; }
     const head = document.createElement("div");
     head.className = "inv-title"; head.textContent = "On the floor";
     const more = here.length > 5 ? here.length - 5 : 0;
@@ -168,6 +169,14 @@ export class UI {
       return row;
     });
     if (more) { const m = document.createElement("div"); m.className = "inv-sub"; m.textContent = `…and ${more} more`; rows.push(m); }
+    if (ftn) {
+      const row = document.createElement("div");
+      row.className = "floor-row"; row.dataset.cat = "potion";
+      row.innerHTML = `<img class="inv-art" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Cellipse%20cx%3D%2216%22%20cy%3D%2224%22%20rx%3D%2213%22%20ry%3D%225%22%20fill%3D%22%236a6470%22%2F%3E%3Cellipse%20cx%3D%2216%22%20cy%3D%2222.5%22%20rx%3D%2210.5%22%20ry%3D%223.4%22%20fill%3D%22%233a8ce0%22%2F%3E%3Crect%20x%3D%2214%22%20y%3D%2210%22%20width%3D%224%22%20height%3D%2212%22%20fill%3D%22%23857a80%22%2F%3E%3Cpath%20d%3D%22M16%204c-4%203-6%206-6%209M16%204c4%203%206%206%206%209%22%20stroke%3D%22%238fd0ff%22%20stroke-width%3D%222%22%20fill%3D%22none%22%2F%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%229%22%20r%3D%222.5%22%20fill%3D%22%23bfe4ff%22%2F%3E%3C%2Fsvg%3E" alt=""><div class="inv-text"><div class="inv-name">Fountain</div><div class="inv-sub">Drink, or dip a card into it. Anything can happen.</div></div>`;
+      const dr = document.createElement("button"); dr.textContent = "Drink"; dr.disabled = game.has("levitation"); dr.onclick = () => this.h.drinkFountain(); row.append(dr);
+      const dp = document.createElement("button"); dp.textContent = "Dip…"; dp.className = "ghost"; dp.disabled = game.has("levitation"); dp.onclick = () => this.h.dipFountain(); row.append(dp);
+      rows.unshift(row);
+    }
     const s = game.level.shop;
     if (s && game.shopAt(game.p.x, game.p.y) && !s.dead) head.textContent = s.name;
     el.replaceChildren(head, ...rows);
@@ -419,7 +428,7 @@ export class UI {
       if (!L.seen[k]) continue;
       const t = L.tiles[k];
       if (t === WALL) continue;
-      ctx.fillStyle = t === STAIRS ? "#ff9a40" : t === UPSTAIRS ? "#a0ff80" : t === DOOR ? "#b0702a" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
+      ctx.fillStyle = L.fountains?.some((f) => f.x === x && f.y === y) ? "#4aa8ff" : t === STAIRS ? "#ff9a40" : t === UPSTAIRS ? "#a0ff80" : t === DOOR ? "#b0702a" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
       ctx.fillRect(x * s, y * s, s, s);
     }
     for (const it of L.items) if (L.seen[L.idx(it.x, it.y)]) { ctx.fillStyle = it.item.def.cat === "goal" ? "#ff4020" : "#7ad0ff"; ctx.fillRect(it.x * s + 1, it.y * s + 1, 2, 2); }
