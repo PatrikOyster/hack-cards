@@ -1,6 +1,6 @@
 // DOM interface: the backpack list, equipment panel, HUD, messages, minimap, overlays.
 import { itemIcon } from "./view.js";
-import { CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH, RACES, ROLES, INTRINSICS, TRAPS, ITEMS, ATTRS } from "./data.js";
+import { CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH, RACES, ROLES, INTRINSICS, TRAPS, ITEMS, ATTRS, LEVEL_INTR } from "./data.js";
 import { WALL, STAIRS, UPSTAIRS, DOOR, CORRIDOR } from "./dungeon.js";
 import { MAX_INV } from "./game.js";
 
@@ -436,6 +436,8 @@ export class UI {
     }
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(game.p.x * s - 1, game.p.y * s - 1, s + 2, s + 2);
+    // teleport control cursor
+    if (game.pendingTeleport) { const [tx, ty] = game.pendingTeleport; ctx.strokeStyle = "#ff60ff"; ctx.lineWidth = 2; ctx.strokeRect(tx * s - 2, ty * s - 2, s + 4, s + 4); }
   }
 
   render(game) {
@@ -451,7 +453,7 @@ export class UI {
     $("j-title").textContent = `${game.title()} · level ${p.lvl} · dungeon level ${game.depth} · ${p.kills} slain`;
     const base = new Set([...race.intr, ...role.intr]);
     const intr = [...new Set(p.intr)];
-    const rows = intr.map((id) => { const [name, desc] = INTRINSICS[id] || [id, ""]; const src = race.intr.includes(id) ? race.name : role.intr.includes(id) ? (game.char.gender === "f" && role.fem ? role.fem : role.name) : "eaten"; return `<div class="j-item"><div><b>${name}</b><small>${desc}</small></div><span class="src">${src}</span></div>`; });
+    const rows = intr.map((id) => { const [name, desc] = INTRINSICS[id] || [id, ""]; const src = p.lvIntr?.[id] ? `${p.lvIntr[id] > 1 ? "level " + p.lvIntr[id] : (LEVEL_INTR[race.id] || []).some(([, i]) => i === id) ? race.name : (game.char.gender === "f" && role.fem ? role.fem : role.name)}` : race.intr.includes(id) ? race.name : role.intr.includes(id) ? (game.char.gender === "f" && role.fem ? role.fem : role.name) : "eaten"; return `<div class="j-item"><div><b>${name}</b><small>${desc}</small></div><span class="src">${src}</span></div>`; });
     // abilities from worn things
     const worn = Object.values(game.gear).filter((it) => it && it.def.effect && game.isKnown(it) && !it.def.bad);
     for (const it of worn) rows.push(`<div class="j-item"><img src="${itemIcon(it.def, game.looks)}" alt=""><div><b>${cap(game.baseName(it))}</b><small>${(game.cardInfo(it).desc || "").split(".")[0]}.</small></div><span class="src">worn</span></div>`);

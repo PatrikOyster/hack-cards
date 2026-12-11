@@ -530,6 +530,11 @@ export class View {
     this.roomLight.position.lerp(this.roomLightPos, k);
     this.roomLight.intensity += ((wantRoom ? 9 : 0) - this.roomLight.intensity) * (1 - Math.exp(-dt * 4));
 
+    // teleport control: a glowing marker where you would land
+    if (game.pendingTeleport) {
+      if (!this.tpMark) { this.tpMark = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.05, 8, 24), mat(0xff60ff, { glow: 0xff40ff, glowI: 2 })); this.tpMark.rotation.x = Math.PI / 2; this.levelGroup.parent.add(this.tpMark); }
+      this.tpMark.visible = true; this.tpMark.position.set(game.pendingTeleport[0], 0.08 + Math.sin(t * 6) * 0.03, game.pendingTeleport[1]);
+    } else if (this.tpMark) this.tpMark.visible = false;
     // doors swing towards their state
     for (const d of this.doorObjs || []) {
       const st = L.doors[d.k];

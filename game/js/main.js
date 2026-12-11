@@ -12,6 +12,14 @@ const autoplay = new URLSearchParams(location.search).get("autoplay") === "1";
 if (autoplay) document.body.classList.add("autoplay");
 
 const game = new Game();
+game.interactive = !autoplay; // teleport control asks the player
+// teleport control: click the minimap to pick the spot
+document.getElementById("minimap").addEventListener("click", (e) => {
+  if (!game.pendingTeleport) return;
+  const r = e.currentTarget.getBoundingClientRect(), L = game.level;
+  game.finishTeleport([Math.floor(((e.clientX - r.left) / r.width) * L.w), Math.floor(((e.clientY - r.top) / r.height) * L.h)]);
+  after();
+});
 const view = new View(document.getElementById("stage"));
 const bot = new Bot();
 window.__game = game; window.__view = view; window.__sound = null; // handy for debugging in the console
@@ -267,6 +275,23 @@ addEventListener("keydown", (e) => {
   if (k === journalKey && !game.over) { toggleJournal(true); return; }
   if (k === "m") { toggleSound(); return; }
   if (game.over) { if (endShown && (k === "enter" || k === " ")) restart(); return; }
+  // teleport control: pick a spot with the cursor, or a level by number
+  if (game.pendingTeleport) {
+    e.preventDefault();
+    const d = dirOf(k);
+    if (d) { const t = game.pendingTeleport, L = game.level; t[0] = Math.max(1, Math.min(L.w - 2, t[0] + d[0] * (e.shiftKey ? 8 : 1))); t[1] = Math.max(1, Math.min(L.h - 2, t[1] + d[1] * (e.shiftKey ? 8 : 1))); after(); }
+    else if (k === "enter" || k === "." || k === ",") { game.finishTeleport(game.pendingTeleport); after(); }
+    else if (k === "escape") { game.finishTeleport(null); after(); }
+    return;
+  }
+  if (game.pendingLevel != null) {
+    e.preventDefault();
+    if (/^[0-9]$/.test(k) && game.pendingLevel.length < 2) { game.pendingLevel += k; ui.setPrompt(`Teleport to level: ${game.pendingLevel}`); }
+    else if (k === "backspace") { game.pendingLevel = game.pendingLevel.slice(0, -1); ui.setPrompt(`Teleport to level: ${game.pendingLevel}`); }
+    else if (k === "enter") { const n = parseInt(game.pendingLevel, 10); ui.setPrompt(""); game.finishLevelTeleport(Number.isFinite(n) ? n : null); after(); }
+    else if (k === "escape") { ui.setPrompt(""); game.finishLevelTeleport(null); after(); }
+    return;
+  }
   if (game.pendingIdentify) {
     if (k === "escape") { game.identifyRandom(); after(); return; }
     if (/^[0-9]$/.test(k)) { const it = ui.sortedInv(game)[(parseInt(k, 10) + 9) % 10]; if (it && game.identifyPick(it.uid)) after(); }

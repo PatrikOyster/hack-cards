@@ -1,7 +1,7 @@
 // Game rules: the hero, monsters, items, turns. No rendering here: the view
 // reads the state and plays the one-shot effects queued in `game.fx`.
 import {
-  RACES, ROLES, DEATH_DROPS, TRAPS, CORPSE_FX, GIFT_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
+  RACES, ROLES, DEATH_DROPS, TRAPS, CORPSE_FX, GIFT_TEXT, LEVEL_INTR, LEVEL_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
   makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle, ATTRS, ARTIFACTS,
 } from "./data.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
@@ -133,6 +133,8 @@ export class Game {
     this.depth = 1;
     this.levels = {}; this.level = null;
     this.newLevel(1);
+    this.p.lvIntr = {};
+    this.levelIntrinsics(1, false);
     // everyone starts with a pet: a kitten or a little dog (Samurai: a dog, Wizard: a kitten)
     const petName = role.id === "samurai" ? "little dog" : role.id === "wizard" ? "kitten" : pick(["kitten", "little dog"]);
     const spot = DIR8.map(([dx, dy]) => [this.p.x + dx, this.p.y + dy]).find(([x, y]) => this.level.open(x, y) && !this.level.closedDoor(x, y) && !this.occupied(x, y));
@@ -538,6 +540,7 @@ export class Game {
   // ----------------------------------------------------------- actions ----
   // Every action returns true when it took a turn.
   act(kind, ...args) {
+    if (this.pendingTeleport || this.pendingLevel != null) return false;
     if (this.pendingIdentify > 0 && !this.identifiable().length) { this.pendingIdentify = 0; this.pickMode = "identify"; }
     if (this.over || this.p.para > 0 || this.pendingIdentify > 0) return false;
     // what worn things add to your attributes, before and after: say what changed
@@ -1014,13 +1017,8 @@ export class Game {
       }
       case "scroll of teleportation":
         // NetHack: confused or cursed, it sends you to a random level
-        if ((b < 0 || conf) && MAX_DEPTH > 1) {
-          let to = rnd(Math.min(MAX_DEPTH, this.depth + 3));
-          if (to === this.depth) to = Math.min(MAX_DEPTH, to + 1);
-          if (to === MAX_DEPTH && !this.levels[MAX_DEPTH]) to = MAX_DEPTH - 1;
-          this.msg(to < this.depth ? "You rise up, through the ceiling!" : "You sink through the floor!", "bad");
-          this.newLevel(to, to < this.depth ? "up" : "fall");
-        } else this.teleportPlayer();
+        if ((b < 0 || conf) && MAX_DEPTH > 1) this.levelTeleport();
+        else this.teleportPlayer();
         break;
       case "scroll of magic mapping":
         if (conf || b < 0) {
@@ -1741,7 +1739,7 @@ export class Game {
     const L = this.level, p = this.p, path = [];
     let x = from.x, y = from.y;
     // NetHack: rays (fire, cold, sleep, death, lightning, magic missile, breath) travel 7-13 squares and bounce off walls
-    const bounces = ["magic", "fire", "cold", "lightning", "sleep", "death", "acid", "poison"].includes(kind);
+    const bounces = ["magic", "fire", "cold", "lightning", "sleep", "death", "acid", "poison", "disint"].includes(kind);
     const range = kind === "dig" ? 8 : bounces ? 7 + rn(7) : 9;
     const hits = [];
     let bounced = false;
@@ -1780,17 +1778,28 @@ export class Game {
     }
     this.emit({ t: "ray", kind, from: [from.x, from.y], path });
     if (kind === "dig") { this.msg(path.length ? "You dig a tunnel through the rock." : "You dig a little hole."); this.emit({ t: "map" }); return; }
-    const name = { force: "force bolt", magic: "magic missile", fire: "bolt of fire", cold: "bolt of cold", lightning: "bolt of lightning", sleep: "sleep ray", acid: "blast of acid", poison: "blast of poison gas", death: "death ray" }[kind] || "ray";
+    const name = { force: "force bolt", magic: "magic missile", fire: "bolt of fire", cold: "bolt of cold", lightning: "bolt of lightning", sleep: "sleep ray", acid: "blast of acid", poison: "blast of poison gas", death: "death ray", disint: "disintegration blast" }[kind] || "ray";
     if (["open", "lock"].includes(kind)) { this.doorRay(path, kind); return; }
     const boost = by === "P" ? Math.max(0, this.intBonus()) + (this.has("brilliance") ? 2 : 0) : 0;
     for (const h of hits) {
       if (h === "P") {
-        if (this.has("reflect") && ["magic", "fire", "cold", "lightning", "sleep", "acid", "poison", "death", "poly"].includes(kind)) {
+        if (this.has("reflect") && ["magic", "fire", "cold", "lightning", "sleep", "acid", "poison", "death", "poly", "disint"].includes(kind)) {
           this.msg(`The ${name} hits you! But it reflects off you!`, "good");
           if (by !== "P" && by.hp > 0 && ["magic", "fire", "cold", "lightning", "acid", "poison"].includes(kind)) { this.msg(`The ${name} hits the ${by.def.n}!`); this.hurtMonster(by, dice(6, 6), kind === "fire" ? "burned" : "killed"); }
           continue;
         }
         if (this.has("magicres") && ["magic", "death", "poly", "teleport"].includes(kind)) { this.msg(`The ${name} hits you! But you resist the magic.`, "good"); continue; }
+        if (kind === "disint") {
+          // NetHack: the shield goes first, then cloak and body armor, then you
+          if (this.has("disintres")) { this.msg("The disintegration blast hits you! You are not disintegrated.", "good"); continue; }
+          const g = this.gear, gone = g.shield ? [g.shield] : g.body || g.cloak ? [g.cloak, g.body].filter(Boolean) : [];
+          if (gone.length) {
+            for (const a of gone) { this.msg(`The disintegration blast hits you! Your ${a.def.name} crumbles to dust!`, "bad"); this.unwearSilently(a); this.inv = this.inv.filter((o) => o !== a); }
+            this.emit({ t: "gear" }); continue;
+          }
+          this.msg("The disintegration blast hits you! You are disintegrated!", "bad");
+          this.die(by === "P" ? "your own disintegration blast" : `disintegrated by a ${by.def.n}'s breath`); return;
+        }
         if (kind === "death") { this.msg("The death ray hits you!", "bad"); this.die(by === "P" ? "your own wand of death" : `a ${by.def.n}'s death ray`); return; }
         if (kind === "sleep") {
           if (this.has("sleepres")) this.msg("The sleep ray hits you! You don't feel sleepy.");
@@ -1832,6 +1841,10 @@ export class Game {
           else { this.msg(`The death ray hits the ${m.def.n}.`); this.hurtMonster(m, m.hp + 1, "killed"); }
           break;
         case "acid": case "poison": this.hurtMonster(m, dice(4, 6), "killed"); break;
+        case "disint":
+          if (m.def.n === "black dragon" || m.def.fx?.unique) this.msg(`The ${m.def.n} is not disintegrated.`);
+          else { this.msg(`The ${m.def.n} is disintegrated!`); this.hurtMonster(m, m.hp + 1, "killed"); }
+          break;
         case "force": this.msg(`Boing! The force bolt hits the ${m.def.n}.`); this.hurtMonster(m, dice(2, 12) + boost, "killed"); break;
         case "magic": this.msg(`The magic missile hits the ${m.def.n}.`); this.hurtMonster(m, dice(2, 6) + boost, "killed"); break;
         case "fire": case "cold": case "lightning":
@@ -2079,7 +2092,7 @@ export class Game {
       if (this.poisonRes()) this.msg("You seem unaffected by the poison.");
       else { this.msg("Ecch — that must have been poisonous!", "bad"); this.hurtPlayer(rnd(12), `a poisonous ${n} corpse`, true); this.changeAttr("str", -rnd(3)); }
     }
-    const gift = fx.gift;
+    const gift = fx.gift2 && rand() < 0.5 ? fx.gift2 : fx.gift;
     if (gift && rand() < gift[1]) {
       const [g] = gift;
       if (g === "level") { this.msg("You feel that was a smart thing to eat.", "good"); this.gainLevel(); }
@@ -2157,6 +2170,9 @@ export class Game {
         else { this.msg("A cloud of gas puts you to sleep!", "bad"); p.para += 4 + rnd(8); }
         break;
       case "teleport trap": this.teleportPlayer(); break;
+      case "level teleporter":
+        if (this.has("magicres")) { this.msg("You feel a wrenching sensation."); break; }
+        this.msg("You activate a level teleporter!", "bad"); this.levelTeleport(); break;
       case "trap door":
         this.msg("A trap door opens up under you! You fall through...", "bad");
         this.newLevel(this.depth + 1, "fall");
@@ -2240,11 +2256,47 @@ export class Game {
   }
 
   teleportPlayer() {
+    if (this.has("tcontrol") && this.interactive && !this.p.para) {
+      this.pendingTeleport = [this.p.x, this.p.y];
+      this.msg("Where do you want to be teleported? Move the cursor (or click the map), Enter to go there, Esc for anywhere.", "hint");
+      return;
+    }
     const [x, y] = this.level.randomFloor((x2, y2) => !this.occupied(x2, y2));
     this.p.x = x; this.p.y = y; this.p.held = null;
     this.emit({ t: "teleport", who: "P" });
     this.msg("You feel a wrenching sensation.");
     this.arrive();
+  }
+
+  // The spot picked with teleport control (null: anywhere).
+  finishTeleport(at) {
+    const L = this.level, p = this.p;
+    this.pendingTeleport = null;
+    if (at && (!L.open(at[0], at[1]) || L.closedDoor(at[0], at[1]) || (this.occupied(at[0], at[1]) && !(at[0] === p.x && at[1] === p.y)))) { this.msg("Sorry...", "bad"); at = null; }
+    const [x, y] = at || L.randomFloor((x2, y2) => !this.occupied(x2, y2));
+    p.x = x; p.y = y; p.held = null;
+    this.emit({ t: "teleport", who: "P" });
+    this.msg("You feel a wrenching sensation.");
+    this.updateFOV();
+    this.arrive();
+  }
+  // Level teleport (cursed scroll, level teleporter): with teleport control you pick the level.
+  levelTeleport() {
+    if (this.has("tcontrol") && this.interactive && !this.p.para) {
+      this.pendingLevel = "";
+      this.msg(`To what level do you want to teleport? Type 1-${MAX_DEPTH} and Enter (Esc: random).`, "hint");
+      return;
+    }
+    this.finishLevelTeleport(null);
+  }
+  finishLevelTeleport(n) {
+    this.pendingLevel = null;
+    let to = n ?? rnd(Math.min(MAX_DEPTH, this.depth + 3));
+    to = Math.max(1, Math.min(MAX_DEPTH, to));
+    if (to === MAX_DEPTH && !this.levels[MAX_DEPTH] && n == null) to = MAX_DEPTH - 1;
+    if (to === this.depth) { this.msg("You shudder for a moment."); return; }
+    this.msg(to < this.depth ? "You rise up, through the ceiling!" : "You sink through the floor!", "bad");
+    this.newLevel(to, to < this.depth ? "up" : "fall");
   }
 
   // ------------------------------------------------------------ combat ----
@@ -2373,6 +2425,7 @@ export class Game {
     const p = this.p;
     if (!fromXp) p.xp = Math.max(p.xp, XP_LEVELS[p.lvl]);
     p.lvl++;
+    this.levelIntrinsics(p.lvl, true);
     const up = Math.max(1, rnd(8) + 1 + this.conHp());
     p.maxhp += up; p.hp += up;
     this.msg(`Welcome to experience level ${p.lvl}!`, "good");
@@ -2389,10 +2442,32 @@ export class Game {
     }
   }
 
+  // Intrinsics a role or race gains at an experience level (all up to it at the start).
+  levelIntrinsics(lvl, say) {
+    const p = this.p;
+    p.lvIntr ||= {};
+    for (const [lv, id] of [...(LEVEL_INTR[this.char.role] || []), ...(LEVEL_INTR[this.char.race] || [])]) {
+      if (say ? lv !== lvl : lv > lvl) continue;
+      if (p.intr.includes(id)) continue;
+      p.intr.push(id); p.lvIntr[id] = lv;
+      if (say && LEVEL_TEXT[id]?.[0]) this.msg(LEVEL_TEXT[id][0], "good");
+    }
+  }
+  // NetHack's infravisible monsters: warm-blooded ones.
+  infravisible(m) {
+    const d = m.def;
+    if (["blob", "cube", "elemental", "fungus", "ghost", "insect", "light", "lizard", "mimic", "snake", "vortex", "worm", "spider", "eye"].includes(d.b)) return false;
+    return d.cls !== "undead" && !/golem|zombie|mummy|skeleton|lich|wraith|ghoul|vampire|Hollow/.test(d.n);
+  }
   loseLevel() {
     const p = this.p;
     if (p.lvl <= 1) { this.hurtPlayer(rnd(6), "life drainage"); return; }
     p.lvl--; const down = rnd(8);
+    // intrinsics that came with the lost level go with it
+    for (const [id, lv] of Object.entries(p.lvIntr || {})) if (lv > p.lvl) {
+      delete p.lvIntr[id]; p.intr = p.intr.filter((e) => e !== id);
+      if (LEVEL_TEXT[id]?.[1]) this.msg(LEVEL_TEXT[id][1], "bad");
+    }
     p.maxhp = Math.max(4, p.maxhp - down); p.hp = Math.min(p.hp, p.maxhp);
     p.xp = XP_LEVELS[p.lvl - 1];
     this.msg("Goodbye level " + (p.lvl + 1) + ".", "bad");
@@ -2611,7 +2686,7 @@ export class Game {
       const dir = [Math.sign(ldx), Math.sign(ldy)];
       m.faced = dir;
       const kind = fx.breath || "magic";
-      this.msg(fx.breath ? `The ${d.n} breathes ${kind === "lightning" ? "lightning" : kind}!` : `The ${d.n} casts a spell!`, "bad");
+      this.msg(fx.breath ? `The ${d.n} breathes ${{ lightning: "lightning", disint: "a disintegration blast", magic: "magic missiles", acid: "acid", poison: "poison gas" }[kind] || kind}!` : `The ${d.n} casts a spell!`, "bad");
       this.ray(m, dir, kind, m);
       return;
     }
@@ -2763,6 +2838,8 @@ export class Game {
       const x = k % L.w, y = (k / L.w) | 0, r = roomAt(k);
       L.mvis[k] = cheb(x, y, p.x, p.y) <= 1 || (r >= 0 && ((hereIn >= 0 ? r === hereIn : r === here) || L.rooms[r].lit) && this.clearLine(p.x, p.y, x, y)) ? 1 : 0;
     }
+    if (this.has("infravision") && !p.blind)
+      for (const m of L.monsters) if (m.hp > 0 && this.infravisible(m) && cheb(m.x, m.y, p.x, p.y) <= 40 && this.clearLine(p.x, p.y, m.x, m.y)) L.mvis[L.idx(m.x, m.y)] = 1;
   }
   // A straight line between two spots that no wall or shut door blocks (either way of rounding).
   clearLine(x0, y0, x1, y1) {
@@ -2777,6 +2854,6 @@ export class Game {
     };
     return walk(0) || walk(-0.001) || walk(0.001);
   }
-  // Can you see a monster standing at x, y?
+  // Can you see a monster standing at x, y? (mvis also holds what infravision shows)
   sees(x, y) { const L = this.level; return !!(L.mvis ? L.mvis[L.idx(x, y)] : L.lit[L.idx(x, y)]); }
 }

@@ -72,7 +72,7 @@ export const MONSTER_LIST = [
   { cls: "demon", n: "imp", b: "humanoid", c: 0xc03020, s: 0.45, lv: 3, sp: 12, ac: 2, at: [1, 4], fx: { horns: true, tail: true, regen: true }, drops: { items: [["*scroll", 0.15]] } },
   { cls: "demon", n: "lemure", b: "blob", c: 0x8a5a2a, s: 0.55, lv: 3, sp: 3, ac: 7, at: [1, 3], fx: { regen: true, group: 3 }, corpse: { none: true } },
   { cls: "demon", n: "quasit", b: "humanoid", c: 0x3050d0, s: 0.4, lv: 3, sp: 15, ac: 2, at: [1, 4], fx: { horns: true, tail: true, regen: true, poison: true }, corpse: { poison: true } },
-  { cls: "demon", n: "tengu", b: "humanoid", c: 0x40c0d0, s: 0.6, lv: 6, sp: 13, ac: 5, at: [1, 7], fx: { teleport: true, wings: true }, corpse: { gift: ["teleportitis", 0.17] } },
+  { cls: "demon", n: "tengu", b: "humanoid", c: 0x40c0d0, s: 0.6, lv: 6, sp: 13, ac: 5, at: [1, 7], fx: { teleport: true, wings: true }, corpse: { gift: ["teleportitis", 0.1], gift2: ["tcontrol", 0.17] } },
 
   // ---- jellies ----
   { n: "blue jelly", b: "blob", c: 0x3050e0, s: 0.6, lv: 4, sp: 0, ac: 8, at: [0, 0], fx: { passive: "cold" }, corpse: { poison: true, gift: ["coldres", 0.5] } },
@@ -203,13 +203,13 @@ export const MONSTER_LIST = [
   { cls: "dragon", n: "baby yellow dragon", b: "dragon", c: 0xe0d040, s: 0.85, lv: 9, sp: 9, ac: 2, at: [2, 6] },
 
   // ---- dragons ----
-  { cls: "dragon", n: "gray dragon", b: "dragon", c: 0x9a9a9a, s: 1.3, lv: 12, sp: 9, ac: -1, at: [3, 8], fx: { caster: true, fly: true }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
+  { cls: "dragon", n: "gray dragon", b: "dragon", c: 0x9a9a9a, s: 1.3, lv: 12, sp: 9, ac: -1, at: [3, 8], fx: { breath: "magic", fly: true }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
   { cls: "dragon", n: "silver dragon", b: "dragon", c: 0xd8e0e8, s: 1.3, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "cold", fly: true }, corpse: { gift: ["coldres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
   { cls: "dragon", n: "white dragon", b: "dragon", c: 0xe8f0f8, s: 1.3, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "cold", fly: true }, corpse: { gift: ["coldres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
   { cls: "dragon", n: "orange dragon", b: "dragon", c: 0xe08020, s: 1.3, lv: 12, sp: 9, ac: -1, at: [3, 8], fx: { breath: "sleep", fly: true }, corpse: { gift: ["sleepres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
   { cls: "dragon", n: "green dragon", b: "dragon", c: 0x30a040, s: 1.3, lv: 12, sp: 9, ac: -1, at: [3, 8], fx: { breath: "poison", fly: true }, corpse: { poison: true, gift: ["poisonres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
   { cls: "dragon", n: "yellow dragon", b: "dragon", c: 0xe0d040, s: 1.3, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "acid", fly: true }, corpse: { acid: true }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
-  { cls: "dragon", n: "black dragon", b: "dragon", c: 0x26262e, s: 1.35, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "lightning", fly: true }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
+  { cls: "dragon", n: "black dragon", b: "dragon", c: 0x26262e, s: 1.35, lv: 13, sp: 9, ac: -1, at: [3, 8], fx: { breath: "disint", fly: true }, corpse: { gift: ["disintres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
   { cls: "dragon", n: "red dragon", b: "dragon", c: 0xc02818, s: 1.35, lv: 14, sp: 9, ac: -1, at: [3, 8], fx: { breath: "fire", fly: true }, corpse: { gift: ["fireres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
   { cls: "dragon", n: "blue dragon", b: "dragon", c: 0x2850c8, s: 1.35, lv: 15, sp: 9, ac: -1, at: [3, 8], fx: { breath: "lightning", fly: true }, corpse: { gift: ["shockres", 1] }, drops: { items: [["*any", 1], ["*any", 0.5]], gold: [10, 40] } },
 
