@@ -424,10 +424,10 @@ export class UI {
     const tele = game.has("telepathy"), warn = game.has("warning"), p = game.p;
     for (const m of L.monsters) {
       if (m.mimic) continue;
-      const seen = L.lit[L.idx(m.x, m.y)] && !((m.invis || m.def.fx?.invis) && !game.has("seeinv"));
+      const seen = game.sees(m.x, m.y) && !((m.invis || m.def.fx?.invis) && !game.has("seeinv"));
       const sensed = tele || (warn && Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y)) <= 10);
       if (!seen && !sensed) continue;
-      ctx.fillStyle = m.peaceful ? (m.shk ? "#ffd040" : "#60c0ff") : seen ? "#ff4040" : warn && !tele ? "#ff9040" : "#c060ff";
+      ctx.fillStyle = m.tame ? "#60ff80" : m.peaceful ? (m.shk ? "#ffd040" : "#60c0ff") : seen ? "#ff4040" : warn && !tele ? "#ff9040" : "#c060ff";
       ctx.fillRect(m.x * s, m.y * s, s, s);
     }
     ctx.fillStyle = "#ffffff";

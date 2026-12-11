@@ -552,8 +552,17 @@ export class View {
       const tgt = tmpP.set(m.x, 0, m.y);
       r.moving = Math.min(1, r.pos.distanceTo(tgt) * 3);
       r.pos.lerp(tgt, k);
-      r.obj.visible = !!L.lit[L.idx(m.x, m.y)] && !p.blind || (p.blind && Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y)) <= 1);
+      r.obj.visible = game.sees(m.x, m.y) && !p.blind || (p.blind && Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y)) <= 1);
       if ((m.invis || (m.def.fx?.invis && !m.cancelled)) && !game.has("seeinv")) r.obj.visible = false;
+      // your pet wears a small floating heart
+      if (m.tame && (!r.heart || r.heart.parent !== r.obj)) {
+        const h = new THREE.Group(), red = mat(0xff3060, { glow: 0xff2050, glowI: 1.2 });
+        for (const sx of [-1, 1]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), red); b.position.set(sx * 0.04, 0.03, 0); h.add(b); }
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.1, 8), red); tip.rotation.z = Math.PI; tip.position.y = -0.03; h.add(tip);
+        h.position.y = 0.35 + m.def.s * 0.95;
+        r.obj.add(h); r.heart = h;
+      }
+      if (r.heart) { r.heart.visible = !!m.tame; r.heart.rotation.y = t * 1.5; }
       this.animate(r, m.faced, dt, t, m);
       r.obj.position.copy(r.pos).addScaledVector(r.lungeDir, Math.sin(r.lunge * Math.PI) * 0.35);
       r.obj.position.y += r.obj.userData.base + (r.obj.userData.fly ? Math.sin(t * 3 + r.phase) * 0.08 : 0);

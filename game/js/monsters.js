@@ -250,10 +250,10 @@ export const MONSTER_LIST = [
   { n: "jabberwock", b: "dragon", c: 0xe08020, s: 1.3, lv: 10, sp: 12, ac: -2, at: [2, 10], fx: { fly: true } },
 
   // ---- keystone kops ----
-  { n: "keystone kop", b: "humanoid", c: 0x3050d0, s: 0.8, lv: 1, sp: 6, ac: 10, at: [1, 4], fx: { weapon: true, hat: 0x20306a, group: 4 }, corpse: { none: true }, drops: { items: [["club", 0.3]] } },
-  { n: "kop sergeant", b: "humanoid", c: 0x3060e0, s: 0.82, lv: 2, sp: 8, ac: 10, at: [1, 6], fx: { weapon: true, hat: 0x20306a, group: 3 }, corpse: { none: true }, drops: { items: [["club", 0.4]] } },
-  { n: "kop lieutenant", b: "humanoid", c: 0x40c0d0, s: 0.84, lv: 3, sp: 10, ac: 10, at: [1, 8], fx: { weapon: true, hat: 0x20306a, group: 2 }, corpse: { none: true }, drops: { items: [["club", 0.4]] } },
-  { n: "kop kaptain", b: "humanoid", c: 0xa030a0, s: 0.86, lv: 4, sp: 12, ac: 10, at: [2, 6], fx: { weapon: true, hat: 0x20306a }, corpse: { none: true }, drops: { items: [["club", 0.5]], gold: [2, 20] } },
+  { n: "keystone kop", nogen: true, b: "humanoid", c: 0x3050d0, s: 0.8, lv: 1, sp: 6, ac: 10, at: [1, 4], fx: { weapon: true, hat: 0x20306a, group: 4 }, corpse: { none: true }, drops: { items: [["club", 0.3]] } },
+  { n: "kop sergeant", nogen: true, b: "humanoid", c: 0x3060e0, s: 0.82, lv: 2, sp: 8, ac: 10, at: [1, 6], fx: { weapon: true, hat: 0x20306a, group: 3 }, corpse: { none: true }, drops: { items: [["club", 0.4]] } },
+  { n: "kop lieutenant", nogen: true, b: "humanoid", c: 0x40c0d0, s: 0.84, lv: 3, sp: 10, ac: 10, at: [1, 8], fx: { weapon: true, hat: 0x20306a, group: 2 }, corpse: { none: true }, drops: { items: [["club", 0.4]] } },
+  { n: "kop kaptain", nogen: true, b: "humanoid", c: 0xa030a0, s: 0.86, lv: 4, sp: 12, ac: 10, at: [2, 6], fx: { weapon: true, hat: 0x20306a }, corpse: { none: true }, drops: { items: [["club", 0.5]], gold: [2, 20] } },
 
   // ---- liches ----
   { cls: "undead", n: "lich", b: "humanoid", c: 0xc8c8b0, s: 0.85, lv: 11, sp: 6, ac: 0, at: [1, 10], fx: { robe: 0x3a2a5a, caster: true, skull: true, undead: true, el: "cold" }, corpse: { tainted: true }, drops: { items: [["*wand", 0.6], ["*scroll", 0.5], ["*amulet", 0.25]], gold: [5, 40] } },

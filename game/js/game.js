@@ -122,6 +122,10 @@ export class Game {
     this.depth = 1;
     this.levels = {}; this.level = null;
     this.newLevel(1);
+    // everyone starts with a pet: a kitten or a little dog (Samurai: a dog, Wizard: a kitten)
+    const petName = role.id === "samurai" ? "little dog" : role.id === "wizard" ? "kitten" : pick(["kitten", "little dog"]);
+    const spot = DIR8.map(([dx, dy]) => [this.p.x + dx, this.p.y + dy]).find(([x, y]) => this.level.open(x, y) && !this.level.closedDoor(x, y) && !this.occupied(x, y));
+    if (spot) this.tame(this.spawnMonster(MONSTERS.find((m) => m.n === petName), ...spot), false);
     // starting kit: known, uncursed (unless the role says otherwise)
     const good = (cat, extra = () => true) => weighted(ITEMS.filter((i) => i.cat === cat && !i.bad && extra(i)));
     for (const [id, o] of role.kit) {
@@ -146,6 +150,9 @@ export class Game {
   // Levels you leave are kept, so you can climb back to them. how: "down" (stairs down:
   // arrive on the stairs up), "up" (arrive on the stairs down), "fall" (anywhere).
   newLevel(depth, how = "down") {
+    const followers = this.level && how !== "fall" ? this.level.monsters.filter((m) => m.tame && m.hp > 0 && cheb(m.x, m.y, this.p.x, this.p.y) <= 1 && !m.trappedT) : [];
+    if (this.level) this.level.monsters = this.level.monsters.filter((m) => !followers.includes(m));
+    this.bringPets = followers;
     if (this.level) this.levels[this.depth] = this.level;
     const from = this.depth;
     this.depth = depth;
@@ -160,6 +167,7 @@ export class Game {
       const m = L.monsterAt(...at);
       if (m) { const free = DIR8.map(([dx, dy]) => [at[0] + dx, at[1] + dy]).find(([x, y]) => L.open(x, y) && !L.monsterAt(x, y)); if (free) [m.x, m.y] = free; else L.monsters = L.monsters.filter((o) => o !== m); }
       this.msg(depth < from ? `You climb up to dungeon level ${depth}.` : `You are back on dungeon level ${depth}.`);
+      this.placePets();
       this.emit({ t: "level" });
       return;
     }
@@ -194,6 +202,7 @@ export class Game {
     }
     this.placeTraps();
     if (!final && depth >= 2 && rand() < 0.6) this.makeShop();
+    this.placePets();
     if (depth > 1) this.msg(final ? `You reach the bottom of the dungeon (level ${depth}). Something ancient stirs.` : `You climb down to dungeon level ${depth}.`, final ? "bad" : "");
     this.emit({ t: "level" });
   }
@@ -212,9 +221,80 @@ export class Game {
     return n;
   }
   // NetHack's rule: nothing harder than (dungeon level + your level) / 2, nothing easier than dungeon level / 6.
+  // Pets that came along on the stairs find a spot next to you.
+  placePets() {
+    const L = this.level, p = this.p;
+    for (const m of this.bringPets || []) {
+      const spot = DIR8.map(([dx, dy]) => [p.x + dx, p.y + dy]).find(([x, y]) => L.open(x, y) && !L.closedDoor(x, y) && !this.occupied(x, y));
+      if (!spot) continue;
+      [m.x, m.y] = spot; m.held = null;
+      L.monsters.push(m);
+      this.emit({ t: "spawn", who: m.uid });
+    }
+    this.bringPets = [];
+  }
+  // Make a monster your pet.
+  tame(m, say = true) {
+    if (!m || m.shk || m.def.fx?.unique || m.def.nogen) return false;
+    m.tame = true; m.peaceful = true; m.flee = 0; m.asleep = false; m.aware = true; m.petXp = 0;
+    if (say) this.msg(`The ${m.def.n} looks at you adoringly. It is now your pet!`, "good");
+    return true;
+  }
+  static DOMESTIC = ["kitten", "housecat", "large cat", "little dog", "dog", "large dog", "pony", "horse", "warhorse"];
+  static GROWS = { kitten: "housecat", housecat: "large cat", "little dog": "dog", dog: "large dog", pony: "horse", horse: "warhorse" };
+  // A pet's turn: fight what it can take on, otherwise stay close to you.
+  petTurn(m, distMap) {
+    const L = this.level, p = this.p, d = m.def;
+    const dist = cheb(m.x, m.y, p.x, p.y);
+    if (d.sp === 0) return;
+    // a foe next to it that is not much stronger
+    const foes = L.monsters.filter((o) => o !== m && o.hp > 0 && !o.tame && !o.peaceful && !o.mimic && cheb(o.x, o.y, m.x, m.y) === 1 && o.def.lv <= d.lv + 2 && !(o.def.fx?.passive && rand() < 0.8));
+    if (foes.length && d.at[0]) { this.monFight(m, pick(foes)); return; }
+    // hunt something nearby, if you are not too far away
+    const prey = L.monsters.filter((o) => o !== m && o.hp > 0 && !o.tame && !o.peaceful && !o.mimic && cheb(o.x, o.y, m.x, m.y) <= 5 && o.def.lv <= d.lv + 2);
+    if (prey.length && dist <= 6) {
+      const t = prey.reduce((a, b) => (cheb(a.x, a.y, m.x, m.y) <= cheb(b.x, b.y, m.x, m.y) ? a : b));
+      this.stepMonster(m, (nx, ny) => -cheb(nx, ny, t.x, t.y));
+      return;
+    }
+    // otherwise follow you, wandering a little when close
+    if (dist > 2) this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]);
+    else if (rand() < 0.4) this.stepMonster(m, (nx, ny) => (cheb(nx, ny, p.x, p.y) <= 2 ? rand() : -9));
+  }
+  // One monster attacks another (pets and their foes).
+  monFight(a, b) {
+    const L = this.level, seen = this.sees(a.x, a.y) || this.sees(b.x, b.y);
+    const name = (m) => (m.tame ? `your ${m.def.n}` : `the ${m.def.n}`);
+    this.emit({ t: "attack", who: a.uid, to: [b.x, b.y], n: a.def.n });
+    if (!b.tame) b.foe = a.uid; // it will fight back
+    if (10 + a.def.lv + b.def.ac <= rnd(20)) { if (seen) this.msg(`${cap(name(a))} misses ${name(b)}.`); return; }
+    const dmg = Math.max(1, a.def.at[0] ? dice(...a.def.at) : 1);
+    b.hp -= dmg; this.emit({ t: "hurt", who: b.uid, amount: dmg, n: b.def.n });
+    if (seen) this.msg(`${cap(name(a))} ${b.hp <= 0 ? "kills" : "bites"} ${name(b)}!`, b.tame ? "bad" : "");
+    if (b.hp > 0) return;
+    b.hp = 0;
+    if (b.tame && !seen) this.msg("You have a sad feeling for a moment, then it passes.", "bad");
+    this.emit({ t: "die", who: b.uid, n: b.def.n });
+    this.dropCorpse(b);
+    if (!b.tame) this.deathDrops(b);
+    L.monsters = L.monsters.filter((o) => o !== b);
+    // pets grow up as they fight
+    if (a.tame) {
+      a.petXp = (a.petXp || 0) + 1 + b.def.lv;
+      const next = Game.GROWS[a.def.n];
+      if (next && a.petXp >= 8 + a.def.lv * 4) {
+        const def = MONSTERS.find((o) => o.n === next);
+        if (def) {
+          if (this.sees(a.x, a.y)) this.msg(`Your ${a.def.n} grows up into a ${next}!`, "good");
+          const hp = def.lv === 0 ? rnd(4) : dice(def.lv, 8);
+          a.def = def; a.maxhp += hp; a.hp += hp; a.petXp = 0;
+        }
+      }
+    }
+  }
   monsterPool() {
     const d = this.depth, max = Math.max(1, Math.floor((d + this.p.lvl) / 2)), min = Math.floor(d / 6);
-    const ok = MONSTERS.filter((m) => !this.genocided.has(m.n));
+    const ok = MONSTERS.filter((m) => !this.genocided.has(m.n) && !m.nogen);
     const pool = ok.filter((m) => { const k = Game.difficulty(m); return k <= max && k >= min; });
     if (pool.length) return pool;
     const lo = Math.min(...ok.map((m) => Game.difficulty(m)));
@@ -464,6 +544,12 @@ export class Game {
     p.faced = [dx, dy];
     const nx = p.x + dx, ny = p.y + dy;
     const m = L.monsterAt(nx, ny);
+    if (m && m.tame && !m.trappedT && L.canStep(p.x, p.y, dx, dy)) {
+      [m.x, m.y] = [p.x, p.y]; p.x = nx; p.y = ny;
+      this.msg(`You swap places with your ${m.def.n}.`);
+      this.arrive();
+      return true;
+    }
     if (m) { if (m.peaceful && m.shk && !this.shopAngry(m)) { this.swapWithShopkeeper(m); return true; } this.attack(m); return true; }
     if (L.closedDoor(nx, ny) && !(dx && dy)) return this.bumpDoor(nx, ny);
     if (!L.canStep(p.x, p.y, dx, dy)) {
@@ -830,7 +916,7 @@ export class Game {
         break;
       }
       case "scroll of scare monster":
-        for (const m of L.monsters) if (m.hp > 0 && L.lit[L.idx(m.x, m.y)]) { m.flee = 20 + rn(10); m.asleep = false; }
+        for (const m of L.monsters) if (m.hp > 0 && this.sees(m.x, m.y)) { m.flee = 20 + rn(10); m.asleep = false; }
         this.msg("You hear maniacal laughter in the distance.");
         break;
       case "scroll of gold detection": {
@@ -864,13 +950,13 @@ export class Game {
         let n = 0;
         for (const m of L.monsters) if (m.hp > 0 && cheb(m.x, m.y, p.x, p.y) <= r && !m.def.fx?.unique) {
           if (b < 0) { m.peaceful = false; m.aware = true; m.asleep = false; }
-          else if (!m.shk) { m.peaceful = true; m.flee = 0; n++; }
+          else if (!m.tame && this.tame(m, false)) n++;
         }
-        this.msg(b < 0 ? "You feel threatened." : n ? `${n === 1 ? "A monster" : n + " monsters"} calm${n === 1 ? "s" : ""} down and lose${n === 1 ? "s" : ""} interest in you.` : "You feel charismatic.", "good");
+        this.msg(b < 0 ? "You feel threatened." : n ? `${n === 1 ? "A monster looks" : n + " monsters look"} at you adoringly. You have ${n === 1 ? "a new pet" : "new pets"}!` : "You feel charismatic.", "good");
         break;
       }
       case "scroll of genocide": {
-        const seen = L.monsters.filter((m) => m.hp > 0 && L.lit[L.idx(m.x, m.y)] && !m.def.fx?.unique && !m.shk);
+        const seen = L.monsters.filter((m) => m.hp > 0 && this.sees(m.x, m.y) && !m.def.fx?.unique && !m.shk);
         if (b < 0) {
           const def = pick(this.monsterPool());
           for (let i = 0; i < 4; i++) this.spawnRandomMonster(false, [p.x, p.y]);
@@ -894,7 +980,7 @@ export class Game {
         break;
       }
       case "scroll of stinking cloud": {
-        const seen = L.monsters.filter((m) => m.hp > 0 && L.lit[L.idx(m.x, m.y)]);
+        const seen = L.monsters.filter((m) => m.hp > 0 && this.sees(m.x, m.y));
         const c = seen.sort((a, d) => cheb(a.x, a.y, p.x, p.y) - cheb(d.x, d.y, p.x, p.y))[0];
         const at = c ? [c.x, c.y] : [p.x, p.y];
         this.msg("A cloud of noxious gas billows out!");
@@ -1257,6 +1343,7 @@ export class Game {
         for (const it of owed) delete it.unpaid;
         this.msg(`You stole ${total} gold worth of merchandise.`, "bad");
         this.angerShopkeeper(m);
+        this.callKops();
       } else if (owed.length) for (const it of owed) delete it.unpaid;
     }
   }
@@ -1292,6 +1379,21 @@ export class Game {
     if (!best) return;
     this.emit({ t: "move", who: m.uid, from: [m.x, m.y], to: best });
     [m.x, m.y] = best;
+  }
+  // NetHack's Keystone Kops: a whistle blows and a squad of them appears around the thief.
+  callKops() {
+    const L = this.level, p = this.p, d = this.depth;
+    const squad = [["keystone kop", 4 + rn(4)], ["kop sergeant", 1 + rn(2)], ["kop lieutenant", d >= 4 ? 1 : 0], ["kop kaptain", d >= 7 ? 1 : 0]];
+    const free = [];
+    for (let r = 1; r <= 4; r++) for (let y = p.y - r; y <= p.y + r; y++) for (let x = p.x - r; x <= p.x + r; x++)
+      if (cheb(x, y, p.x, p.y) === r && L.open(x, y) && !L.closedDoor(x, y) && !this.occupied(x, y)) free.push([x, y]);
+    let n = 0;
+    for (const [name, count] of squad) for (let i = 0; i < count && free.length; i++) {
+      const def = MONSTERS.find((m) => m.n === name);
+      const k = this.spawnMonster(def, ...free.splice(rn(Math.min(free.length, 8)), 1)[0]);
+      k.aware = true; n++;
+    }
+    if (n) this.msg("An alarm sounds! The Keystone Kops are after you!", "bad");
   }
   angerShopkeeper(m) {
     if (!m.peaceful && this.level.shop?.angry) return;
@@ -1502,6 +1604,14 @@ export class Game {
       if (m) { target = m; break; }
     }
     const end = path.length ? path[path.length - 1] : [p.x, p.y];
+    // throwing food to a dog, cat or horse makes a friend of it
+    if (target && !fired && it.def.cat === "food" && Game.DOMESTIC.includes(target.def.n) && !target.tame) {
+      this.msg(`The ${target.def.n} catches ${this.itemName(it, true)} and devours it.`);
+      if (target.peaceful && target.shk) return true;
+      this.tame(target);
+      this.emit({ t: "drop", uid: it.uid });
+      return true;
+    }
     // tossing something to a shopkeeper offers it for sale
     if (target && target.shk && target.peaceful && !fired && this.shopAt(target.x, target.y) && !this.level.shop.dead) {
       this.msg(`${target.shkName} catches ${this.itemName(it, true)}.`);
@@ -1770,7 +1880,7 @@ export class Game {
 
   // A monster steps onto a trap (monsters mostly know where they are).
   monsterTrap(m, t) {
-    const L = this.level, seen = !!L.lit[L.idx(m.x, m.y)], n = m.def.n;
+    const L = this.level, seen = this.sees(m.x, m.y), n = m.def.n;
     if (m.def.fx?.fly && (t.kind === "pit" || t.kind === "bear trap" || t.kind === "trap door" || t.kind === "land mine")) return;
     if (seen) this.discoverTrap(t, true);
     const say = (s, k = "") => { if (seen) this.msg(s, k); };
@@ -1937,12 +2047,12 @@ export class Game {
         const amount = dice(...table.gold);
         const g = L.gold.find((o) => o.x === m.x && o.y === m.y);
         if (g) g.amount += amount; else L.gold.push({ x: m.x, y: m.y, amount });
-        if (L.lit[L.idx(m.x, m.y)]) this.msg(`The ${d.n} drops ${amount} gold pieces.`, "gold");
+        if (this.sees(m.x, m.y)) this.msg(`The ${d.n} drops ${amount} gold pieces.`, "gold");
       }
     } else if (d.b === "humanoid" && rand() < 0.1 + d.lv * 0.01) dropped.push(this.randomItem());
     if (d.lv >= 10 && (d.b === "humanoid" || d.fx?.weapon) && rand() < 1 / 25) { const a = this.randomArtifact(); if (a) dropped.push(a); }
     for (const it of dropped) L.items.push({ x: m.x, y: m.y, item: it, dropped: true });
-    if (dropped.length && L.lit[L.idx(m.x, m.y)]) this.msg(`The ${d.n} drops ${dropped.map((it) => this.itemName(it, true)).join(" and ")}.`, "gold");
+    if (dropped.length && this.sees(m.x, m.y)) this.msg(`The ${d.n} drops ${dropped.map((it) => this.itemName(it, true)).join(" and ")}.`, "gold");
   }
 
   gainXp(n) {
@@ -2086,6 +2196,7 @@ export class Game {
 
   // A peaceful monster is attacked and turns on you.
   provoke(m) {
+    if (m.tame) { m.tame = false; m.peaceful = false; m.aware = true; this.msg(`Your ${m.def.n} turns on you!`, "bad"); return; }
     m.peaceful = false; m.aware = true;
     if (m.shk) this.angerShopkeeper(m);
     else this.msg(`You anger the ${m.def.n}!`, "bad");
@@ -2140,6 +2251,12 @@ export class Game {
     if (m.asleep) {
       if (sees && dist <= 6 && rand() < (this.has("stealth") ? 0.04 : 0.25)) m.asleep = false; else return;
     }
+    if (m.tame) { this.petTurn(m, distMap); return; }
+    if (m.foe) {
+      const f = L.monsters.find((o) => o.uid === m.foe && o.hp > 0);
+      if (f && cheb(f.x, f.y, m.x, m.y) === 1 && d.at[0] && rand() < 0.6) { this.monFight(m, f); return; }
+      if (!f || cheb(f.x, f.y, m.x, m.y) > 3) m.foe = null;
+    }
     if (m.peaceful) { if (m.shk) this.shopkeeperTurn(m, distMap); else if (rand() < 0.5) this.stepMonster(m, () => rand()); return; }
     if (sees) m.aware = true;
     if (fx.teleport && rand() < 0.08) {
@@ -2157,7 +2274,7 @@ export class Game {
       const foe = L.monsters.find((o) => o !== m && o.hp > 0 && cheb(o.x, o.y, m.x, m.y) === 1);
       if (foe) {
         const dmg = d.at[0] ? dice(...d.at) : 1;
-        if (L.lit[L.idx(m.x, m.y)]) this.msg(`The ${d.n} attacks the ${foe.def.n}!`);
+        if (this.sees(m.x, m.y)) this.msg(`The ${d.n} attacks the ${foe.def.n}!`);
         this.emit({ t: "attack", who: m.uid, to: [foe.x, foe.y], n: d.n });
         foe.hp -= dmg; this.emit({ t: "hurt", who: foe.uid, amount: dmg, n: foe.def.n });
         if (foe.hp <= 0) { foe.hp = 0; this.msg(`The ${foe.def.n} is killed!`); this.emit({ t: "die", who: foe.uid, n: foe.def.n }); this.dropCorpse(foe); L.monsters = L.monsters.filter((o) => o !== foe); }
@@ -2321,5 +2438,17 @@ export class Game {
       }
     }
     for (let k = 0; k < L.lit.length; k++) if (L.lit[k]) L.seen[k] = 1;
+    // Where you can make out a monster, as in NetHack: next to you, in the room you are in,
+    // or in a lit room you can see into. Your torch shows the stone, not what lurks further off.
+    if (!L.mvis || L.mvis.length !== L.lit.length) L.mvis = new Uint8Array(L.lit.length);
+    const roomAt = (k) => (L.roomOf[k] >= 0 ? L.roomOf[k] : L.wallOf[k]);
+    const here = roomAt(L.idx(p.x, p.y)), hereIn = L.roomOf[L.idx(p.x, p.y)];
+    for (let k = 0; k < L.lit.length; k++) {
+      if (!L.lit[k]) { L.mvis[k] = 0; continue; }
+      const x = k % L.w, y = (k / L.w) | 0, r = roomAt(k);
+      L.mvis[k] = cheb(x, y, p.x, p.y) <= 1 || (r >= 0 && ((hereIn >= 0 ? r === hereIn : r === here) || L.rooms[r].lit)) ? 1 : 0;
+    }
   }
+  // Can you see a monster standing at x, y?
+  sees(x, y) { const L = this.level; return !!(L.mvis ? L.mvis[L.idx(x, y)] : L.lit[L.idx(x, y)]); }
 }

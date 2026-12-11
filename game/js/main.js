@@ -189,7 +189,7 @@ function after() {
   showWish();
   for (const uid of pulses) if (uid) ui.pulseCard(uid);
   ui.render(game);
-  const L = game.level, near = L.monsters.filter((m) => L.lit[L.idx(m.x, m.y)]).length;
+  const L = game.level, near = L.monsters.filter((m) => game.sees(m.x, m.y) && !m.tame && !m.peaceful).length;
   sound.setDanger(Math.min(1, near / 3));
 }
 
@@ -323,7 +323,7 @@ function botTick() {
   else if (a.kind === "openBox" || a.kind === "pay" || a.kind === "buy") game.act(a.kind);
   else game.act("rest");
   after();
-  const busy = game.level.monsters.some((m) => game.level.lit[game.level.idx(m.x, m.y)]);
+  const busy = game.level.monsters.some((m) => game.sees(m.x, m.y) && !m.tame);
   return busy ? 0.2 : 0.12;
 }
 

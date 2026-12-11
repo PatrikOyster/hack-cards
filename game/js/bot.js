@@ -51,7 +51,7 @@ export class Bot {
       if (best) return { kind: "pick", uid: best.uid };
     }
 
-    const visible = L.monsters.filter((m) => m.hp > 0 && L.lit[L.idx(m.x, m.y)] && !m.peaceful && !m.mimic);
+    const visible = L.monsters.filter((m) => m.hp > 0 && game.sees(m.x, m.y) && !m.peaceful && !m.mimic);
     if (game.unpaid().length || (game.level.shop?.angry && game.p.gold > 1000 + game.depth * 100 && game.shopkeeper())) return { kind: "pay" };
     const adjacent = visible.filter((m) => cheb(m.x, m.y, p.x, p.y) === 1 && L.canStep(p.x, p.y, Math.sign(m.x - p.x), Math.sign(m.y - p.y)));
     const find = (pred) => inv.find(pred);
@@ -220,7 +220,7 @@ export class Bot {
       const nx = p.x + dx, ny = p.y + dy, k = L.idx(nx, ny);
       if (!L.canStep(p.x, p.y, dx, dy, true) || dist[k] < 0) continue;
       const m = L.monsterAt(nx, ny);
-      if (m?.peaceful && !m.shk) continue;
+      if (m?.peaceful && !m.shk && !m.tame) continue;
       if (m && isEye(m)) continue;
       if (blocked.has(k) && !m) continue;
       if (dist[k] < bd) { bd = dist[k]; best = [dx, dy]; }
