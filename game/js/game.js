@@ -847,7 +847,6 @@ export class Game {
       it.enchKnown = true;
       if (d.autocurse) it.buc = "c";
       this.msg(`You put on ${this.itemName(it, true)}.`);
-      if (it.buc === "c") { it.bucKnown = true; this.msg("It feels deathly cold. It is cursed!", "bad"); }
       if (d.effect === "fumble") { this.identifyType(d.id); this.msg("You feel clumsy.", "bad"); }
       if (d.effect === "dunce") { this.identifyType(d.id); this.msg("You feel giddy.", "bad"); }
       if (d.effect === "telepathy") { this.identifyType(d.id); this.msg("You feel a strange mental acuity.", "good"); }
@@ -1086,7 +1085,8 @@ export class Game {
           for (const i of list) if (rand() < 0.5) { i.buc = rand() < 0.5 ? "b" : "c"; i.bucKnown = false; }
           this.msg("You feel like you need some help.", "bad"); break;
         }
-        for (const i of list) if (i.buc === "c") { i.buc = "u"; i.bucKnown = true; }
+        // NetHack: uncursing does not tell you which ones were cursed
+        for (const i of list) if (i.buc === "c") i.buc = "u";
         if (p.punished) { p.punished = false; this.msg("The iron ball falls off your leg."); }
         this.msg("You feel like someone is helping you.", "good");
         this.emit({ t: "glow", color: 0xffe080 });
