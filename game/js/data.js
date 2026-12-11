@@ -136,6 +136,7 @@ export const ITEMS = [
   { id: "speed boots", cat: "armor", slot: "boots", name: "speed boots", ac: 1, prob: 1, shape: "boots", tint: 0xc04030, effect: "speed" },
   { id: "high boots", cat: "armor", slot: "boots", name: "high boots", ac: 2, prob: 3, shape: "boots", tint: 0x3a2a1a },
   { id: "elven boots", cat: "armor", slot: "boots", name: "elven boots", ac: 1, prob: 1, shape: "boots", tint: 0x4a7a3a, effect: "stealth" },
+  { id: "levitation boots", cat: "armor", slot: "boots", name: "levitation boots", ac: 1, prob: 1, shape: "boots", tint: 0x5a8ab0, effect: "levitation", oftenCursed: true },
   { id: "kicking boots", cat: "armor", slot: "boots", name: "kicking boots", ac: 1, prob: 1, shape: "boots", tint: 0x6a6a7a, effect: "kick" },
   { id: "fumble boots", cat: "armor", slot: "boots", name: "fumble boots", ac: 1, prob: 1, shape: "boots", tint: 0x8a6a3a, effect: "fumble", bad: true, autocurse: true },
   { id: "leather gloves", cat: "armor", slot: "gloves", name: "leather gloves", ac: 1, prob: 5, shape: "gloves", tint: 0x7a4a2a },

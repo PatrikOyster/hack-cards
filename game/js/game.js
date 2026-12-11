@@ -55,6 +55,7 @@ const DESCRIPTIONS = {
   "potion of hallucination": "Makes the world look very strange for a long while.",
   "potion of invisibility": "Makes you invisible for a while (for good if blessed).",
   "potion of levitation": "You float in the air for a while: no stairs, no picking things up.",
+  "levitation boots": "You float in the air while you wear them. Usually cursed, and then you can't take them off.",
   "potion of monster detection": "Shows you where the monsters are.",
   "potion of object detection": "Shows you where the items on this level are.",
   "potion of oil": "Smooth.",
@@ -354,7 +355,7 @@ export class Game {
   makeItem(def, o = {}) {
     const it = { uid: uidCounter++, def, qty: 1, ench: 0, buc: "u", bucKnown: false, enchKnown: false, charges: 0, worn: null };
     const r = rand();
-    it.buc = o.buc ?? (r < 0.1 ? "c" : r < 0.2 ? "b" : "u");
+    it.buc = o.buc ?? (def.oftenCursed && rand() < 0.9 ? "c" : r < 0.1 ? "c" : r < 0.2 ? "b" : "u");
     if (def.artifact) { this.artifactsMade?.add(def.name); if (it.buc === "c" && !o.buc) it.buc = "u"; }
     if (def.cat === "weapon" || def.cat === "armor" || def.charged) {
       it.ench = o.ench ?? (it.buc === "c" ? -rnd(3) : it.buc === "b" ? rnd(2) : rand() < 0.15 ? 1 : 0);
@@ -636,7 +637,7 @@ export class Game {
     const g = L.gold.find((o) => o.x === p.x && o.y === p.y);
     if (g) { p.gold += g.amount; L.gold = L.gold.filter((o) => o !== g); this.msg(`You pick up ${g.amount} gold pieces.`, "gold"); this.emit({ t: "gold", amount: g.amount }); }
     for (const fi of L.itemsAt(p.x, p.y)) {
-      if (this.has("levitation")) { this.msg(`You float over ${this.itemName(fi.item, true)}.`); continue; }
+      if (this.has("levitation")) { this.msg(`You see here ${this.itemName(fi.item, true)}. You can't reach the floor while you float.`); continue; }
       if (fi.price || fi.item.def.container) continue; // shop wares and boxes: see the floor card
       if (fi.mine) continue; // what you dropped yourself stays put (take it from the floor card)
       if (fi.item.def.corpse) { this.msg(`There is ${this.itemName(fi.item, true)} here. Click it on the floor card (or F) to eat it.`, "hint"); continue; }
@@ -773,6 +774,7 @@ export class Game {
       if (d.effect === "invis") { this.identifyType(d.id); this.msg("Suddenly you can't see yourself.", "good"); }
       if (d.effect === "magicres" || d.effect === "reflect" || d.effect === "stealth" || d.effect === "kick" || d.effect === "brilliance") this.identifyType(d.id);
       if (d.effect === "speed") { this.msg("You feel yourself speed up.", "good"); }
+      if (d.effect === "levitation") { this.identifyType(d.id); this.msg("You start to float in the air!"); this.p.trapped = 0; }
     } else {
       this.msg(`You put on ${this.itemName(it, true)}.`);
       this.noticeAccessory(it, true);
@@ -811,6 +813,7 @@ export class Game {
     this.msg(slot === "weapon" ? `You stop wielding the ${this.baseName(it)}.` : `You take off the ${this.baseName(it)}.`);
     if (it.def.effect === "strangle") { this.p.strangle = 0; this.msg("You can breathe again.", "good"); }
     if (["protection", "strength", "levitation", "invis"].includes(it.def.effect)) this.noticeAccessory(it, false);
+    if (it.def.effect === "levitation" && !this.has("levitation")) this.arrive();
     return true;
   }
 

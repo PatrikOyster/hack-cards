@@ -388,7 +388,7 @@ export class UI {
     if (p.blind) chips.push(["Blind", "bad"]);
     if (p.stun) chips.push(["Stunned", "bad"]);
     if (p.tmp?.halluc) chips.push(["Hallucinating", "bad"]);
-    if (p.tmp?.levitation) chips.push(["Levitating", "ok"]);
+    if (game.has("levitation")) chips.push(["Levitating", "ok"]);
     if (p.tmp?.invis) chips.push(["Invisible", "ok"]);
     if (p.para) chips.push(["Can't move", "bad"]);
     if (p.held) chips.push(["Stuck", "bad"]);
