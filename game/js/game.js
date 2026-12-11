@@ -1368,6 +1368,15 @@ export class Game {
     const owes = this.unpaid().length && this.shopAt(p.x, p.y);
     const near = this.shopAt(p.x, p.y) || cheb(p.x, p.y, ...s.door) <= 2;
     const want = owes ? s.home : near ? s.aside : s.home;
+    // when you hang back, the shopkeeper does not stand where you could shoot or zap him
+    if (!owes && cheb(m.x, m.y, p.x, p.y) > 2) {
+      const exposed = (x, y) => { const dx = x - p.x, dy = y - p.y; return (dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy)) && this.clearLine(p.x, p.y, x, y); };
+      const opts = [[m.x, m.y], ...DIR8.map(([dx, dy]) => [m.x + dx, m.y + dy]).filter(([nx, ny]) => this.level.canStep(m.x, m.y, nx - m.x, ny - m.y) && !this.occupied(nx, ny) && this.shopAt(nx, ny) && cheb(nx, ny, p.x, p.y) > 1)];
+      const score = ([x, y]) => (exposed(x, y) ? 100 : 0) + cheb(x, y, ...want) + (x === m.x && y === m.y ? -0.5 : 0);
+      const best = opts.reduce((a, b) => (score(b) < score(a) ? b : a));
+      if (best[0] !== m.x || best[1] !== m.y) { this.emit({ t: "move", who: m.uid, from: [m.x, m.y], to: best }); [m.x, m.y] = best; }
+      return;
+    }
     if (m.x === want[0] && m.y === want[1]) return;
     let best = null, bd = cheb(m.x, m.y, ...want);
     for (const [dx, dy] of DIR8) {
@@ -2446,8 +2455,21 @@ export class Game {
     for (let k = 0; k < L.lit.length; k++) {
       if (!L.lit[k]) { L.mvis[k] = 0; continue; }
       const x = k % L.w, y = (k / L.w) | 0, r = roomAt(k);
-      L.mvis[k] = cheb(x, y, p.x, p.y) <= 1 || (r >= 0 && ((hereIn >= 0 ? r === hereIn : r === here) || L.rooms[r].lit)) ? 1 : 0;
+      L.mvis[k] = cheb(x, y, p.x, p.y) <= 1 || (r >= 0 && ((hereIn >= 0 ? r === hereIn : r === here) || L.rooms[r].lit) && this.clearLine(p.x, p.y, x, y)) ? 1 : 0;
     }
+  }
+  // A straight line between two spots that no wall or shut door blocks (either way of rounding).
+  clearLine(x0, y0, x1, y1) {
+    const L = this.level, n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+    const walk = (bias) => {
+      for (let i = 1; i < n; i++) {
+        const fx = x0 + ((x1 - x0) * i) / n, fy = y0 + ((y1 - y0) * i) / n;
+        const x = Math.round(fx + bias), y = Math.round(fy + bias);
+        if (!L.open(x, y) || L.closedDoor(x, y)) return false;
+      }
+      return true;
+    };
+    return walk(0) || walk(-0.001) || walk(0.001);
   }
   // Can you see a monster standing at x, y?
   sees(x, y) { const L = this.level; return !!(L.mvis ? L.mvis[L.idx(x, y)] : L.lit[L.idx(x, y)]); }
