@@ -429,7 +429,7 @@ export class Game {
     if (d.cat === "wand" && known) stat = `${it.charges} ch`;
     if (d.cat === "food") {
       stat = `${d.nutrition}`;
-      desc = d.id === "fortune cookie" ? "A crunchy cookie with a message inside." : d.id === "carrot" ? `Food worth ${d.nutrition}. Good for the eyes.` : `Food worth ${d.nutrition} turns. Eat when hungry.`;
+      desc = { "fortune cookie": "A crunchy cookie with a message inside.", carrot: "Good for the eyes: cures blindness.", "eucalyptus leaf": "Cures food poisoning.", "sprig of wolfsbane": "Cures lycanthropy (were-creature disease).", "tripe ration": "Dog food. Only orcs like it.", "lump of royal jelly": "Heals a little and makes you stronger.", "lembas wafer": "Elven bread. Elves get more from it, orcs less.", "meat stick": "A pet treat; barely a mouthful." }[d.id] || `Food worth ${d.nutrition} turns. Eat when hungry.`;
     }
     if (d.corpse) {
       const f = this.freshness(it);
@@ -1241,8 +1241,17 @@ export class Game {
     if (d.corpse) { if (p.nutrition > 1800) { this.msg("You're too full to eat it."); if (floor) this.level.items.push(floor); else this.addToInv({ ...it, uid: uidCounter++, qty: 1 }, true); return; } this.eatCorpse(it, floor); return; }
     if (p.nutrition > 1800) { this.msg("You're having a hard time getting all of it down. You stop eating."); this.addToInv({ ...it, uid: uidCounter++, qty: 1 }, true); return; }
     p.nutrition += d.nutrition;
+    // NetHack's special foods
     if (d.id === "fortune cookie") this.msg(`This cookie has a scrap of paper inside. It reads: "${pick(FORTUNES)}"`, "hint");
     else if (d.id === "carrot" && p.blind) { p.blind = 0; this.msg("Your vision improves.", "good"); }
+    else if (d.id === "tripe ration" && this.char.race !== "orc") { this.msg("Yak - dog food!", "bad"); if (rand() < 0.5) { p.nutrition -= 20; p.conf += rnd(3); this.msg("You feel a bit queasy.", "bad"); } }
+    else if (d.id === "eucalyptus leaf" && p.sick) { p.sick = 0; this.msg("You feel better.", "good"); }
+    else if (d.id === "sprig of wolfsbane" && p.sick && /were/.test(p.sickCause || "")) { p.sick = 0; this.msg("You feel purified.", "good"); }
+    else if (d.id === "lump of royal jelly") { this.changeAttr("str", 1); this.heal(rnd(20)); this.msg("This lump of royal jelly is delicious!", "good"); }
+    else if (d.id === "cream pie") this.msg("What a goofy pie!");
+    else if (d.id === "lembas wafer" && this.char.race === "orc") { p.nutrition -= Math.floor(d.nutrition / 4); this.msg("Blecch! This tastes rather bland and boring to you.", "bad"); }
+    else if (d.id === "lembas wafer" && this.char.race === "elf") { p.nutrition += Math.floor(d.nutrition / 4); this.msg("This lembas wafer is delicious!"); }
+    else if (d.id === "meat stick" || d.id === "K-ration" || d.id === "C-ration") this.msg(`That ${d.name} was surprisingly good!`);
     else this.msg(p.nutrition > 1500 ? `You finish the ${d.name}. You're having a hard time getting it all down.` : `This ${d.name} is delicious!`);
   }
 

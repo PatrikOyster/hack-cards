@@ -655,6 +655,12 @@ function foodModel(g, def) {
     case "cookie": { const t = torus(0.06, 0.04, mat(0xd8b060), 0, 0.05, 0, 8); t.rotation.x = Math.PI / 2; t.scale.set(1, 1, 0.6); g.add(t); break; }
     case "meat": { const m = cyl(0.04, 0.04, 0.32, mat(0x8a3a2a), 0, 0.04, 0, 6); m.rotation.z = Math.PI / 2; g.add(m); break; }
     case "bread": { const b = ball(0.12, mat(0xc89050), 0, 0.08, 0, 1); b.scale.set(1.4, 0.7, 1); g.add(b); break; }
+    case "ball": { const r = def.r || 0.1, b = ball(r, mat(def.tint, { rough: 0.5 }), 0, r * (def.tall || 1), 0, 1); b.scale.y = def.tall || 1; g.add(b); break; }
+    case "blob": { const b = ball(0.12, mat(def.tint, { rough: 0.3 }), 0, 0.06, 0, 1); b.scale.set(1.3, 0.5, 1); g.add(b); break; }
+    case "disc": g.add(cyl(0.14, 0.14, 0.05, mat(def.tint), 0, 0.03, 0, 12)); break;
+    case "bar": g.add(box(0.22, 0.05, 0.1, mat(def.tint), 0, 0.03, 0)); break;
+    case "leaf": { const l = box(0.18, 0.01, 0.08, mat(def.tint), 0, 0.01, 0); l.rotation.y = 0.5; g.add(l); break; }
+    case "banana": { const b = cyl(0.03, 0.03, 0.26, mat(0xf0d030), 0, 0.03, 0, 6); b.rotation.z = Math.PI / 2; b.rotation.y = 0.3; g.add(b); break; }
   }
 }
 
