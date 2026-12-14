@@ -1139,14 +1139,14 @@ export class Game {
       case "scroll of gold detection": {
         let n = 0;
         if (b < 0 || p.conf) { for (const t of L.traps) { this.discoverTrap(t); n++; } this.msg(n ? "You feel very greedy, and sense traps!" : "You feel very greedy."); break; }
-        for (const g of L.gold) { L.seen[L.idx(g.x, g.y)] = 1; g.detected = true; n++; }
-        for (const fi of L.items) if (fi.price || fi.item.def.container) { L.seen[L.idx(fi.x, fi.y)] = 1; n++; }
+        for (const g of L.gold) { L.seen[L.idx(g.x, g.y)] = 1; g.detected = true; g.seen = true; n++; }
+        for (const fi of L.items) if (fi.price || fi.item.def.container) { L.seen[L.idx(fi.x, fi.y)] = 1; fi.seen = true; n++; }
         this.msg(n ? "You feel very greedy, and sense gold!" : "You feel materially poor.", n ? "good" : ""); this.emit({ t: "map" });
         break;
       }
       case "scroll of food detection": {
         let n = 0;
-        for (const fi of L.items) if (fi.item.def.cat === "food") { L.seen[L.idx(fi.x, fi.y)] = 1; n++; }
+        for (const fi of L.items) if (fi.item.def.cat === "food") { L.seen[L.idx(fi.x, fi.y)] = 1; fi.seen = true; n++; }
         this.msg(n ? "Your nose twitches as you smell food." : "Your nose twitches then starts to tingle."); this.emit({ t: "map" });
         break;
       }
@@ -1250,7 +1250,7 @@ export class Game {
           this.msg("Darkness surrounds you.", "bad"); this.emit({ t: "map" }); break;
         }
         if (room >= 0) L.rooms[room].lit = true;
-        for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) if (L.in(p.x + x, p.y + y) && x * x + y * y < 40) L.seen[L.idx(p.x + x, p.y + y)] = 1;
+        this.lightAround();
         this.msg("A lit field surrounds you!", "good");
         this.emit({ t: "burst", x: p.x, y: p.y, color: 0xfff0a0 }); this.emit({ t: "map" });
         break;
@@ -1434,7 +1434,7 @@ export class Game {
       case "light":
         this.identifyType(it.def.id);
         if (L.roomOf[L.idx(p.x, p.y)] >= 0) L.rooms[L.roomOf[L.idx(p.x, p.y)]].lit = true;
-        for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) if (L.in(p.x + x, p.y + y) && x * x + y * y < 40) L.seen[L.idx(p.x + x, p.y + y)] = 1;
+        this.lightAround();
         for (const m of L.monsters) if (m.hp > 0 && cheb(m.x, m.y, p.x, p.y) <= 5 && /bat|gremlin|light/.test(m.def.n)) m.flee = 10;
         this.msg("The cave is lit by a shimmering haze!", "good"); this.emit({ t: "burst", x: p.x, y: p.y, color: 0xfff0a0 }); this.emit({ t: "map" });
         break;
@@ -3579,6 +3579,17 @@ export class Game {
     for (const g of L.gold) if (L.lit[L.idx(g.x, g.y)]) g.seen = true;
     if (this.has("infravision") && !p.blind)
       for (const m of L.monsters) if (m.hp > 0 && this.infravisible(m) && cheb(m.x, m.y, p.x, p.y) <= 40 && this.clearLine(p.x, p.y, m.x, m.y)) L.mvis[L.idx(m.x, m.y)] = 1;
+  }
+  // A flash of light shows the stone around you and what lies on it, as far as nothing blocks the view.
+  lightAround() {
+    const L = this.level, p = this.p, at = new Set();
+    for (let y = -6; y <= 6; y++) for (let x = -6; x <= 6; x++) {
+      const X = p.x + x, Y = p.y + y;
+      if (!L.in(X, Y) || x * x + y * y >= 40 || !this.clearLine(p.x, p.y, X, Y)) continue;
+      L.seen[L.idx(X, Y)] = 1; at.add(L.idx(X, Y));
+    }
+    for (const fi of L.items) if (at.has(L.idx(fi.x, fi.y)) && L.open(fi.x, fi.y)) fi.seen = true;
+    for (const g of L.gold) if (at.has(L.idx(g.x, g.y))) g.seen = true;
   }
   // A straight line between two spots that no wall or shut door blocks (either way of rounding).
   clearLine(x0, y0, x1, y1) {

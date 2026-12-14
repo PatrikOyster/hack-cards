@@ -637,12 +637,30 @@ function armorModel(g, def) {
   }
 }
 
-// A dead monster lying on its side in a small pool of blood.
+// The pale, lifeless look of a corpse: colours drained towards grey, no glow.
+const deadCache = new Map();
+function deadMat(src) {
+  let d = deadCache.get(src);
+  if (!d) {
+    d = src.clone();
+    d.color.lerp(new THREE.Color(0x8c8a80), 0.7).multiplyScalar(0.8);
+    d.emissive.set(0); d.roughness = 1; d.metalness = 0;
+    deadCache.set(src, d);
+  }
+  return d;
+}
+// A dead monster in a small pool of blood: grey and lifeless, lying on its side
+// (or belly up, for crawling things that look the same on their side).
 function corpseModel(g, mdef) {
   const m = makeMonster(mdef);
+  m.traverse((o) => { if (o.isMesh) o.material = deadMat(o.material); });
   const lie = new THREE.Group(); lie.add(m);
-  lie.rotation.z = Math.PI / 2; lie.position.y = 0.12 * mdef.s;
   if (m.userData.fly) m.position.y = 0;
+  if (["snake", "worm", "lizard", "blob", "fungus", "spider", "insect"].includes(mdef.b)) lie.rotation.x = Math.PI;
+  else lie.rotation.z = Math.PI / 2;
+  // rest it on the floor whatever its shape
+  const box = new THREE.Box3().setFromObject(lie);
+  lie.position.y = 0.012 - box.min.y;
   g.add(lie);
   const pool = cyl(0.3 * mdef.s + 0.12, 0.3 * mdef.s + 0.12, 0.01, mat(0x5a0a0a, { rough: 0.3 }), 0.1, 0.006, 0, 9);
   g.add(pool);
