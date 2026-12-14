@@ -319,7 +319,8 @@ export class View {
         if (fi.item.def.cat === "goal") { o.userData.spin = true; o.scale.setScalar(1.6); }
         this.entityGroup.add(o); this.floorItems.set(key, o);
       }
-      o.visible = !!L.seen[L.idx(fi.x, fi.y)] && !(this.inFlight?.has(fi.item.uid));
+      // as in NetHack, only what you have seen lying there (not what lands out of sight)
+      o.visible = !!fi.seen && !!L.seen[L.idx(fi.x, fi.y)] && !(this.inFlight?.has(fi.item.uid));
     }
     for (const t of L.traps || []) {
       if (!t.seen) continue;
@@ -333,7 +334,7 @@ export class View {
       const key = "g" + g.id; keep.add(key);
       let o = this.floorItems.get(key);
       if (!o) { o = makeGold(); o.position.set(g.x, 0, g.y); this.entityGroup.add(o); this.floorItems.set(key, o); }
-      o.visible = !!L.seen[L.idx(g.x, g.y)];
+      o.visible = !!g.seen && !!L.seen[L.idx(g.x, g.y)];
     }
     for (const [key, o] of this.floorItems) if (!keep.has(key)) { o.removeFromParent(); this.floorItems.delete(key); }
   }
@@ -369,7 +370,7 @@ export class View {
       case "hurt": {
         const isP = e.who === "P";
         const r = isP ? this.heroRec() : this.mons.get(e.who);
-        if (!r) break;
+        if (!r || (!isP && !r.obj.visible)) break; // no damage numbers from fights you cannot see
         r.hurt = 1;
         const pos = isP ? this.heroPos : r.pos;
         this.particles(pos.x, 0.6, pos.z, isP ? 0xff3030 : 0xc02020, 10);
@@ -378,10 +379,10 @@ export class View {
         break;
       }
       case "heal": this.floater(this.heroPos, `+${e.amount}`, "heal"); this.particles(this.heroPos.x, 0.5, this.heroPos.z, 0x60ff90, 12, 0.5); break;
-      case "miss": { const r = e.who === "P" ? this.heroRec() : this.mons.get(e.who); if (r) this.floater(e.who === "P" ? this.heroPos : r.pos, "miss", "miss"); break; }
+      case "miss": { const r = e.who === "P" ? this.heroRec() : this.mons.get(e.who); if (r && (e.who === "P" || r.obj.visible)) this.floater(e.who === "P" ? this.heroPos : r.pos, "miss", "miss"); break; }
       case "die": {
         const r = this.mons.get(e.who);
-        if (r) { r.dying = 1; this.particles(r.pos.x, 0.4, r.pos.z, r.m.def.c, 18, 1.2); }
+        if (r) { r.dying = 1; if (r.obj.visible) this.particles(r.pos.x, 0.4, r.pos.z, r.m.def.c, 18, 1.2); }
         break;
       }
       case "ray": this.ray(e); break;

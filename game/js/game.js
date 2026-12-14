@@ -1010,7 +1010,7 @@ export class Game {
       case "potion of object detection": {
         const L = this.level;
         if (b < 0 || !L.items.length) { this.msg("You have a strange feeling for a moment, then it passes."); ident = false; break; }
-        for (const fi of L.items) L.seen[L.idx(fi.x, fi.y)] = 1;
+        for (const fi of L.items) { L.seen[L.idx(fi.x, fi.y)] = 1; fi.seen = true; }
         this.msg("You sense the presence of objects.", "good"); this.emit({ t: "map" }); break;
       }
       case "potion of enlightenment":
@@ -3181,6 +3181,8 @@ export class Game {
       if (say && LEVEL_TEXT[id]?.[0]) this.msg(LEVEL_TEXT[id][0], "good");
     }
   }
+  // NetHack's mindless monsters: telepathy cannot sense them.
+  mindless(m) { return ["blob", "fungus", "vortex", "light", "cube", "elemental"].includes(m.def.b) || /zombie|mummy|golem|skeleton/.test(m.def.n); }
   // NetHack's infravisible monsters: warm-blooded ones.
   infravisible(m) {
     const d = m.def;
@@ -3571,7 +3573,10 @@ export class Game {
       L.mvis[k] = cheb(x, y, p.x, p.y) <= 1 || (r >= 0 && ((hereIn >= 0 ? r === hereIn : r === here) || L.rooms[r].lit) && this.clearLine(p.x, p.y, x, y)) ? 1 : 0;
     }
     if (p.blind && this.has("telepathy"))
-      for (const m of L.monsters) if (m.hp > 0 && !["blob", "fungus", "vortex", "light", "cube", "elemental"].includes(m.def.b)) L.mvis[L.idx(m.x, m.y)] = 1;
+      for (const m of L.monsters) if (m.hp > 0 && !this.mindless(m)) L.mvis[L.idx(m.x, m.y)] = 1;
+    // what lies on the floor where you can see is what you remember being there
+    for (const fi of L.items) if (L.lit[L.idx(fi.x, fi.y)]) fi.seen = true;
+    for (const g of L.gold) if (L.lit[L.idx(g.x, g.y)]) g.seen = true;
     if (this.has("infravision") && !p.blind)
       for (const m of L.monsters) if (m.hp > 0 && this.infravisible(m) && cheb(m.x, m.y, p.x, p.y) <= 40 && this.clearLine(p.x, p.y, m.x, m.y)) L.mvis[L.idx(m.x, m.y)] = 1;
   }

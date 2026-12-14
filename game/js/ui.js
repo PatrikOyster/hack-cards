@@ -456,14 +456,14 @@ export class UI {
       ctx.fillStyle = L.altars?.some((a) => a.x === x && a.y === y) ? "#f0e8ff" : L.fountains?.some((f) => f.x === x && f.y === y) ? "#4aa8ff" : t === STAIRS ? "#ff9a40" : t === UPSTAIRS ? "#a0ff80" : t === DOOR ? "#b0702a" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
       ctx.fillRect(x * s, y * s, s, s);
     }
-    for (const it of L.items) if (L.seen[L.idx(it.x, it.y)]) { ctx.fillStyle = it.item.def.cat === "goal" ? "#ff4020" : "#7ad0ff"; ctx.fillRect(it.x * s + 1, it.y * s + 1, 2, 2); }
+    for (const it of L.items) if (it.seen && L.seen[L.idx(it.x, it.y)]) { ctx.fillStyle = it.item.def.cat === "goal" ? "#ff4020" : "#7ad0ff"; ctx.fillRect(it.x * s + 1, it.y * s + 1, 2, 2); }
     for (const t of L.traps || []) if (t.seen) { ctx.strokeStyle = "#ff50d0"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(t.x * s, t.y * s); ctx.lineTo(t.x * s + s, t.y * s + s); ctx.moveTo(t.x * s + s, t.y * s); ctx.lineTo(t.x * s, t.y * s + s); ctx.stroke(); }
     for (const g of L.gold) if (L.seen[L.idx(g.x, g.y)]) { ctx.fillStyle = "#ffd040"; ctx.fillRect(g.x * s + 1, g.y * s + 1, 2, 2); }
     const tele = game.has("telepathy"), warn = game.has("warning"), p = game.p;
     for (const m of L.monsters) {
       if (m.mimic) continue;
       const seen = game.sees(m.x, m.y) && !((m.invis || m.def.fx?.invis) && !game.has("seeinv"));
-      const sensed = tele || (warn && Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y)) <= 10);
+      const sensed = (tele && !game.mindless(m)) || (warn && Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y)) <= 10);
       if (!seen && !sensed) continue;
       ctx.fillStyle = m.tame ? "#60ff80" : m.peaceful ? (m.shk ? "#ffd040" : "#60c0ff") : seen ? "#ff4040" : warn && !tele ? "#ff9040" : "#c060ff";
       ctx.fillRect(m.x * s, m.y * s, s, s);
