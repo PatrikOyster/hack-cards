@@ -158,6 +158,7 @@ export function installCommands(Game) {
         else says("Come in and look around!");
         return true;
       }
+      if (this.questTalk(m)) return true;
       if (m.priest) { says(`Pilgrim, a gift of ${400 * p.lvl} gold would please ${this.godName(L.temple?.align || this.char.align)}.`); return true; }
       if (n === "Oracle") { says(`For 50 gold I will share a saying; for ${500 + 50 * p.lvl}, a secret of the dungeon.`); return true; }
       const hungry = m.tame && this.turn > (m.hungryAt || 0), fed = m.tame && (m.hungryAt || 0) > this.turn + 1000, upset = m.tame && (m.conf > 0 || m.flee > 0 || m.trappedT > 0);

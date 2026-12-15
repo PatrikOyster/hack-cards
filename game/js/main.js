@@ -6,7 +6,6 @@ import { Bot } from "./bot.js";
 import { DIRS, DOOR, CORRIDOR } from "./dungeon.js";
 import { setupCreator } from "./creator.js";
 import { Sound, weaponKind, monsterSound } from "./audio.js";
-import { MAX_DEPTH } from "./data.js";
 
 const autoplay = new URLSearchParams(location.search).get("autoplay") === "1";
 if (autoplay) document.body.classList.add("autoplay");
@@ -43,6 +42,7 @@ const ui = new UI({
   drinkFountain: () => { if (canAct()) { game.act("quaffFountain"); after(); } },
   cast: (id) => { if (canAct()) castSpell(id); },
   sit: () => { if (canAct()) { game.act("sit"); after(); } },
+  offerCrown: () => { if (canAct()) { game.act("offerCrown"); after(); } },
   engrave: () => { if (canAct()) openEngrave(); },
   enhance: (name) => { if (!game.over) { game.enhance(name); after(); ui.renderJournal(game); } },
   donate: () => { if (canAct()) { game.act("donate"); after(); } },
@@ -65,7 +65,7 @@ let skipFly = null;
 const sound = new Sound();
 window.__sound = sound;
 function startSound() { if (!autoplay) { sound.start(); syncMusic(); } }
-function syncMusic() { sound.setDepth(game.depth, game.depth >= MAX_DEPTH); }
+function syncMusic() { sound.setDepth(game.depth, game.finalStretch()); }
 addEventListener("pointerdown", startSound, { capture: true });
 const soundBtn = document.getElementById("sound-btn");
 function toggleSound() { sound.setMuted(!sound.muted); soundBtn.classList.toggle("off", sound.muted); soundBtn.textContent = sound.muted ? "🔇" : "🔊"; }
@@ -559,6 +559,8 @@ function botTick() {
     after();
     return 0.25;
   }
+  // a bot that has wandered a level for far too long starts over, so the show goes on
+  if (bot.levelTurns > 3000) { restart(); return 0.5; }
   const a = bot.decide(game);
   if (a.kind === "use" || a.kind === "drop" || a.kind === "pick" || a.kind === "throw") {
     botPending = a; ui.hover = a.uid; ui.layout();

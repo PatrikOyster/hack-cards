@@ -29,12 +29,11 @@ export function weighted(list, w = (x) => x.prob ?? 1) {
 // at: [dice, sides] melee damage, fx: special behaviour.
 // The full list lives in monsters.js (after NetHack).
 export const MONSTERS = MONSTER_LIST;
-// The final guardian, met only on the last level.
+// The Hollow King: he waits at the top of his tower in the underworld, and does not stay dead.
 export const BOSS = {
-  n: "the Hollow King", b: "humanoid", c: 0x9aa0b0, s: 1.35, lv: 18, sp: 12, ac: -3, at: [3, 8],
-  fx: { robe: 0x201030, caster: true, skull: true, crown: true, regen: true, unique: true },
+  n: "Hollow King", b: "humanoid", c: 0x9aa0b0, s: 1.35, lv: 18, sp: 12, ac: -3, at: [3, 8],
+  fx: { robe: 0x201030, caster: true, skull: true, crown: true, regen: true, unique: true, fly: true },
 };
-export const MAX_DEPTH = 20;
 
 // ----------------------------------------------------------------- items ----
 // prob: relative chance within its category.
@@ -305,6 +304,11 @@ export const ITEMS = [
   { id: "saddle", cat: "tool", name: "saddle", shape: "saddle", prob: 5, cost: 150, dir: true },
   { id: "luckstone", cat: "tool", name: "luckstone", shape: "stone", prob: 0, cost: 60 },
   { id: "unicorn horn", cat: "tool", name: "unicorn horn", shape: "horn", prob: 0, cost: 100 },
+  // ---- the things of the rite (see realm.js): never random loot ----
+  { id: "wax candle", cat: "tool", name: "wax candle", shape: "candle", prob: 0, cost: 20, stack: true, wt: 2 },
+  { id: "silver bell", cat: "tool", name: "the Silver Bell", shape: "bell", prob: 0, cost: 5000, relic: true, wt: 10 },
+  { id: "candelabrum", cat: "tool", name: "the Candelabrum", shape: "candelabrum", prob: 0, cost: 5000, relic: true, wt: 10 },
+  { id: "book of the dead", cat: "tool", name: "the Book of the Dead", shape: "tome", prob: 0, cost: 10000, relic: true, wt: 20 },
   { id: "ember crown", cat: "goal", name: "the Ember Crown", prob: 0 },
 ];
 // containers: never random loot, placed by the level
@@ -742,6 +746,8 @@ export const TRAPS = [
   { id: "magic trap", min: 1, prob: 3, color: 0x60c0ff, desc: "Something unpredictable happens." },
   { id: "fire trap", min: 15, prob: 3, color: 0xff6020, desc: "A tower of flame erupts. Scrolls may burn." },
   { id: "land mine", min: 6, prob: 3, color: 0x7a7a6a, desc: "Explodes for heavy damage and wounds your legs." },
+  // never laid at random: the holes of the boulder halls
+  { id: "hole", min: 999, prob: 0, color: 0x101010, desc: "A hole in the floor. Push a boulder into it, or fall to the level below." },
 ];
 
 // Readable names for intrinsics (race, role, corpses).

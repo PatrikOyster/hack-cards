@@ -423,4 +423,47 @@ export const MONSTER_LIST = [
   { n: "chameleon", b: "lizard", c: 0x8a5a2a, s: 0.55, lv: 6, sp: 5, ac: 6, at: [4, 2] },
   { n: "crocodile", b: "lizard", c: 0x4a6a2a, s: 1.1, lv: 6, sp: 9, ac: 5, at: [1, 12] },
   { n: "salamander", b: "lizard", c: 0xe08020, s: 0.9, lv: 7, sp: 12, ac: -1, at: [2, 8], fx: { el: "fire", passive: "fire", sticky: true }, corpse: { gift: ["fireres", 0.53] } },
+
+  // ---- lords of the deep: one of each, put in their place by the level (realm.js) ----
+  // Their names are written so that "the ..." reads well in a message.
+  { n: "gorgon Medusa", b: "humanoid", c: 0x4a9a5a, s: 0.95, lv: 16, sp: 12, ac: 2, at: [2, 6], nogen: true, fx: { unique: true, gaze: "stone", poison: true, robe: 0x1f4a34, nocorpse: true }, corpse: { none: true } },
+  { n: "Gold Baron", b: "humanoid", c: 0xe0b040, s: 1.1, lv: 14, sp: 15, ac: 0, at: [4, 10], nogen: true, fx: { unique: true, weapon: true, crown: true, cape: 0x8a6a10 }, drops: { gold: [400, 900] } },
+  { cls: "undead", n: "Impaler", b: "humanoid", c: 0xe8e0f0, s: 1.05, lv: 15, sp: 18, ac: -3, at: [2, 10], nogen: true, fx: { unique: true, weapon: true, cape: 0x4a0010, drain: true, regen: true, undead: true, fly: true }, corpse: { none: true } },
+  { cls: "demon", n: "demon prince Orcus", b: "humanoid", c: 0x7a2a2a, s: 1.5, lv: 17, sp: 9, ac: -6, at: [3, 6], nogen: true, fx: { unique: true, weapon: true, caster: true, horns: true, wings: true, tail: true, fly: true, poison: true, nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "fly lord Baalzebub", b: "humanoid", c: 0x5a7a2a, s: 1.4, lv: 19, sp: 9, ac: -5, at: [2, 6], nogen: true, fx: { unique: true, caster: true, horns: true, wings: true, fly: true, poison: true, gaze: "stun", nocorpse: true }, corpse: { none: true } },
+  { cls: "demon", n: "archdevil Asmodeus", b: "humanoid", c: 0xb02030, s: 1.5, lv: 20, sp: 12, ac: -7, at: [4, 4], nogen: true, fx: { unique: true, weapon: true, caster: true, breath: "cold", el: "cold", horns: true, tail: true, nocorpse: true }, corpse: { none: true } },
+  { n: "high priest", b: "humanoid", c: 0xf0f0f0, s: 1.0, lv: 16, sp: 15, ac: 7, at: [4, 10], nogen: true, fx: { unique: true, weapon: true, caster: true, cape: 0xf0e8d0 } },
+  { n: "Rider of Death", b: "humanoid", c: 0x30303a, s: 1.3, lv: 20, sp: 12, ac: -5, at: [8, 8], nogen: true, fx: { unique: true, rider: true, drain: true, skull: true, robe: 0x101014, fly: true, regen: true, nocorpse: true }, corpse: { none: true } },
+  { n: "Rider of Pestilence", b: "humanoid", c: 0x8a9a40, s: 1.3, lv: 20, sp: 12, ac: -5, at: [8, 8], nogen: true, fx: { unique: true, rider: true, disease: true, robe: 0x4a5a18, fly: true, regen: true, nocorpse: true }, corpse: { none: true } },
+  { n: "Rider of Famine", b: "humanoid", c: 0xb0a890, s: 1.3, lv: 20, sp: 12, ac: -5, at: [8, 8], nogen: true, fx: { unique: true, rider: true, famine: true, wrapped: true, fly: true, regen: true, nocorpse: true }, corpse: { none: true } },
 ];
+
+// ---- the quest: every role has a home, an elder who sends you out, and a foe at the end ----
+// (Places and people of this game's own; the shape of the quest is NetHack's.)
+export const QUESTS = {
+  barbarian:    { home: "the Winter Camp",    leader: "Clan Mother",        guard: "clansman",      nemesis: "Bone Chieftain", goal: "the Chieftain's Barrow", foes: ["ogre", "ogre lord", "rock troll"] },
+  valkyrie:     { home: "the Mead Hall",      leader: "Shield-Mother",      guard: "shield-maiden", nemesis: "Frost Jarl",     goal: "the Jarl's Glacier",     foes: ["frost giant", "winter wolf", "fire giant"] },
+  samurai:      { home: "the Mountain Keep",  leader: "Old Daimyo",         guard: "retainer",      nemesis: "Usurper",        goal: "the Usurper's Hall",     foes: ["soldier", "sergeant", "wolf"] },
+  rogue:        { home: "the Thieves' Den",   leader: "Guildmistress",      guard: "cutpurse",      nemesis: "Informer",       goal: "the Informer's Vault",   foes: ["leprechaun", "soldier", "water nymph"] },
+  wizard:       { home: "the Tower School",   leader: "Archmage",           guard: "apprentice",    nemesis: "Renegade",       goal: "the Renegade's Cellar",  foes: ["xan", "gargoyle", "stone golem"] },
+  priest:       { home: "the Cloister",       leader: "Abbess",             guard: "acolyte",       nemesis: "Heresiarch",     goal: "the Black Chapel",       foes: ["human zombie", "human mummy", "wraith"] },
+  healer:       { home: "the Hospice",        leader: "Old Physician",      guard: "orderly",       nemesis: "Plague Doctor",  goal: "the Plague Pit",         foes: ["giant spider", "cobra", "green slime"] },
+  ranger:       { home: "the Greenhold",      leader: "Warden of the Wood", guard: "forester",      nemesis: "Poacher King",   goal: "the Poacher's Lodge",    foes: ["forest centaur", "scorpion", "owlbear"] },
+  archeologist: { home: "the Dig Camp",       leader: "Curator",            guard: "student",       nemesis: "Tomb Warden",    goal: "the Sealed Tomb",        foes: ["human mummy", "kobold mummy", "python"] },
+};
+for (const q of Object.values(QUESTS)) {
+  MONSTER_LIST.push(
+    { n: q.leader, b: "humanoid", c: 0xe8dcc0, s: 0.95, lv: 16, sp: 12, ac: 0, at: [4, 8], nogen: true, fx: { unique: true, weapon: true, cape: 0x6a4a8a, nocorpse: true }, corpse: { none: true } },
+    { n: q.guard, b: "humanoid", c: 0xc8b090, s: 0.85, lv: 8, sp: 12, ac: 6, at: [2, 6], nogen: true, fx: { weapon: true } },
+    { n: q.nemesis, b: "humanoid", c: 0x8a4a6a, s: 1.15, lv: 17, sp: 12, ac: -2, at: [3, 8], nogen: true, fx: { unique: true, weapon: true, caster: true, cape: 0x30102a, regen: true, nocorpse: true }, corpse: { none: true } },
+  );
+}
+
+// How each kind gets about where there is water: things of the sea never leave it, swimmers
+// cross it. (Flyers are marked fly in the list above.)
+const SEA = ["jellyfish", "piranha", "giant eel", "shark", "electric eel", "kraken"];
+const SWIM = ["crocodile", "baby crocodile", "water moccasin", "water troll", "water nymph", "water elemental", "gorgon Medusa", "salamander"];
+for (const m of MONSTER_LIST) {
+  if (SEA.includes(m.n)) (m.fx ||= {}).sea = true;
+  if (SWIM.includes(m.n)) (m.fx ||= {}).swim = true;
+}

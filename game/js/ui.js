@@ -1,7 +1,7 @@
 // DOM interface: the backpack list, equipment panel, HUD, messages, minimap, overlays.
 import { itemIcon } from "./view.js";
-import { SPELL_TEXT, CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH, RACES, ROLES, INTRINSICS, TRAPS, ITEMS, ATTRS, LEVEL_INTR } from "./data.js";
-import { WALL, STAIRS, UPSTAIRS, DOOR, CORRIDOR } from "./dungeon.js";
+import { SPELL_TEXT, CATEGORY_LABEL, XP_LEVELS, RACES, ROLES, INTRINSICS, TRAPS, ITEMS, ATTRS, LEVEL_INTR } from "./data.js";
+import { WALL, STAIRS, UPSTAIRS, DOOR, CORRIDOR, WATER, LAVA, TREE, BARS, ICE, BRIDGE } from "./dungeon.js";
 import { MAX_INV } from "./game.js";
 
 const CAT_ORDER = ["goal", "weapon", "armor", "ring", "amulet", "wand", "potion", "scroll", "spellbook", "tool", "food"];
@@ -221,6 +221,7 @@ export class UI {
     };
     if (eng) talk(eng.type === "dust" ? "Written in the dust" : eng.type === "burn" ? "Burned into the floor" : "Engraved in the floor", `"${eng.text}"`, [["Write", 0, () => this.h.engrave()]]);
     if (thr) talk("Opulent throne", "Sit on it, if you dare.", [["Sit", 0, () => this.h.sit()]]);
+    if (alt && game.hasCrown()) talk(`Altar of ${game.godName(alt.align)}`, alt.high ? "Lay the Ember Crown here, if this is your god." : "The Crown wants an altar far above.", [["Offer the Crown", 0, () => this.h.offerCrown()]]);
     if (temple) { const fee = 400 * game.p.lvl; talk(`Priest of ${game.godName(temple.align)}`, "A gift may win you protection.", [[`Give ${fee}`, fee, () => this.h.donate()]]); }
     if (oracle) { const big = 500 + 50 * game.p.lvl; talk("The Oracle", `A saying for 50 gold, a secret for ${big}.`, [["Saying", 50, () => this.h.consult(false)], ["Secret", big, () => this.h.consult(true)]]); }
     if (snk) {
@@ -450,7 +451,7 @@ export class UI {
     $("xp-fill").style.width = `${Math.min(100, ((p.xp - lo) / (hi - lo)) * 100)}%`;
     $("lvl").textContent = p.lvl;
     $("stat-ac").textContent = ac;
-    $("stat-depth").textContent = game.branch === "M" ? `Mines ${game.depth}` : `${game.depth}/${MAX_DEPTH}`;
+    $("stat-depth").textContent = game.placeLabel();
     $("stat-gold").textContent = p.gold;
     $("stat-turn").textContent = game.turn;
     // attributes: gold when raised by gear, red when below your best
@@ -517,9 +518,11 @@ export class UI {
       if (!L.seen[k]) continue;
       const t = L.tiles[k];
       if (t === WALL) continue;
-      ctx.fillStyle = L.thrones?.some((a) => a.x === x && a.y === y) ? "#f0c040" : L.sinks?.some((a) => a.x === x && a.y === y) ? "#c8d0dc" : L.graves?.some((a) => a.x === x && a.y === y) ? "#8a8690" : L.altars?.some((a) => a.x === x && a.y === y) ? "#f0e8ff" : L.fountains?.some((f) => f.x === x && f.y === y) ? "#4aa8ff" : t === STAIRS ? (L.branch && L.branch.x === x && L.branch.y === y ? "#ffe060" : "#ff9a40") : t === UPSTAIRS ? "#a0ff80" : t === DOOR ? "#b0702a" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
+      ctx.fillStyle = L.thrones?.some((a) => a.x === x && a.y === y) ? "#f0c040" : L.sinks?.some((a) => a.x === x && a.y === y) ? "#c8d0dc" : L.graves?.some((a) => a.x === x && a.y === y) ? "#8a8690" : L.altars?.some((a) => a.x === x && a.y === y) ? "#f0e8ff" : L.fountains?.some((f) => f.x === x && f.y === y) ? "#4aa8ff" : t === STAIRS ? (L.branch && L.branch.x === x && L.branch.y === y ? "#ffe060" : "#ff9a40") : t === UPSTAIRS ? "#a0ff80" : t === DOOR ? "#b0702a" : t === WATER ? "#2a5ab8" : t === LAVA ? "#e0501a" : t === ICE ? "#b8e0f0" : t === BRIDGE ? "#8a5a2a" : t === TREE ? "#2e6a34" : t === BARS ? "#7a8088" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
       ctx.fillRect(x * s, y * s, s, s);
     }
+    for (const b of L.boulders || []) if (L.seen[L.idx(b.x, b.y)]) { ctx.fillStyle = "#c8c0b4"; ctx.beginPath(); ctx.arc(b.x * s + s / 2, b.y * s + s / 2, s / 2, 0, 6.3); ctx.fill(); }
+    if (L.portal && L.seen[L.idx(L.portal.x, L.portal.y)]) { ctx.fillStyle = "#c090ff"; ctx.fillRect(L.portal.x * s, L.portal.y * s, s, s); }
     for (const it of L.items) if (it.seen && L.seen[L.idx(it.x, it.y)]) { ctx.fillStyle = it.item.def.cat === "goal" ? "#ff4020" : "#7ad0ff"; ctx.fillRect(it.x * s + 1, it.y * s + 1, 2, 2); }
     for (const t of L.traps || []) if (t.seen) { ctx.strokeStyle = "#ff50d0"; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(t.x * s, t.y * s); ctx.lineTo(t.x * s + s, t.y * s + s); ctx.moveTo(t.x * s + s, t.y * s); ctx.lineTo(t.x * s, t.y * s + s); ctx.stroke(); }
     for (const g of L.gold) if (L.seen[L.idx(g.x, g.y)]) { ctx.fillStyle = "#ffd040"; ctx.fillRect(g.x * s + 1, g.y * s + 1, 2, 2); }

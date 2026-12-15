@@ -2,10 +2,10 @@
 //
 // Storage can be missing (a sandboxed iframe, private browsing, a full disk): every access is
 // wrapped, and the game carries on without it.
-import { ITEMS, MONSTERS, BOSS, MAX_DEPTH, rn } from "./data.js";
+import { ITEMS, MONSTERS, BOSS, rn } from "./data.js";
 import { Level, FLOOR } from "./dungeon.js";
 
-const VERSION = 1;
+const VERSION = 2;   // 2: the dungeon below level 20, and its branches
 const SAVE = "hackcards.save", INFO = "hackcards.save.info", BONES = "hackcards.bones.";
 
 export const store = {
@@ -195,7 +195,7 @@ export function installSave(Game, { corpseDef, getUid, setUid }) {
     // 1 in 2 on levels 4-7, 2 in 3 on 8-11, 3 in 4 on 12-15... One bones file per level.
     leaveBones(force = false) {
       const p = this.p, L = this.level, d = this.depth, key = BONES + this.levelKey();
-      if ((this.branch === "D" && d >= MAX_DEPTH) || L.branch || L.monsters.some((m) => m.def === BOSS)) return false;
+      if (this.noBones() || L.branch || L.portal || L.monsters.some((m) => m.def === BOSS)) return false;
       if (!force && (rn(1 + (d >> 2)) === 0 || store.get(key))) return false;
       // work on a copy: the dead hero's last view of the level stays as it was
       const c = unpack(pack({ L, inv: this.inv }), corpseDef), B = c.L;
@@ -208,7 +208,7 @@ export function installSave(Game, { corpseDef, getUid, setUid }) {
       if (B.shop) { B.shop.angry = false; B.shop.greeted = false; }
       // everything the hero carried lies where they fell, four things in five cursed
       for (const it of c.inv) {
-        if (it.def.cat === "goal") continue;
+        if (it.def.cat === "goal" || it.def.relic) continue;
         it.worn = null; delete it.unpaid; delete it.invokeAt;
         if (rn(5)) it.buc = "c";
         it.bucKnown = false; it.enchKnown = false;
@@ -226,7 +226,7 @@ export function installSave(Game, { corpseDef, getUid, setUid }) {
       let data, L;
       try { data = JSON.parse(text); if (data.v !== VERSION) throw new Error("old bones"); L = unpack(data.L, corpseDef); } catch { store.del(key); return false; }
       // the dungeon is laid out anew each game: bones only fit a level of the same kind
-      if ((data.kind || "") !== (kind || "") || (branch === "D" && (depth === this.dungeon.minesEntry || depth >= MAX_DEPTH))) return false;
+      if ((data.kind || "") !== (kind || "") || this.noBones(branch, depth)) return false;
       store.del(key);
       let uid = getUid();
       for (const o of withUids(L)) o.uid = uid++;
