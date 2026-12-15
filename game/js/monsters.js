@@ -461,6 +461,17 @@ for (const q of Object.values(QUESTS)) {
 
 // How each kind gets about where there is water: things of the sea never leave it, swimmers
 // cross it. (Flyers are marked fly in the list above.)
+// NetHack's M1_SEE_INVIS: these see you when you are invisible. Everything else has to guess.
+const SEE_INVIS = ["mind flayer", "master mind flayer", "black light", "Aleax", "Angel", "ki-rin", "Archon", "stalker", "sasquatch",
+  "woodland-elf", "green-elf", "grey-elf", "elf-lord", "Elvenking", "shade", "marilith", "ice devil", "pit fiend", "balrog",
+  "Juiblex", "Yeenoghu", "Orcus", "Geryon", "Dispater", "Baalzebub", "Asmodeus", "Demogorgon",
+  "demon prince Orcus", "fly lord Baalzebub", "archdevil Asmodeus", "high priest", "Gold Baron",
+  "Rider of Death", "Rider of Pestilence", "Rider of Famine"];
+for (const m of MONSTER_LIST) {
+  const adultDragon = m.cls === "dragon" && !/^baby /.test(m.n);
+  const questChief = Object.values(QUESTS).some((q) => q.leader === m.n || q.nemesis === m.n);
+  if (SEE_INVIS.includes(m.n) || adultDragon || questChief) (m.fx ||= {}).seeinv = true;
+}
 const SEA = ["jellyfish", "piranha", "giant eel", "shark", "electric eel", "kraken"];
 const SWIM = ["crocodile", "baby crocodile", "water moccasin", "water troll", "water nymph", "water elemental", "gorgon Medusa", "salamander"];
 for (const m of MONSTER_LIST) {

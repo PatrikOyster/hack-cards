@@ -466,6 +466,13 @@ export class Game {
   cursedAt(x, y) { return this.level.itemsAt(x, y).some((f) => f.item.buc === "c"); }
   petCanCarry(m, it) { return it.buc !== "c" && !this.heavy(it) && it.def.cat !== "goal" && this.diet(m.def).carni + this.diet(m.def).herbi > 0; }
   petName(m) { return `your ${m.def.n}`; }
+  // What a look at a monster tells you (NetHack's ; command): what it is, and whether it is
+  // tame or peaceful. Hallucinating, you cannot trust your eyes.
+  describeMonster(m) {
+    if (this.p.tmp?.halluc > 0) return cap(pick(MONSTERS).n);
+    const who = m.shk ? `${m.shkName} the shopkeeper` : m.def.n;
+    return cap(`${m.tame ? "tame " : m.peaceful ? "peaceful " : ""}${who}`);
+  }
   // NetHack's dog_hunger(): 500 turns past hungry it weakens, 750 turns past it starves.
   petHunger(m) {
     const { carni, herbi } = this.diet(m.def);
@@ -510,7 +517,7 @@ export class Game {
         const it = m.carries; m.carries = null;
         // shop goods are free once they are carried out of the door (NetHack's way of shoplifting)
         const fi = { x: m.x, y: m.y, item: it, dropped: true };
-        if (m.carriesShop && this.shopAt(m.x, m.y) && this.shopkeeper()) fi.price = this.priceOf(it);
+        if (m.carriesShop && this.costlyAt(m.x, m.y) && this.shopkeeper()) fi.price = this.priceOf(it);
         m.carriesShop = false;
         L.items.push(fi);
         if (this.sees(m.x, m.y)) { fi.seen = true; this.msg(`${cap(this.petName(m))} drops ${this.itemName(it, true)}.`); }
@@ -1243,7 +1250,7 @@ export class Game {
       if (d.effect === "fumble") { this.identifyType(d.id); this.msg("You feel clumsy.", "bad"); }
       if (d.effect === "dunce") { this.identifyType(d.id); this.msg("You feel giddy.", "bad"); }
       if (d.effect === "telepathy") { this.identifyType(d.id); this.msg("You feel a strange mental acuity.", "good"); }
-      if (d.effect === "invis") { this.identifyType(d.id); this.msg("Suddenly you can't see yourself.", "good"); }
+      if (d.effect === "invis") { this.identifyType(d.id); this.msg(this.has("seeinv") ? "Suddenly you can see right through yourself." : "Suddenly you can't see yourself.", "good"); }
       if (d.effect === "magicres" || d.effect === "reflect" || d.effect === "stealth" || d.effect === "kick" || d.effect === "brilliance") this.identifyType(d.id);
       if (d.effect === "speed") { this.msg("You feel yourself speed up.", "good"); }
       if (d.effect === "levitation") { this.identifyType(d.id); this.msg("You start to float in the air!"); this.p.trapped = 0; }
@@ -1261,7 +1268,7 @@ export class Game {
     if (e === "hunger" && on) this.msg("You feel a little hollow inside.");
     if (e === "strength" && it.ench) { this.identifyType(it.def.id); it.enchKnown = true; this.msg(on ? (it.ench > 0 ? "You feel strong!" : "You feel weak!") : "You feel less strong."); }
     if (e === "levitation") { this.identifyType(it.def.id); this.msg(on ? "You start to float in the air!" : "You float gently to the floor.", on ? "good" : ""); this.p.trapped = 0; }
-    if (e === "invis") { this.identifyType(it.def.id); this.msg(on ? "Suddenly you can't see yourself." : "Your body seems to fade into view.", on ? "good" : ""); }
+    if (e === "invis") { this.identifyType(it.def.id); this.msg(on ? (this.has("seeinv") ? "Suddenly you can see right through yourself." : "Suddenly you can't see yourself.") : "Your body seems to fade into view.", on ? "good" : ""); }
     if (e === "aggravate" && on) this.msg("You feel uneasy.");
     if (e === "change" && on) {
       this.identifyType(it.def.id);
@@ -2014,12 +2021,17 @@ export class Game {
     return Math.max(1, Math.round(p));
   }
   shopAt(x, y) { const s = this.level.shop; return s && this.level.roomOf[this.level.idx(x, y)] === s.room ? s : null; }
+  // NetHack's costly_spot(): the shop floor, but not the shopkeeper's post just inside the door.
+  // Nothing dropped on that square is bought, sold or charged for.
+  costlyAt(x, y) { const s = this.shopAt(x, y); return s && !(s.home[0] === x && s.home[1] === y) ? s : null; }
   shopkeeper() { return this.level.monsters.find((m) => m.shk && m.hp > 0); }
+  // He cannot see you invisible, but he senses you, and keeps his door.
+  shopBars(m) { return !!m && m.shk && m.peaceful && !this.level.shop?.angry && this.has("invis"); }
   shopAngry(m) { return !m.peaceful || this.level.shop?.angry; }
   unpaid() { return this.inv.filter((i) => i.unpaid); }
   // Sell what you drop in a shop.
   sell(fi) {
-    const s = this.shopAt(fi.x, fi.y), m = this.shopkeeper();
+    const s = this.costlyAt(fi.x, fi.y), m = this.shopkeeper();
     if (!s || !m || !m.peaceful || s.dead) return;
     const it = fi.item;
     if (it.def.corpse || it.def.container || it.def.cat === "goal" || it.def.relic) { this.msg(`${m.shkName} seems uninterested.`); return; }
@@ -2075,9 +2087,16 @@ export class Game {
     const s = this.level.shop, p = this.p;
     if (!s || s.dead) return;
     const m = this.shopkeeper(), here = this.shopAt(p.x, p.y);
+    // NetHack's u_entered_shop(): told once each time you come to the door unseen
+    const atDoor = p.x === s.door[0] && p.y === s.door[1];
+    if (atDoor && !s.inside && this.shopBars(m) && !s.sensed) {
+      s.sensed = true;
+      this.msg(`${m.shkName} senses your presence. "Invisible customers are not welcome!"`);
+    } else if (!atDoor && !here) s.sensed = false;
     if (here && !s.inside) {
       s.inside = true;
-      if (m && m.peaceful) this.msg(`"Hello, ${this.char.name || "adventurer"}! Welcome to ${s.name}!" (Drop or toss things to ${m.shkName} to sell them; B buys, P pays.)`);
+      if (this.shopBars(m)) this.msg(`${m.shkName} senses your presence. "Invisible customers are not welcome!"`);
+      else if (m && m.peaceful) this.msg(`"Hello, ${this.char.name || "adventurer"}! Welcome to ${s.name}!" (Drop or toss things to ${m.shkName} to sell them; B buys, P pays.)`);
     } else if (!here && s.inside) {
       s.inside = false;
       const owed = this.unpaid();
@@ -2092,6 +2111,12 @@ export class Game {
   }
   swapWithShopkeeper(m) {
     const p = this.p;
+    if (this.shopBars(m)) {
+      this.msg(this.shopAt(p.x, p.y)
+        ? `${m.shkName} stands fast in the doorway. "Nobody leaves my shop unseen!" (Become visible first.)`
+        : `"Invisible customers are not welcome!" ${m.shkName} blocks the doorway.`);
+      return;
+    }
     if (this.unpaid().length && this.shopAt(p.x, p.y)) {
       const total = this.unpaid().reduce((a, i) => a + i.unpaid, 0);
       this.msg(`${m.shkName}: "Will you please pay the ${total} gold before leaving? (P)"`);
@@ -2110,15 +2135,16 @@ export class Game {
     // stand in front of the door when you carry unpaid goods, step aside otherwise
     const owes = this.unpaid().length && this.shopAt(p.x, p.y);
     const near = this.shopAt(p.x, p.y) || cheb(p.x, p.y, ...s.door) <= 2;
-    const want = owes ? s.home : near ? s.aside : s.home;
+    const bars = this.shopBars(m);
+    const want = owes || bars ? s.home : near ? s.aside : s.home;
     // when you hang back, the shopkeeper does not stand where you could shoot or zap him
     // he can only dodge what he sees: invisible, you can sneak into a line with him
     const seesYou = !this.has("invis") || m.def.fx?.seeinv;
-    if (!owes && !seesYou) return;
+    if (!owes && !seesYou && !bars) return;
     // NetHack's shk_move(): with a bill he keeps his post by the door, but while you stand more
     // than two squares from it (distu > 8) he still steps out of your line of fire, staying close
     const hx = p.x - s.home[0], hy = p.y - s.home[1], far = hx * hx + hy * hy > 8;
-    if ((!owes || (far && seesYou)) && cheb(m.x, m.y, p.x, p.y) > 2) {
+    if (!bars && (!owes || (far && seesYou)) && cheb(m.x, m.y, p.x, p.y) > 2) {
       const exposed = (x, y) => { const dx = x - p.x, dy = y - p.y; return (dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy)) && this.clearLine(p.x, p.y, x, y); };
       const opts = [[m.x, m.y], ...DIR8.map(([dx, dy]) => [m.x + dx, m.y + dy]).filter(([nx, ny]) => this.level.canStep(m.x, m.y, nx - m.x, ny - m.y) && !this.occupied(nx, ny) && this.shopAt(nx, ny) && cheb(nx, ny, p.x, p.y) > 1)];
       const score = ([x, y]) => (exposed(x, y) ? 100 : 0) + cheb(x, y, ...want) + (x === m.x && y === m.y ? -0.5 : 0);
@@ -3826,7 +3852,7 @@ export class Game {
     const acv = ac >= 0 ? ac : -rnd(-ac);
     let tmp = acv + 10 + d.lv;
     if (this.has("displace")) tmp -= 3;
-    if (this.has("invis") && !this.mfx(m).seeinv) tmp -= 3;
+    if (this.has("invis") && !this.mfx(m).seeinv) tmp -= 2;   // NetHack: -2 against what it cannot see
     if (p.para > 0) tmp += 4;
     if (tmp <= rnd(20)) { this.msg(`The ${d.n} misses.`); this.emit({ t: "miss", who: "P" }); return; }
     let dmg = d.at[0] ? dice(...d.at) : 0;
@@ -4017,15 +4043,36 @@ export class Game {
     if (dist <= 2 && this.scaryAt(p.x, p.y) && !this.fearless(m)) { m.flee = Math.max(m.flee, 2 + rn(3)); this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]); return; }
     // Elbereth: it will not strike you in melee, and runs
     if (dist === 1 && (d.at[0] || fx.sticky) && this.elberethScares(m)) { this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]); return; }
-    const adjacent = dist === 1 && (!(m.blindT > 0) || rand() < 0.5) && L.canStep(m.x, m.y, Math.sign(p.x - m.x), Math.sign(p.y - m.y), false, FLYING);
+    // NetHack's set_apparxy(): a monster that cannot see you invisible knows only roughly where
+    // you are. One time in three it has you; otherwise it picks a square within one of you.
+    let ax = p.x, ay = p.y;
+    if (this.has("invis") && !fx.seeinv && rn(3)) {
+      for (let n = 0; n < 20; n++) {
+        const gx = p.x - 1 + rn(3), gy = p.y - 1 + rn(3);
+        if ((gx === m.x && gy === m.y) || (L.in(gx, gy) && L.pass(gx, gy, FLYING) && !L.closedDoor(gx, gy))) { ax = gx; ay = gy; break; }
+      }
+    }
+    const found = ax === p.x && ay === p.y;
+    if (!found && cheb(m.x, m.y, ax, ay) <= 1 && (d.at[0] || fx.sticky)) {
+      // wildmiss(): it strikes where it thinks you are
+      m.faced = ax === m.x && ay === m.y ? m.faced : [ax - m.x, ay - m.y];
+      if (this.sees(m.x, m.y)) {
+        this.emit({ t: "attack", who: m.uid, to: [ax, ay], n: d.n });
+        this.msg(pick([`The ${d.n} swings wildly and misses!`, `The ${d.n} attacks a spot beside you.`, `The ${d.n} strikes at ${L.tile(ax, ay) === WATER ? "empty water" : "thin air"}!`]));
+      }
+      return;
+    }
+    const adjacent = found && dist === 1 && (!(m.blindT > 0) || rand() < 0.5) && L.canStep(m.x, m.y, Math.sign(p.x - m.x), Math.sign(p.y - m.y), false, FLYING);
     if (adjacent && (d.at[0] || fx.sticky)) {
       if (fx.erratic && rand() < 0.3) { this.stepMonster(m, () => rand()); return; }
       m.faced = [p.x - m.x, p.y - m.y];
       this.monsterHits(m);
       return;
     }
-    // breath weapons and spells along a line
-    const ldx = p.x - m.x, ldy = p.y - m.y;
+    // it gropes towards the square it has in mind
+    if (!found && dist <= 2 && m.aware) { this.stepMonster(m, (nx, ny) => -cheb(nx, ny, ax, ay) + rand() * 0.1); return; }
+    // breath weapons and spells along a line (aimed at where it thinks you are)
+    const ldx = ax - m.x, ldy = ay - m.y;
     const lined = (ldx === 0 || ldy === 0 || Math.abs(ldx) === Math.abs(ldy)) && dist <= 7 && dist > 1;
     if (sees && lined && (fx.breath || fx.caster) && rand() < 0.35) {
       const dir = [Math.sign(ldx), Math.sign(ldy)];

@@ -472,7 +472,7 @@ export class UI {
     if (p.steed) chips.push([`Riding a ${p.steed.def.n}`, "ok"]);
     if (p.spellProt > 0) chips.push([`Haze ${p.spellProt}`, "ok"]);
     if (!game.over && game.elberethAt(p.x, p.y)) chips.push(["Elbereth", "ok"]);
-    if (p.tmp?.invis) chips.push(["Invisible", "ok"]);
+    if (game.has("invis")) chips.push(["Invisible", "ok"]);
     if (p.para) chips.push(["Can't move", "bad"]);
     if (p.held) chips.push(["Stuck", "bad"]);
     if (p.strangle) chips.push([`Choking ${p.strangle}`, "bad"]);

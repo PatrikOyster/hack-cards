@@ -32,7 +32,7 @@ export const MONSTERS = MONSTER_LIST;
 // The Hollow King: he waits at the top of his tower in the underworld, and does not stay dead.
 export const BOSS = {
   n: "Hollow King", b: "humanoid", c: 0x9aa0b0, s: 1.35, lv: 18, sp: 12, ac: -3, at: [3, 8],
-  fx: { robe: 0x201030, caster: true, skull: true, crown: true, regen: true, unique: true, fly: true },
+  fx: { robe: 0x201030, caster: true, skull: true, crown: true, regen: true, unique: true, fly: true, seeinv: true },
 };
 
 // ----------------------------------------------------------------- items ----
