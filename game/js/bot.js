@@ -87,7 +87,7 @@ export class Bot {
         if (fx.tainted || fx.acid || fx.stone || /zombie|mummy|trice/.test(it.def.corpse.n) || game.freshness(it) !== "fresh" || (fx.poison && !game.poisonRes())) return false;
         return p.nutrition < 1300 || (fx.gift && p.nutrition < 1700);
       });
-      if (c) return { kind: "eatFloor" };
+      if (c && !game.has("levitation")) return { kind: "eatFloor" };
     }
     if (["Hungry", "Weak", "Fainting"].includes(game.nutritionState())) {
       const food = find((i) => i.def.cat === "food" && !(i.def.corpse && game.freshness(i) !== "fresh"));
@@ -166,9 +166,9 @@ export class Bot {
     if (boxHere && !visible.length && !game.has("levitation")) { boxHere.item.forceTries = (boxHere.item.forceTries || 0) + (boxHere.item.locked ? 0 : 0.5); return { kind: "openBox" }; }
 
     // stairs
-    const onStairs = L.tile(p.x, p.y) === STAIRS;
+    const onStairs = L.tile(p.x, p.y) === STAIRS && !(L.branch && L.branch.x === p.x && L.branch.y === p.y); // the bot keeps to the main dungeon
     const explored = this.frontier(game).length === 0;
-    if (onStairs && (explored || this.levelTurns > 350 || p.hp > p.maxhp * 0.7 && this.levelTurns > 200)) return { kind: "descend" };
+    if (onStairs && !game.has("levitation") && (explored || this.levelTurns > 350 || p.hp > p.maxhp * 0.7 && this.levelTurns > 200)) return { kind: "descend" };
 
     // where to go
     const goals = [];

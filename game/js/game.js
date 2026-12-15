@@ -1,7 +1,7 @@
 // Game rules: the hero, monsters, items, turns. No rendering here: the view
 // reads the state and plays the one-shot effects queued in `game.fx`.
 import {
-  ALIGNS, ROLE_ALIGN, RACE_ALIGN, GODS, EPITAPHS, RACES, ROLES, DEATH_DROPS, TRAPS, CORPSE_FX, GIFT_TEXT, LEVEL_INTR, LEVEL_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
+  ALIGNS, ROLE_ALIGN, RACE_ALIGN, GODS, EPITAPHS, ORACLES, RACES, ROLES, DEATH_DROPS, TRAPS, CORPSE_FX, GIFT_TEXT, LEVEL_INTR, LEVEL_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
   makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle, ATTRS, ARTIFACTS,
 } from "./data.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
@@ -159,6 +159,11 @@ export class Game {
     this.p.attrCap = Object.fromEntries(ATTRS.map(([k], i) => [k, race.max?.[i] ?? 18]));
     this.depth = 1;
     this.levels = {}; this.level = null;
+    // NetHack's dungeon: the Gnomish Mines branch off level 2-4 and run eight levels down, with
+    // Minetown three or four levels in; the Oracle lives on level 5-9; the Big Room (2 games in 5) on 10-12.
+    const entry = 2 + rn(3);
+    this.dungeon = { minesEntry: entry, minetown: entry + 3 + rn(2), minesEnd: entry + 8, oracle: 5 + rn(5), bigroom: rn(5) < 2 ? 10 + rn(3) : 0 };
+    this.branch = "D";
     this.newLevel(1);
     this.p.lvIntr = {};
     this.levelIntrinsics(1, false);
@@ -193,34 +198,68 @@ export class Game {
   emit(e) { this.fx.push(e); }
 
   // ------------------------------------------------------------ levels ----
+  // ---- branches: "D" is the main dungeon, "M" the Gnomish Mines ----
+  levelKey(branch = this.branch, depth = this.depth) { return branch + depth; }
+  levelKind(branch, depth) {
+    const d = this.dungeon;
+    if (branch === "M") return depth === d.minetown ? "minetown" : depth === d.minesEnd ? "minesend" : "mines";
+    return depth === d.oracle ? "oracle" : depth === d.bigroom ? "bigroom" : "";
+  }
+  // The deepest level of the branch you are in.
+  bottom(branch = this.branch) { return branch === "M" ? this.dungeon.minesEnd : MAX_DEPTH; }
+  where(depth = this.depth, branch = this.branch) { return branch === "M" ? `level ${depth} of the Gnomish Mines` : `dungeon level ${depth}`; }
+
   // Levels you leave are kept, so you can climb back to them. how: "down" (stairs down:
-  // arrive on the stairs up), "up" (arrive on the stairs down), "fall" (anywhere).
-  newLevel(depth, how = "down") {
+  // arrive on the stairs up), "up" (arrive on the stairs down), "branch" (arrive on the
+  // stairs to the Mines), "fall" (anywhere).
+  newLevel(depth, how = "down", branch = this.branch) {
+    if (branch === "M" && depth <= this.dungeon.minesEntry) { branch = "D"; if (how === "up") how = "branch"; } // out through the top of the Mines
     const followers = this.level && how !== "fall" ? this.level.monsters.filter((m) => m.tame && m.hp > 0 && cheb(m.x, m.y, this.p.x, this.p.y) <= 1 && !m.trappedT) : [];
     if (this.level) this.level.monsters = this.level.monsters.filter((m) => !followers.includes(m));
     this.bringPets = followers;
-    if (this.level) this.levels[this.depth] = this.level;
-    const from = this.depth;
-    this.depth = depth;
+    if (this.level) this.levels[this.levelKey()] = this.level;
+    const from = this.depth, fromBranch = this.branch;
+    this.depth = depth; this.branch = branch;
     this.maxDepth = Math.max(this.maxDepth, depth);
     this.p.held = null; this.p.trapped = 0;
-    const old = this.levels[depth];
+    const old = this.levels[this.levelKey()];
     if (old) {
       const L = this.level = old;
-      const at = how === "up" && L.tile(...L.stairs) === STAIRS ? L.stairs : how === "down" ? L.upstairs : L.randomFloor((x, y) => !L.monsterAt(x, y));
+      const at = how === "branch" && L.branch ? [L.branch.x, L.branch.y] : how === "up" && L.tile(...L.stairs) === STAIRS ? L.stairs : how === "down" ? L.upstairs : L.randomFloor((x, y) => !L.monsterAt(x, y));
       [this.p.x, this.p.y] = at;
       // whoever stands on the stairs steps aside
       const m = L.monsterAt(...at);
       if (m) { const free = DIR8.map(([dx, dy]) => [at[0] + dx, at[1] + dy]).find(([x, y]) => L.open(x, y) && !L.monsterAt(x, y)); if (free) [m.x, m.y] = free; else L.monsters = L.monsters.filter((o) => o !== m); }
-      this.msg(depth < from ? `You climb up to dungeon level ${depth}.` : `You are back on dungeon level ${depth}.`);
+      this.msg(depth < from ? `You climb up to ${this.where()}.` : `You are back on ${this.where()}.`);
+      this.p.inTemple = false;
       this.placePets();
       this.emit({ t: "level" });
       return;
     }
-    const L = this.level = new Level(depth);
-    L.traps = [];
-    [this.p.x, this.p.y] = how === "fall" ? L.randomFloor(() => true) : L.start;
-    const final = depth >= MAX_DEPTH;
+    const kind = this.levelKind(branch, depth);
+    const L = this.level = new Level(depth, kind);
+    L.traps = []; L.altars = []; L.fountains = []; L.sinks = []; L.graves = [];
+    this.p.inTemple = false;
+    // the level where the Mines branch off has a second staircase down
+    if (branch === "D" && depth === this.dungeon.minesEntry) {
+      const inside = (r, [x, y]) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
+      const rooms = L.rooms.filter((r) => !inside(r, L.start) && !inside(r, L.stairs));
+      const r = pick(rooms.length ? rooms : L.rooms);
+      for (let tries = 0; tries < 50 && !L.branch; tries++) {
+        const x = r.x + rn(r.w), y = r.y + rn(r.h);
+        if (L.tile(x, y) === FLOOR) { L.tiles[L.idx(x, y)] = STAIRS; L.branch = { x, y }; }
+      }
+    }
+    [this.p.x, this.p.y] = how === "fall" ? L.randomFloor(() => true) : how === "branch" && L.branch ? [L.branch.x, L.branch.y] : L.start;
+    const final = branch === "D" && depth >= MAX_DEPTH;
+    if (kind && kind !== "oracle") {
+      if (kind === "minetown") this.fillMinetown(); else if (kind === "bigroom") this.fillBigroom(); else this.fillMines(kind);
+      this.placePets();
+      this.msg(fromBranch !== "M" && branch === "M" ? "You climb down into the Gnomish Mines." : `You climb down to ${this.where()}.`);
+      this.emit({ t: "level" });
+      return;
+    }
+    const plainRooms = L.rooms.filter((r) => !r.special);
     if (final) {
       // no way further down: the Hollow King waits where the stairs would be
       L.tiles[L.idx(...L.stairs)] = FLOOR;
@@ -236,7 +275,7 @@ export class Game {
     // a 1/3 chance of a pile of gold; boxes are rare (about 2 levels in 5)
     const inRoom = (r) => [r.x + rn(r.w), r.y + rn(r.h)];
     const goldRooms = [];
-    for (const r of L.rooms) {
+    for (const r of plainRooms) {
       if (rand() < 1 / 3) { do { const [x, y] = inRoom(r); L.items.push({ x, y, item: this.randomItem() }); } while (rand() < 1 / 5); }
       if (rand() < 1 / 3) goldRooms.push(r);
       if (rand() < 1 / (L.rooms.length * 2.5)) { const [x, y] = inRoom(r); this.placeBox(x, y); }
@@ -248,9 +287,8 @@ export class Game {
     }
     this.placeTraps();
     if (!final && depth >= 2 && rand() < 0.6) this.makeShop();
-    L.altars = [];
-    const altarRooms = L.rooms.filter(() => rand() < 1 / 60);
-    if (depth > 8 && rand() < 0.2) altarRooms.push(pick(L.rooms));
+    const altarRooms = plainRooms.filter(() => rand() < 1 / 60);
+    if (depth > 8 && rand() < 0.2) altarRooms.push(pick(plainRooms));
     for (const r of new Set(altarRooms)) for (let tries = 0; tries < 10; tries++) {
       const [x, y] = inRoom(r);
       if (L.tile(x, y) !== FLOOR || this.trapAt(x, y) || L.itemsAt(x, y).length || this.shopAt(x, y) || this.occupied(x, y)) continue;
@@ -258,8 +296,7 @@ export class Game {
       break;
     }
     // NetHack's mklev: each room has a 1 in 10 chance of a fountain, 1 in 7 of them magic (none in shops)
-    L.fountains = [];
-    for (const r of L.rooms) {
+    for (const r of plainRooms) {
       if (rand() >= 0.1) continue;
       for (let tries = 0; tries < 10; tries++) {
         const [x, y] = inRoom(r);
@@ -269,7 +306,6 @@ export class Game {
       }
     }
     // NetHack's mklev: a sink in 1 room of 60; a grave in 1 of (80 - 2 x depth)
-    L.sinks = []; L.graves = [];
     const freeSpot = (r) => {
       for (let tries = 0; tries < 10; tries++) {
         const [x, y] = inRoom(r);
@@ -277,12 +313,13 @@ export class Game {
       }
       return null;
     };
-    for (const r of L.rooms) {
+    for (const r of plainRooms) {
       if (rn(60) === 0) { const s = freeSpot(r); if (s) L.sinks.push({ x: s[0], y: s[1] }); }
       if (rn(Math.max(2, 80 - depth * 2)) === 0) { const s = freeSpot(r); if (s) this.makeGrave(...s); }
     }
+    if (kind === "oracle") this.fillOracle();
     this.placePets();
-    if (depth > 1) this.msg(final ? `You reach the bottom of the dungeon (level ${depth}). Something ancient stirs.` : `You climb down to dungeon level ${depth}.`, final ? "bad" : "");
+    if (depth > 1) this.msg(final ? `You reach the bottom of the dungeon (level ${depth}). Something ancient stirs.` : `You climb down to ${this.where()}.`, final ? "bad" : "");
     this.emit({ t: "level" });
   }
 
@@ -543,14 +580,138 @@ export class Game {
     }
     const m = this.spawnMonster(def, ...pos);
     if (atStart && rand() < 0.35) m.asleep = true;
+    if (this.peaceMinded(def)) m.peaceful = true;
     const group = def.fx?.group;
     if (group && !near) {
       for (let i = 1; i < rnd(group); i++) {
         const free = DIR8.map(([dx, dy]) => [pos[0] + dx, pos[1] + dy]).filter(([x, y]) => L.open(x, y) && !this.occupied(x, y));
-        if (free.length) { const g = this.spawnMonster(def, ...pick(free)); g.asleep = m.asleep; }
+        if (free.length) { const g = this.spawnMonster(def, ...pick(free)); g.asleep = m.asleep; g.peaceful = m.peaceful; }
       }
     }
     return m;
+  }
+
+  // ---- the Gnomish Mines, Minetown, the Oracle and the Big Room ----
+  // NetHack's alignment of the folk of the Mines: gnomes neutral, dwarves and hobbits lawful, orcs chaotic.
+  static MALIGN = { gnome: 0, "gnome lord": 0, "gnome king": 0, "gnomish wizard": 0, dwarf: 4, "dwarf lord": 5, "dwarf king": 6, hobbit: 6, "hill orc": -4, "Mordor orc": -5, "Uruk-hai": -3 };
+  // NetHack's peace_minded(): your own kind is friendly, your race's foes never are, and those
+  // who share your alignment usually leave you be.
+  peaceMinded(def) {
+    const al = Game.MALIGN[def.n], race = this.char.race;
+    if (al === undefined) return false;
+    const smallFolk = /^gnom|^dwarf/.test(def.n), orc = def.cls === "orc";
+    if ((race === "dwarf" || race === "gnome") && smallFolk) return true;
+    if (orc && (race === "elf" || race === "dwarf")) return false;
+    if (race === "orc" && /^dwarf/.test(def.n)) return false;
+    if (Math.sign(al) !== { lawful: 1, neutral: 0, chaotic: -1 }[this.char.align]) return false;
+    return rn(16) !== 0 && rn(2 + Math.abs(al)) !== 0;
+  }
+  // A free spot in the cave (or in the big room).
+  caveSpot(pred = () => true) {
+    const L = this.level;
+    return L.randomFloor((x, y) => !this.occupied(x, y) && !this.trapAt(x, y) && !this.featureAt(x, y) && cheb(x, y, ...L.start) > 2 && !(L.branch && L.branch.x === x && L.branch.y === y) && pred(x, y));
+  }
+  denizen(name, spot, peaceful) {
+    const def = MONSTERS.find((m) => m.n === name);
+    if (!def || this.genocided.has(name)) return null;
+    const m = this.spawnMonster(def, ...spot);
+    m.peaceful = peaceful ?? this.peaceMinded(def);
+    if (rand() < 0.3) m.asleep = true;
+    return m;
+  }
+  // NetHack's minefill.des: gnomes, dwarves, a hobbit and an orc; a few things and traps.
+  // (NetHack strews gems about; this game has none, so there is gold instead.)
+  fillMines(kind) {
+    const L = this.level, depth = this.depth, end = kind === "minesend";
+    L.rooms[0].lit = !end && rnd(1 + depth) < 11 && rn(77) !== 0; // mkmap: lit down to level 9, then less and less often; Mines' End is dark
+    const folk = [["gnome", 7], ["gnome lord", 2], ["dwarf", 2], ["hobbit", 1], ["hill orc", 1], [pick(["gnome", "gnome lord", depth > 6 ? "gnome king" : "gnome"]), 1], [pick(["dwarf", "hobbit", depth > 5 ? "dwarf lord" : "dwarf"]), 2]];
+    for (const [n, c] of folk) for (let i = 0; i < c; i++) this.denizen(n, this.caveSpot());
+    for (let i = 0; i < 2; i++) { const [x, y] = this.caveSpot(); L.items.push({ x, y, item: this.makeItem(weighted(ITEMS.filter((d) => d.cat === "tool" && d.prob > 0))) }); }
+    for (let i = 0; i < 3; i++) { const [x, y] = this.caveSpot(); L.items.push({ x, y, item: this.randomItem() }); }
+    for (let i = 0; i < 4; i++) { const [x, y] = this.caveSpot(); L.gold.push({ x, y, amount: dice(depth + 2, 25) }); }
+    const pool = TRAPS.filter((t) => t.min <= depth && !(t.id === "trap door" && depth >= this.bottom()));
+    for (let i = 0; i < 6; i++) { const [x, y] = this.caveSpot((tx, ty) => !L.itemsAt(tx, ty).length); L.traps.push({ x, y, kind: pick(pool).id, seen: false }); }
+    if (end) {
+      // Mines' End: the luckstone lies at the far end of the cave, with a hoard around it
+      const [x, y] = L.stairs;
+      L.items.push({ x, y, item: this.makeItem(ITEM["luckstone"], { buc: "u" }) });
+      for (let i = 0; i < 4; i++) { const s = DIR8.map(([dx, dy]) => [x + dx, y + dy]).filter(([tx, ty]) => L.tile(tx, ty) === FLOOR); if (s.length) { const [tx, ty] = pick(s); L.items.push({ x: tx, y: ty, item: this.randomItem() }); } }
+      L.gold.push({ x, y, amount: dice(depth + 4, 40) });
+      for (let i = 0; i < 4; i++) this.denizen(pick(["dwarf lord", "gnome king", "dwarf"]), this.caveSpot());
+    }
+  }
+  // Minetown: a temple with its priest, a shop, fountains, the Watch and peaceful townsfolk.
+  fillMinetown() {
+    const L = this.level, T = L.town;
+    const temple = L.rooms.find((r) => r.special === "temple");
+    const ax = temple.x + (temple.w >> 1), ay = temple.y + (temple.h >> 1), align = pick(ALIGNS);
+    L.altars.push({ x: ax, y: ay, align });
+    L.temple = { room: temple.id, align };
+    const priest = this.spawnMonster(MONSTERS.find((m) => m.n === "priest"), ax + 1, ay);
+    priest.peaceful = true; priest.priest = true;
+    this.makeShop((r) => r.special === "house" && r.w >= 3 && r.h >= 3);
+    const street = (x, y) => L.roomOf[L.idx(x, y)] === 0 && x >= T.x && y >= T.y && x < T.x + T.w && y < T.y + T.h && !DIR8.some(([dx, dy]) => L.tile(x + dx, y + dy) === DOOR);
+    for (let i = 0; i < 2; i++) { const [x, y] = this.caveSpot(street); L.fountains.push({ x, y, magic: rn(7) === 0 }); }
+    for (const [n, c] of [["watchman", 4], ["watch captain", 1]]) for (let i = 0; i < c; i++) { const m = this.denizen(n, this.caveSpot(street), true); if (m) { m.watch = true; m.asleep = false; } }
+    for (const [n, c] of [["gnome", 7], ["gnome lord", 2], ["dwarf", 2], ["dwarf lord", 1], ["hobbit", 2]]) for (let i = 0; i < c; i++) this.denizen(n, this.caveSpot(street), true);
+    const houses = L.rooms.filter((r) => r.special === "house" && r.id !== L.shop?.room);
+    for (const r of houses) if (rn(2)) { const x = r.x + rn(r.w), y = r.y + rn(r.h); L.items.push({ x, y, item: this.randomItem() }); }
+  }
+  // NetHack's bigrm: a hall full of monsters and things.
+  fillBigroom() {
+    const L = this.level;
+    for (let i = 0; i < 28; i++) this.spawnRandomMonster(true);
+    for (let i = 0; i < 15; i++) { const [x, y] = this.caveSpot(); L.items.push({ x, y, item: this.randomItem() }); }
+    const pool = TRAPS.filter((t) => t.min <= this.depth);
+    for (let i = 0; i < 6; i++) { const [x, y] = this.caveSpot((tx, ty) => !L.itemsAt(tx, ty).length); L.traps.push({ x, y, kind: pick(pool).id, seen: false }); }
+  }
+  // Delphi: the Oracle in the middle, a fountain in each corner of her chamber.
+  fillOracle() {
+    const L = this.level, special = (x, y) => { const r = L.rooms[L.roomAt(x, y)]; return r && r.special; };
+    L.monsters = L.monsters.filter((m) => m.tame || !special(m.x, m.y));
+    L.items = L.items.filter((f) => !special(f.x, f.y));
+    for (const [x, y] of L.fountainSpots) L.fountains.push({ x, y, magic: false });
+    const o = this.spawnMonster(MONSTERS.find((m) => m.n === "Oracle"), ...L.centre);
+    o.peaceful = true; o.stay = true; o.oracle = true;
+  }
+  // ---- the temple priest (NetHack's priest_talk) ----
+  inTemple() {
+    const L = this.level, t = L.temple;
+    if (!t || L.roomOf[L.idx(this.p.x, this.p.y)] !== t.room) return null;
+    return L.monsters.some((m) => m.priest && m.hp > 0 && m.peaceful) ? t : null;
+  }
+  // Give the priest 400 gold for each of your levels: usually he rewards you with protection.
+  donate() {
+    const p = this.p, t = this.inTemple(), offer = 400 * p.lvl;
+    if (!t) return false;
+    if (p.gold < offer) { this.msg(`"Cheapskate." (The priest expects ${offer} gold.)`); return false; }
+    p.gold -= offer; this.emit({ t: "gold", amount: -offer });
+    p.ublessed ||= 0;
+    if (p.ublessed < 20 && (p.ublessed < 9 || !rn(p.ublessed))) {
+      this.msg('"Thou hast been rewarded for thy devotion."', "good");
+      p.ublessed = p.ublessed ? p.ublessed + 1 : 2 + rn(3);
+      this.msg("You feel more protected.", "good");
+    } else this.msg('"Thy selfless generosity is deeply appreciated."');
+    return true;
+  }
+  // ---- the Oracle (NetHack's doconsult) ----
+  oracleNear() { const p = this.p; return this.level.monsters.find((m) => m.oracle && m.hp > 0 && m.peaceful && cheb(m.x, m.y, p.x, p.y) <= 2); }
+  consult(major) {
+    const p = this.p, o = this.oracleNear();
+    if (!o) return false;
+    const cost = major ? 500 + 50 * p.lvl : 50;
+    if (p.gold < cost) { this.msg(p.gold ? '"You don\'t even have enough money for that!"' : "You have no money."); return false; }
+    p.gold -= cost; this.emit({ t: "gold", amount: -cost });
+    if (major) {
+      this.msg("The Oracle meditates for a moment and then intones:");
+      this.msg(`"${pick(ORACLES)}"`, "good");
+      this.gainXp(Math.floor(cost / (p.majorOracle ? 25 : 10))); p.majorOracle = true;
+    } else {
+      this.msg(`True to her word, the Oracle ${!rn(4) ? "offhandedly " : !rn(3) ? "casually " : rn(2) ? "nonchalantly " : ""}says:`);
+      this.msg(`"${pick(FORTUNES)}"`, "good");
+      this.gainXp(Math.floor(cost / (p.minorOracle ? 25 : 10))); p.minorOracle = true;
+    }
+    return true;
   }
 
   plural(n) { return plural(n); }
@@ -692,7 +853,7 @@ export class Game {
     let ac = 10 - this.p.natAC;
     for (const s of SLOTS_ARMOR) { const a = this.gear[s]; if (a) ac -= a.def.ac + a.ench; }
     for (const r of [this.gear.ringL, this.gear.ringR]) if (r?.def.effect === "protection") ac -= r.ench;
-    return ac;
+    return ac - (this.p.ublessed || 0);
   }
   has(effect) {
     const g = this.gear;
@@ -788,7 +949,15 @@ export class Game {
       this.arrive();
       return true;
     }
-    if (m) { if (m.peaceful && m.shk && !this.shopAngry(m)) { this.swapWithShopkeeper(m); return true; } this.attack(m); return true; }
+    if (!m || m.uid !== p.attackAt) p.attackAt = null;
+    if (m && m.peaceful && !m.tame && !m.shk && !(p.conf > 0) && !(p.stun > 0) && p.attackAt !== m.uid) {
+      // NetHack asks "Really attack?"; here you walk into it twice
+      if (!this.interactive) { this.msg(`You stop. The ${m.def.n} is in your way.`); return true; }
+      p.attackAt = m.uid;
+      this.msg(`Really attack the peaceful ${m.def.n}? Walk into it again to attack.`, "hint");
+      return false;
+    }
+    if (m) { p.attackAt = null; if (m.peaceful && m.shk && !this.shopAngry(m)) { this.swapWithShopkeeper(m); return true; } this.attack(m); return true; }
     if (L.closedDoor(nx, ny) && !(dx && dy)) return this.bumpDoor(nx, ny);
     if (!L.canStep(p.x, p.y, dx, dy)) {
       if (p.conf > 0) { this.msg("You stumble into the rock."); return true; }
@@ -857,6 +1026,15 @@ export class Game {
   arrive() {
     const p = this.p, L = this.level;
     this.shopStep();
+    const temple = this.inTemple();
+    if (temple && !p.inTemple) {
+      const own = temple.align === this.char.align;
+      this.msg(`"Pilgrim, you enter a sacred place!" (A temple of ${this.godName(temple.align)}, ${temple.align}.)`);
+      this.msg(own ? "You experience a sense of peace." : "You have a forbidding feeling...", own ? "good" : "");
+      this.msg(`The priest will bless a gift of ${400 * p.lvl} gold (floor card).`, "hint");
+    }
+    p.inTemple = !!temple;
+    if (this.oracleNear() && !p.metOracle) { p.metOracle = true; this.msg("The Oracle sits here among her fountains. She will speak for gold (floor card).", "hint"); }
     const alt = this.altarAt(p.x, p.y);
     if (alt) this.msg(`There is an altar to ${this.godName(alt.align)} (${alt.align}) here. Drop things on it to learn if they are cursed; offer fresh corpses (floor card).`, "hint");
     if (this.sinkAt(p.x, p.y)) this.msg("There is a kitchen sink here. Drink from it, kick it, or drop a ring down the drain (floor card).", "hint");
@@ -877,7 +1055,7 @@ export class Game {
       this.msg(`You pick up ${this.itemName(fi.item, true)}.`);
       if (fi.item.def.cat === "goal") return this.win();
     }
-    if (L.tile(p.x, p.y) === STAIRS) this.msg("There is a staircase down here. Press Enter to descend.", "hint");
+    if (L.tile(p.x, p.y) === STAIRS) this.msg(L.branch && L.branch.x === p.x && L.branch.y === p.y ? "There is a staircase down here, into the Gnomish Mines. Press Enter to descend." : "There is a staircase down here. Press Enter to descend.", "hint");
     if (L.tile(p.x, p.y) === UPSTAIRS) this.msg(this.depth === 1 ? "There is a staircase up here, out of the dungeon." : "There is a staircase up here. Press Enter (or <) to climb.", "hint");
   }
 
@@ -890,14 +1068,18 @@ export class Game {
     if (this.level.tile(p.x, p.y) !== UPSTAIRS) { this.msg("There are no stairs up here."); return false; }
     if (this.depth === 1) { this.msg("Daylight shines down the stairs. You will not leave without the Ember Crown.", "hint"); return false; }
     if (p.trapped) { this.msg("You are stuck and cannot climb."); return false; }
-    this.newLevel(this.depth - 1, "up");
+    // the top of the Mines leads back to the staircase you came down
+    if (this.branch === "M" && this.depth - 1 === this.dungeon.minesEntry) this.newLevel(this.depth - 1, "branch", "D");
+    else this.newLevel(this.depth - 1, "up");
     return true;
   }
   descend() {
     if (this.level.tile(this.p.x, this.p.y) === UPSTAIRS) return this.ascend();
     if (this.has("levitation") && this.level.tile(this.p.x, this.p.y) === STAIRS) { this.msg("You are floating high above the stairs."); return false; }
     if (this.level.tile(this.p.x, this.p.y) !== STAIRS) { this.msg("There are no stairs here."); return false; }
-    this.newLevel(this.depth + 1);
+    const b = this.level.branch;
+    if (b && b.x === this.p.x && b.y === this.p.y) this.newLevel(this.depth + 1, "down", "M");
+    else this.newLevel(this.depth + 1);
     return true;
   }
 
@@ -1503,7 +1685,7 @@ export class Game {
       this.identifyType(it.def.id);
       if (this.has("levitation")) { this.msg("You can't reach the floor to dig."); return; }
       if (this.graveAt(p.x, p.y)) { this.digUpGrave(this.graveAt(p.x, p.y)); return; }
-      if (this.depth >= MAX_DEPTH || L.tile(p.x, p.y) === STAIRS || L.tile(p.x, p.y) === UPSTAIRS || this.shopAt(p.x, p.y)) { this.msg("The floor here is too hard to dig in."); return; }
+      if (this.depth >= this.bottom() || L.tile(p.x, p.y) === STAIRS || L.tile(p.x, p.y) === UPSTAIRS || this.shopAt(p.x, p.y)) { this.msg("The floor here is too hard to dig in."); return; }
       this.msg("You dig a hole through the floor. You fall through...");
       this.newLevel(this.depth + 1, "fall");
       return;
@@ -1706,7 +1888,7 @@ export class Game {
     { name: "quality apparel and accessories", cats: ["wand", "armor"], w: 1 },
   ];
   // A room with a single door becomes a shop with a shopkeeper by the door.
-  makeShop() {
+  makeShop(only = (r) => !r.special) {
     const L = this.level;
     const doorsOf = (ri) => { const out = []; for (let k = 0; k < L.tiles.length; k++) if (L.tiles[k] === DOOR && L.wallOf[k] === ri) out.push(k); return out; };
     const cands = [];
@@ -1715,7 +1897,7 @@ export class Game {
       const inside = (x, y) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
       if (inside(...L.start) || inside(...L.stairs)) return;
       const ds = doorsOf(ri);
-      if (ds.length === 1) cands.push({ r, ri, door: ds[0] });
+      if (ds.length === 1 && only(r)) cands.push({ r, ri, door: ds[0] });
     });
     if (!cands.length) return;
     const { r, ri, door } = pick(cands);
@@ -1727,7 +1909,7 @@ export class Game {
     const aside = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => [home[0] + dx, home[1] + dy]).find(([x, y]) => L.roomOf[L.idx(x, y)] === ri && cheb(x, y, dx0, dy0) === 2 || (L.roomOf[L.idx(x, y)] === ri && cheb(x, y, dx0, dy0) > 1)) || home;
     const type = weighted(Game.SHOP_TYPES.map((t) => ({ ...t, prob: t.w })));
     const shkName = pick(Game.SHK_NAMES);
-    const shop = { id: this.depth, room: ri, door: [dx0, dy0], home, aside, name: `${shkName}'s ${type.name}`, shk: shkName, angry: false, dead: false, greeted: false };
+    const shop = { id: this.levelKey(), room: ri, door: [dx0, dy0], home, aside, name: `${shkName}'s ${type.name}`, shk: shkName, angry: false, dead: false, greeted: false };
     L.shop = shop;
     L.doors[door] = 1; // an open door
     r.lit = true;
@@ -2353,9 +2535,9 @@ export class Game {
   // and then another with the same chance again, where x = 8 - depth / 6 (at least 2).
   placeTraps() {
     const L = this.level, d = this.depth;
-    const pool = TRAPS.filter((t) => t.min <= d && !(t.id === "trap door" && d >= MAX_DEPTH));
+    const pool = TRAPS.filter((t) => t.min <= d && !(t.id === "trap door" && d >= this.bottom()));
     const x = Math.max(2, 8 - Math.floor(d / 6));
-    for (const r of L.rooms) {
+    for (const r of L.rooms.filter((o) => !o.special && !o.cave)) {
       for (let n = 0; n < 20 && rn(x) === 0; n++) {
         for (let tries = 0; tries < 30; tries++) {
           const tx = r.x + rn(r.w), ty = r.y + rn(r.h);
@@ -2532,16 +2714,18 @@ export class Game {
   levelTeleport() {
     if (this.has("tcontrol") && this.interactive && !this.p.para) {
       this.pendingLevel = "";
-      this.msg(`To what level do you want to teleport? Type 1-${MAX_DEPTH} and Enter (Esc: random).`, "hint");
+      this.msg(`To what level do you want to teleport? Type ${this.branch === "M" ? this.dungeon.minesEntry + 1 : 1}-${this.bottom()} and Enter (Esc: random).`, "hint");
       return;
     }
     this.finishLevelTeleport(null);
   }
   finishLevelTeleport(n) {
     this.pendingLevel = null;
-    let to = n ?? rnd(Math.min(MAX_DEPTH, this.depth + 3));
-    to = Math.max(1, Math.min(MAX_DEPTH, to));
-    if (to === MAX_DEPTH && !this.levels[MAX_DEPTH] && n == null) to = MAX_DEPTH - 1;
+    // you stay in the branch you are in
+    const lo = this.branch === "M" ? this.dungeon.minesEntry + 1 : 1, hi = this.bottom();
+    let to = n ?? lo - 1 + rnd(Math.min(hi, this.depth + 3) - lo + 1);
+    to = Math.max(lo, Math.min(hi, to));
+    if (this.branch === "D" && to === MAX_DEPTH && !this.levels[this.levelKey("D", MAX_DEPTH)] && n == null) to = MAX_DEPTH - 1;
     if (to === this.depth) { this.msg("You shudder for a moment."); return; }
     this.msg(to < this.depth ? "You rise up, through the ceiling!" : "You sink through the floor!", "bad");
     this.newLevel(to, to < this.depth ? "up" : "fall");
@@ -2689,7 +2873,7 @@ export class Game {
       if (this.fountainAt(p.x, p.y)) { this.msg("The fountain is in the way."); return false; }
       if (this.sinkAt(p.x, p.y)) { this.msg("The sink is in the way."); return false; }
       if (this.shopAt(p.x, p.y) && this.shopkeeper()) { this.msg('"Be careful, or you might fall through the floor."'); return false; }
-      if (this.depth >= MAX_DEPTH) { this.msg("The floor here is too hard to dig in."); return false; }
+      if (this.depth >= this.bottom()) { this.msg("The floor here is too hard to dig in."); return false; }
     } else {
       tx = p.x + dir[0]; ty = p.y + dir[1]; need = 100;
       if (!L.in(tx, ty) || tx <= 0 || ty <= 0 || tx >= L.w - 1 || ty >= L.h - 1) { this.msg("This wall is too hard to dig into."); return true; }
@@ -3437,6 +3621,8 @@ export class Game {
     this.emit({ t: "die", who: m.uid, n: m.def.n });
     const lv = m.def.lv;
     this.gainXp(1 + lv * lv + 4 * lv + (m.def.sp > 12 ? 5 : 0));
+    // killing one who meant you no harm costs you your luck
+    if (m.wasPeaceful && !m.shk) { this.msg("You murderer!", "bad"); this.changeLuck(-5); }
     this.dropCorpse(m);
     if (m.shk) this.shopkeeperDied(m);
     if (m.carries) { L.items.push({ x: m.x, y: m.y, item: m.carries }); this.msg("Something glitters where it fell...", "gold"); }
@@ -3625,9 +3811,15 @@ export class Game {
   // A peaceful monster is attacked and turns on you.
   provoke(m) {
     if (m.tame) { m.tame = false; m.peaceful = false; m.aware = true; this.msg(`Your ${m.def.n} turns on you!`, "bad"); return; }
-    m.peaceful = false; m.aware = true;
+    m.peaceful = false; m.aware = true; m.wasPeaceful = true; m.stay = false; m.asleep = false;
     if (m.shk) this.angerShopkeeper(m);
     else this.msg(`You anger the ${m.def.n}!`, "bad");
+    // NetHack's angry_guards(): the Watch does not stand by
+    const watch = this.level.monsters.filter((o) => o.watch && o.hp > 0 && o.peaceful);
+    if (watch.length && !m.shk) {
+      for (const o of watch) { o.peaceful = false; o.aware = true; o.asleep = false; o.wasPeaceful = false; }
+      this.msg(watch.some((o) => this.sees(o.x, o.y)) ? "The guards get angry!" : "You see angry guards approaching!", "bad");
+    }
   }
 
   die(cause) {
@@ -3685,7 +3877,12 @@ export class Game {
       if (f && cheb(f.x, f.y, m.x, m.y) === 1 && d.at[0] && rand() < 0.6) { this.monFight(m, f); return; }
       if (!f || cheb(f.x, f.y, m.x, m.y) > 3) m.foe = null;
     }
-    if (m.peaceful) { if (m.shk) this.shopkeeperTurn(m, distMap); else if (rand() < 0.5) this.stepMonster(m, () => rand()); return; }
+    if (m.peaceful) {
+      if (m.shk) this.shopkeeperTurn(m, distMap);
+      else if (m.stay) { /* sits still */ }
+      else if (rand() < 0.5) this.stepMonster(m, (nx, ny) => (m.priest && L.roomOf[L.idx(nx, ny)] !== L.temple?.room ? -99 : rand()));
+      return;
+    }
     if (sees) m.aware = true;
     if (fx.teleport && rand() < 0.08) {
       const [tx, ty] = L.randomFloor((x2, y2) => !this.occupied(x2, y2));
@@ -3822,7 +4019,11 @@ export class Game {
     else if (p.hp < p.maxhp && this.turn % Math.max(3, 20 - p.lvl * 2) === 0) p.hp++;
     // statuses
     if (p.prayTimeout > 0) p.prayTimeout--;
-    if (p.luck && this.turn % (p.anger ? 300 : 600) === 0) p.luck -= Math.sign(p.luck);
+    if (p.luck && this.turn % (p.anger ? 300 : 600) === 0) {
+      const stone = this.inv.find((i) => i.def.id === "luckstone"), keep = stone ? (stone.buc === "b" ? 1 : stone.buc === "c" ? -1 : 0) : null;
+      if (p.luck > 0 && (keep === null || keep < 0)) p.luck--;
+      else if (p.luck < 0 && (keep === null || keep > 0)) p.luck++;
+    }
     for (const l of this.inv) if (l.lit && l.fuel > 0 && --l.fuel === 0) { l.lit = false; this.msg(l.def.id === "brass lantern" ? "Your lantern has run out of power." : "Your lamp has run out of oil."); this.updateFOV(); }
     if (p.face && p.face.def.id !== "lenses") p.blind = Math.max(p.blind, 2);
     if (p.conf > 0 && --p.conf === 0) this.msg("You feel less confused now.");

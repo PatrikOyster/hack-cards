@@ -376,6 +376,8 @@ export const MONSTER_LIST = [
   // ---- soldiers and the watch ----
   { n: "soldier", b: "humanoid", c: 0x9a9a9a, s: 0.85, lv: 6, sp: 10, ac: 10, at: [1, 8], fx: { weapon: true, helm: true, group: 3 }, drops: { items: [["short sword", 0.3], ["spear", 0.2], ["ring mail", 0.2], ["iron helm", 0.3], ["C-ration", 0.2], ["K-ration", 0.1]], gold: [1, 20], goldP: 0.4 } },
   { n: "sergeant", b: "humanoid", c: 0xc03020, s: 0.85, lv: 7, sp: 10, ac: 10, at: [2, 6], fx: { weapon: true, helm: true, group: 2 }, drops: { items: [["flail", 0.3], ["scale mail", 0.2], ["iron helm", 0.3], ["cram ration", 0.2]], gold: [2, 20], goldP: 0.5 } },
+  { n: "priest", b: "humanoid", c: 0xf0f0f0, s: 0.9, lv: 12, sp: 12, ac: 7, at: [4, 10], nogen: true, fx: { weapon: true, cape: 0xf0f0f0 } },
+  { n: "Oracle", b: "humanoid", c: 0x3a6aff, s: 0.9, lv: 12, sp: 0, ac: 0, at: [0, 0], nogen: true, fx: { cape: 0x2040c0, nocorpse: true } },
   { n: "watchman", b: "humanoid", c: 0x40a040, s: 0.85, lv: 8, sp: 10, ac: 10, at: [1, 8], fx: { weapon: true, helm: true, group: 2 }, drops: { items: [["halberd", 0.2], ["ring mail", 0.2], ["iron helm", 0.3]], gold: [2, 20], goldP: 0.5 } },
   { n: "lieutenant", b: "humanoid", c: 0x40c040, s: 0.88, lv: 8, sp: 10, ac: 10, at: [3, 4], fx: { weapon: true, helm: true }, drops: { items: [["broadsword", 0.3], ["chain mail", 0.25], ["iron helm", 0.3], ["*potion", 0.15]], gold: [3, 20] } },
   { n: "captain", b: "humanoid", c: 0x4060ff, s: 0.9, lv: 9, sp: 10, ac: 10, at: [4, 4], fx: { weapon: true, helm: true, cape: 0x2a3a8a }, drops: { items: [["long sword", 0.3], ["splint mail", 0.25], ["large shield", 0.2], ["*any", 0.2]], gold: [5, 25] } },

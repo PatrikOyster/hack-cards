@@ -87,7 +87,8 @@ export class View {
 
     // floors: flagstones in rooms, rough gravel in corridors
     const slab = [], gravel = [];
-    for (const [x, y] of floors) (L.tile(x, y) === CORRIDOR ? gravel : slab).push([x, y]);
+    const caveFloor = (x, y) => { const r = L.rooms[L.roomOf[L.idx(x, y)]]; return !!r && r.cave; };
+    for (const [x, y] of floors) (L.tile(x, y) === CORRIDOR || caveFloor(x, y) ? gravel : slab).push([x, y]);
     parts.push(this.instancedPart(new THREE.BoxGeometry(0.94, 0.3, 0.94), mat(0xffffff, { rough: 0.95 }), slab.map(([x, y]) => {
       const h = hash(x, y), moss = hash(x, y, 3) < 0.06;
       tmpQ.setFromEuler(new THREE.Euler((hash(x, y, 1) - 0.5) * 0.04, (hash(x, y, 7) - 0.5) * 0.08, (hash(x, y, 2) - 0.5) * 0.04));
@@ -183,7 +184,7 @@ export class View {
     // wall torches in lit rooms, on north walls
     const sconces = [], flames = [];
     for (const r of L.rooms) {
-      if (!r.lit) continue;
+      if (!r.lit || r.cave) continue;
       for (let x = r.x + 1; x < r.x + r.w - 1; x += 3) {
         const y = r.y - 1;
         if (L.tile(x, y) !== WALL) continue;
@@ -223,6 +224,12 @@ export class View {
       this.stairs = makeStairs(); this.stairs.position.set(L.stairs[0], 0, L.stairs[1]);
       this.stairs.visible = false;
       this.levelGroup.add(this.stairs);
+    }
+    this.branchStairs = null;
+    if (L.branch) {
+      this.branchStairs = makeStairs(); this.branchStairs.position.set(L.branch.x, 0, L.branch.y);
+      this.branchStairs.visible = false;
+      this.levelGroup.add(this.branchStairs);
     }
     this.upstairs = null;
     if (L.upstairs && L.tile(...L.upstairs) === UPSTAIRS) {
@@ -298,6 +305,7 @@ export class View {
     }
     if (this.stairs) this.stairs.visible = !!L.seen[L.idx(...L.stairs)];
     if (this.upstairs) this.upstairs.visible = !!L.seen[L.idx(...L.upstairs)];
+    if (this.branchStairs) this.branchStairs.visible = !!L.seen[L.idx(L.branch.x, L.branch.y)];
     for (const a of L.altars || []) {
       let o = this.altars?.get(a);
       if (o && o.userData.align !== a.align) { o.removeFromParent(); this.altars.delete(a); o = null; }
@@ -552,7 +560,12 @@ export class View {
     // room light: fades in when the hero is inside a lit room
     const rid = L.roomAt(p.x, p.y), room = rid >= 0 ? L.rooms[rid] : null;
     const wantRoom = room && room.lit && !p.blind;
-    if (wantRoom) {
+    if (wantRoom && (room.cave || Math.max(room.w, room.h) > 22)) {
+      // a lit cave or a great hall: the light goes with you
+      this.roomLightPos.set(this.heroPos.x, 6, this.heroPos.z);
+      if (this.roomLight.intensity < 0.5) this.roomLight.position.copy(this.roomLightPos);
+      this.roomLight.distance = 26;
+    } else if (wantRoom) {
       this.roomLightPos.set(room.x + (room.w - 1) / 2, 3.2 + Math.max(room.w, room.h) * 0.15, room.y + (room.h - 1) / 2);
       if (this.roomLight.intensity < 0.5) this.roomLight.position.copy(this.roomLightPos);
       this.roomLight.distance = Math.max(room.w, room.h) * 1.1 + 5;
@@ -617,7 +630,7 @@ export class View {
     // items
     for (const [, o] of this.floorItems) { if (o.userData.spin) { o.rotation.y += dt; o.position.y = 0.2 + Math.sin(t * 2) * 0.08; } else if (o.userData.turn) o.rotation.y += dt * 0.7; }
     if (this.upstairs) this.upstairs.userData.beam.material.opacity = 0.28 + Math.sin(t * 1.7) * 0.08;
-    if (this.stairs) this.stairs.children[this.stairs.children.length - 9].material.emissiveIntensity = 1.2 + Math.sin(t * 3) * 0.5;
+    for (const st of [this.stairs, this.branchStairs]) if (st) st.children[st.children.length - 9].material.emissiveIntensity = 1.2 + Math.sin(t * 3) * 0.5;
 
     // dir picker
     this.dirPicker.position.set(this.heroPos.x, 0, this.heroPos.z);

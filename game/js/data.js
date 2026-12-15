@@ -302,6 +302,7 @@ export const ITEMS = [
   { id: "tin whistle", cat: "tool", name: "tin whistle", look: "whistle", shape: "whistle", prob: 100, cost: 10 },
   { id: "magic whistle", cat: "tool", name: "magic whistle", look: "whistle", shape: "whistle", prob: 30, cost: 10 },
   { id: "pick-axe", cat: "tool", name: "pick-axe", shape: "pickaxe", prob: 20, cost: 50, dir: true },
+  { id: "luckstone", cat: "tool", name: "luckstone", shape: "stone", prob: 0, cost: 60 },
   { id: "unicorn horn", cat: "tool", name: "unicorn horn", shape: "horn", prob: 0, cost: 100 },
   { id: "ember crown", cat: "goal", name: "the Ember Crown", prob: 0 },
 ];
@@ -592,6 +593,17 @@ export const DEATH_DROPS = {
 
 // ----------------------------------------------------------------- traps --
 // Hidden until stepped on or found by searching (resting next to them).
+// What the Oracle says for a full fee: true things about this dungeon.
+export const ORACLES = [
+  "If thy pet will not tread upon a thing, leave it lie: it is accursed. And what thy pet carries out of a shop, the shopkeeper counts as lost.",
+  "The priest of the town below the mines asks four hundred pieces of gold for each level of thy skill, and his thanks will turn aside many a blow.",
+  "Where the Gnomish Mines end, a gray stone waits. Who carries it keeps the favor of fortune from fading.",
+  "A long sword dipped in a fountain by a worthy hand of the fifth level may come out a king's blade. The unworthy fare worse.",
+  "Drop what thou doubtest upon an altar: the black flash names the cursed, the amber the blessed.",
+  "A ring let fall into a sink tells its nature as it goes. Few come back up the drain.",
+  "The dwarves of the mines carry the picks that open every wall, and the graves give up their dead to those who dig.",
+  "Pray only when thy need is great and thy last prayer long past; the gods weary of beggars.",
+];
 // What NetHack carves on headstones.
 export const EPITAPHS = [
   "Rest in peace", "R.I.P.", "Rest In Pieces", "Note -- there are NO valuable items in this grave", "The Grave of the Unknown Hacker",

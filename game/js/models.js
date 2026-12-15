@@ -757,6 +757,7 @@ function toolModel(g, def, look) {
     case "marker": { const m = cyl(0.025, 0.025, 0.3, mat(0x202030), 0, 0.03, 0, 8); m.rotation.z = Math.PI / 2; g.add(m); const c = cyl(0.028, 0.028, 0.08, mat(0xd02040), 0.14, 0.03, 0, 8); c.rotation.z = Math.PI / 2; g.add(c); break; }
     case "whistle": { const w = cyl(0.035, 0.035, 0.2, mat(look?.hex ?? 0xb8bcc8, { metal: 0.7, rough: 0.3 }), 0, 0.04, 0, 8); w.rotation.z = Math.PI / 2; g.add(w); g.add(ball(0.06, mat(look?.hex ?? 0xb8bcc8, { metal: 0.7, rough: 0.3 }), 0.1, 0.05, 0)); break; }
     case "pickaxe": { const h = cyl(0.025, 0.025, 0.5, wood, 0, 0.03, 0, 6); h.rotation.x = Math.PI / 2; g.add(h); const hd = box(0.4, 0.05, 0.05, metal, 0, 0.03, -0.22); g.add(hd); const tip = cone(0.03, 0.12, metal, 0.24, 0.03, -0.22, 6); tip.rotation.z = -Math.PI / 2; g.add(tip); break; }
+    case "stone": { const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.09, 0), mat(0x8a8c94, { rough: 0.8 })); st.scale.set(1.2, 0.7, 1); st.position.y = 0.06; st.rotation.y = 0.6; g.add(st); break; }
     case "horn": { const c = cone(0.05, 0.42, mat(0xf0ead8, { rough: 0.4 }), 0, 0.05, 0, 8); c.rotation.z = -Math.PI / 2; g.add(c); for (let i = 0; i < 4; i++) { const r = torus(0.045 - i * 0.009, 0.006, mat(0xd8d0b8), -0.12 + i * 0.08, 0.05, 0, 8); r.rotation.y = Math.PI / 2; g.add(r); } break; }
     default: g.add(box(0.2, 0.1, 0.2, metal, 0, 0.05, 0));
   }

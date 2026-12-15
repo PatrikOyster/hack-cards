@@ -150,12 +150,14 @@ export class UI {
     const ftn = !game.over && game.fountainAt(game.p.x, game.p.y);
     const snk = !game.over && game.sinkAt(game.p.x, game.p.y), grv = !game.over && game.graveAt(game.p.x, game.p.y);
     const alt = !game.over && game.altarAt(game.p.x, game.p.y), bag = !game.over && game.openBag;
-    const extra = (snk ? "S" + game.has("levitation") : "") + (grv ? "G" : "") + (alt ? "A" + alt.align : "") + (bag ? "B" + bag.uid + ":" + bag.contents.map((i) => i.uid + "x" + i.qty + i.buc + i.bucKnown).join(".") : "");
+    const temple = !game.over && game.inTemple(), oracle = !game.over && game.oracleNear();
+    const extra = (temple ? "T" + game.p.lvl : "") + (oracle ? "O" + game.p.lvl : "") + (snk ? "S" + game.has("levitation") : "") + (grv ? "G" : "") + (alt ? "A" + alt.align : "") + (bag ? "B" + bag.uid + ":" + bag.contents.map((i) => i.uid + "x" + i.qty + i.buc + i.bucKnown).join(".") : "");
     const sig = here.map((f) => f.item.uid + (f.item.def.corpse ? game.freshness(f.item) : "") + (f.price || "") + (f.item.opened ? "o" : "") + (f.item.lockKnown ? "l" : "")).join() + "|" + game.inv.length + "|" + game.p.gold;
     if (el.dataset.sig === sig + (ftn ? "F" + game.has("levitation") : "") + extra) return;
     el.dataset.sig = sig + (ftn ? "F" + game.has("levitation") : "") + extra;
-    el.classList.toggle("show", here.length > 0 || !!ftn || !!alt || !!bag || !!snk || !!grv);
-    if (!here.length && !ftn && !alt && !bag && !snk && !grv) { el.replaceChildren(); return; }
+    const any = here.length > 0 || !!ftn || !!alt || !!bag || !!snk || !!grv || !!temple || !!oracle;
+    el.classList.toggle("show", any);
+    if (!any) { el.replaceChildren(); return; }
     const head = document.createElement("div");
     head.className = "inv-title"; head.textContent = "On the floor";
     const more = here.length > 5 ? here.length - 5 : 0;
@@ -203,6 +205,19 @@ export class UI {
       const dp = document.createElement("button"); dp.textContent = "Dip…"; dp.className = "ghost"; dp.disabled = game.has("levitation"); dp.onclick = () => this.h.dipFountain(); row.append(dp);
       rows.unshift(row);
     }
+    // someone to talk to: the temple priest, the Oracle
+    const talk = (title, sub, buttons) => {
+      const row = document.createElement("div");
+      row.className = "floor-row"; row.dataset.cat = "scroll";
+      const text = document.createElement("div"); text.className = "inv-text";
+      const name = document.createElement("div"); name.className = "inv-name"; name.textContent = title;
+      const s2 = document.createElement("div"); s2.className = "inv-sub"; s2.textContent = sub;
+      text.append(name, s2); row.append(text);
+      for (const [label, cost, fn] of buttons) { const b = document.createElement("button"); b.textContent = label; b.disabled = game.p.gold < cost; b.onclick = fn; row.append(b); }
+      rows.unshift(row);
+    };
+    if (temple) { const fee = 400 * game.p.lvl; talk(`Priest of ${game.godName(temple.align)}`, "A gift may win you protection.", [[`Give ${fee}`, fee, () => this.h.donate()]]); }
+    if (oracle) { const big = 500 + 50 * game.p.lvl; talk("The Oracle", `A saying for 50 gold, a secret for ${big}.`, [["Saying", 50, () => this.h.consult(false)], ["Secret", big, () => this.h.consult(true)]]); }
     if (snk) {
       const row = document.createElement("div");
       row.className = "floor-row"; row.dataset.cat = "tool";
@@ -427,7 +442,7 @@ export class UI {
     $("xp-fill").style.width = `${Math.min(100, ((p.xp - lo) / (hi - lo)) * 100)}%`;
     $("lvl").textContent = p.lvl;
     $("stat-ac").textContent = ac;
-    $("stat-depth").textContent = `${game.depth}/${MAX_DEPTH}`;
+    $("stat-depth").textContent = game.branch === "M" ? `Mines ${game.depth}` : `${game.depth}/${MAX_DEPTH}`;
     $("stat-gold").textContent = p.gold;
     $("stat-turn").textContent = game.turn;
     // attributes: gold when raised by gear, red when below your best
@@ -473,7 +488,7 @@ export class UI {
       if (!L.seen[k]) continue;
       const t = L.tiles[k];
       if (t === WALL) continue;
-      ctx.fillStyle = L.sinks?.some((a) => a.x === x && a.y === y) ? "#c8d0dc" : L.graves?.some((a) => a.x === x && a.y === y) ? "#8a8690" : L.altars?.some((a) => a.x === x && a.y === y) ? "#f0e8ff" : L.fountains?.some((f) => f.x === x && f.y === y) ? "#4aa8ff" : t === STAIRS ? "#ff9a40" : t === UPSTAIRS ? "#a0ff80" : t === DOOR ? "#b0702a" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
+      ctx.fillStyle = L.sinks?.some((a) => a.x === x && a.y === y) ? "#c8d0dc" : L.graves?.some((a) => a.x === x && a.y === y) ? "#8a8690" : L.altars?.some((a) => a.x === x && a.y === y) ? "#f0e8ff" : L.fountains?.some((f) => f.x === x && f.y === y) ? "#4aa8ff" : t === STAIRS ? (L.branch && L.branch.x === x && L.branch.y === y ? "#ffe060" : "#ff9a40") : t === UPSTAIRS ? "#a0ff80" : t === DOOR ? "#b0702a" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
       ctx.fillRect(x * s, y * s, s, s);
     }
     for (const it of L.items) if (it.seen && L.seen[L.idx(it.x, it.y)]) { ctx.fillStyle = it.item.def.cat === "goal" ? "#ff4020" : "#7ad0ff"; ctx.fillRect(it.x * s + 1, it.y * s + 1, 2, 2); }
@@ -504,7 +519,7 @@ export class UI {
   // The journal: what you are (abilities), what you have learned (discoveries, traps).
   renderJournal(game) {
     const p = game.p, race = RACES.find((r) => r.id === game.char.race), role = ROLES.find((r) => r.id === game.char.role);
-    $("j-title").textContent = `${game.title()} · ${game.char.align}, follower of ${game.godName()} · level ${p.lvl} · dungeon level ${game.depth} · ${p.kills} slain`;
+    $("j-title").textContent = `${game.title()} · ${game.char.align}, follower of ${game.godName()} · level ${p.lvl} · ${game.where()} · ${p.kills} slain`;
     const base = new Set([...race.intr, ...role.intr]);
     const intr = [...new Set(p.intr)];
     const rows = intr.map((id) => { const [name, desc] = INTRINSICS[id] || [id, ""]; const src = p.lvIntr?.[id] ? `${p.lvIntr[id] > 1 ? "level " + p.lvIntr[id] : (LEVEL_INTR[race.id] || []).some(([, i]) => i === id) ? race.name : (game.char.gender === "f" && role.fem ? role.fem : role.name)}` : race.intr.includes(id) ? race.name : role.intr.includes(id) ? (game.char.gender === "f" && role.fem ? role.fem : role.name) : "eaten"; return `<div class="j-item"><div><b>${name}</b><small>${desc}</small></div><span class="src">${src}</span></div>`; });
@@ -535,7 +550,7 @@ export class UI {
 
   showEnd(game) {
     $("end-title").textContent = game.won ? "Victory!" : "You died";
-    $("end-reason").textContent = game.won ? "You carried the Ember Crown out of the deep." : `${cap(game.deathReason)} on cave level ${game.depth}.`;
+    $("end-reason").textContent = game.won ? "You carried the Ember Crown out of the deep." : `${cap(game.deathReason)} on ${game.where()}.`;
     $("end-stats").innerHTML = `
       <div><b>${game.score()}</b><span>score</span></div>
       <div><b>${game.maxDepth}</b><span>deepest level</span></div>
