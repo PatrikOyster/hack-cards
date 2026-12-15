@@ -1252,7 +1252,11 @@ export class Game {
       if (d.effect === "telepathy") { this.identifyType(d.id); this.msg("You feel a strange mental acuity.", "good"); }
       if (d.effect === "invis") { this.identifyType(d.id); this.msg(this.has("seeinv") ? "Suddenly you can see right through yourself." : "Suddenly you can't see yourself.", "good"); }
       if (d.effect === "magicres" || d.effect === "reflect" || d.effect === "stealth" || d.effect === "kick" || d.effect === "brilliance") this.identifyType(d.id);
-      if (d.effect === "speed") { this.msg("You feel yourself speed up.", "good"); }
+      // NetHack: speed boots are known unless a potion's speed hides the change
+      if (d.effect === "speed") { this.msg(`You feel yourself speed up${this.p.intr.includes("speed") ? " a bit more" : ""}.`, "good"); if (!(this.p.fast > 0)) this.identifyType(d.id); }
+      // a cloak of displacement shows when you can see your own image
+      if (d.effect === "displace" && !(this.p.blind > 0) && !this.has("invis")) { this.identifyType(d.id); this.msg("You feel that monsters have difficulty pinpointing your location.", "good"); }
+      if (d.effect === "power") this.identifyType(d.id);
       if (d.effect === "levitation") { this.identifyType(d.id); this.msg("You start to float in the air!"); this.p.trapped = 0; }
     } else {
       this.msg(`You put on ${this.itemName(it, true)}.`);
@@ -1266,6 +1270,10 @@ export class Game {
     if (e === "protection" && it.ench) { this.identifyType(it.def.id); it.enchKnown = true; this.msg(on ? "You feel more protected." : "You feel less protected.", on ? "good" : ""); }
     if (e === "strangle" && on) { this.identifyType(it.def.id); this.p.strangle = 6; this.msg("It constricts your throat!", "bad"); }
     if (e === "hunger" && on) this.msg("You feel a little hollow inside.");
+    // NetHack's Ring_on(): these show themselves when there is a change to notice
+    if (e === "adorn" && on && it.ench) { this.identifyType(it.def.id); it.enchKnown = true; }
+    if (e === "stealth" && on && !this.p.intr.includes("stealth") && !Object.values(this.gear).some((o) => o && o !== it && o.def.effect === "stealth")) { this.identifyType(it.def.id); this.msg("You walk very quietly.", "good"); }
+    if (e === "seeinv" && on && !(this.p.blind > 0) && this.has("invis") && !this.p.intr.includes("seeinv") && !(this.p.tmp?.seeinv > 0)) { this.identifyType(it.def.id); this.msg("Suddenly you are transparent, but there!", "good"); }
     if (e === "strength" && it.ench) { this.identifyType(it.def.id); it.enchKnown = true; this.msg(on ? (it.ench > 0 ? "You feel strong!" : "You feel weak!") : "You feel less strong."); }
     if (e === "levitation") { this.identifyType(it.def.id); this.msg(on ? "You start to float in the air!" : "You float gently to the floor.", on ? "good" : ""); this.p.trapped = 0; }
     if (e === "invis") { this.identifyType(it.def.id); this.msg(on ? (this.has("seeinv") ? "Suddenly you can see right through yourself." : "Suddenly you can't see yourself.") : "Your body seems to fade into view.", on ? "good" : ""); }
@@ -1306,7 +1314,10 @@ export class Game {
   quaff(it) {
     const p = this.p, id = it.def.id, b = it.buc === "b" ? 1 : it.buc === "c" ? -1 : 0;
     p.tmp ||= {};
-    let ident = true;
+    // NetHack's dopotion(): a potion is learned by drinking it unless its effect could not be
+    // told (ident = false). When nothing at all could be noticed (nothing = true) you only
+    // have a peculiar feeling.
+    let ident = true, nothing = false;
     switch (id) {
       // NetHack's healup(): heal, raise max HP when overhealed, cure sickness and blindness
       case "potion of healing":
@@ -1348,29 +1359,44 @@ export class Game {
         if (any) this.emit({ t: "attr" });
         break;
       }
-      case "potion of speed":
+      case "potion of speed": {
+        // already very fast: only your legs feel it, and you learn nothing
+        const very = p.fast > 0 || Object.values(this.gear).some((o) => o?.def.effect === "speed");
+        if (very) { this.msg("Your legs get new energy.", "good"); ident = false; }
+        else this.msg(`You are suddenly moving ${this.has("speed") ? "" : "much "}faster.`, "good");
         p.fast += 100 + 60 * b + rn(10);
-        this.msg(this.has("speed") ? "Your legs get new energy." : "You are suddenly moving much faster.", "good"); break;
+        break;
+      }
       case "potion of see invisible":
-        if (b < 0) { this.msg("Yecch! This tastes rotten."); ident = false; break; }
-        p.blind = 0;
+      {
+        // it tastes of fruit juice; you learn what it is only if you were invisible to see the change
+        const wasInvis = this.has("invis") && !(p.blind > 0);
+        ident = false;
+        this.msg(b < 0 ? "Yecch! This tastes rotten." : "This tastes like slime mold juice.");
+        if (b >= 0) p.blind = 0;
         if (b > 0) { if (!p.intr.includes("seeinv")) p.intr.push("seeinv"); }
         else p.tmp.seeinv = (p.tmp.seeinv || 0) + 750 + rn(100);
-        this.msg(this.level.monsters.some((m) => m.invis || m.def.fx?.invis) ? "You can see through yourself, but you are visible!" : "This tastes like slime mold juice.");
-        ident = false; break;
+        if (wasInvis && !(p.blind > 0)) { this.msg("You can see through yourself, but you are visible!"); ident = true; }
+        break;
+      }
       case "potion of sickness":
         if (b > 0 || this.poisonRes()) { this.msg("(But in fact it was mildly stale fruit juice.)"); if (b <= 0) this.hurtPlayer(1, "a potion of sickness", true); break; }
         this.msg("Yecch! This stuff tastes like poison.", "bad");
         this.changeAttr("str", b < 0 ? -2 : -1);
         this.hurtPlayer(rnd(10) + (b < 0 ? 5 : 0), "a potion of sickness", true); break;
-      case "potion of confusion": p.conf += 16 - 8 * b + rn(7); this.msg("Huh, what? Where am I?", "bad"); break;
-      case "potion of blindness": p.blind += 40 - 20 * b + rn(40); this.msg("Everything goes dark!", "bad"); break;
+      case "potion of confusion":
+        if (p.conf > 0) nothing = true; else this.msg("Huh, what? Where am I?", "bad");
+        p.conf += 16 - 8 * b + rn(7); break;
+      case "potion of blindness":
+        if (p.blind > 0) nothing = true; else this.msg("Everything goes dark!", "bad");
+        p.blind += 40 - 20 * b + rn(40); break;
+      // sleeping and paralysis are told by the yawn and the stiffening too
       case "potion of sleeping":
-        if (this.has("freeaction") || this.has("sleepres")) { this.msg("You yawn."); ident = false; }
+        if (this.has("freeaction") || this.has("sleepres")) this.msg("You yawn.");
         else { p.para += 12 - 6 * b + rn(8); this.msg("You suddenly fall asleep.", "bad"); }
         break;
       case "potion of paralysis":
-        if (this.has("freeaction")) { this.msg("You stiffen momentarily."); ident = false; }
+        if (this.has("freeaction")) this.msg("You stiffen momentarily.");
         else { p.para += 12 - 6 * b + rn(10); this.msg(this.has("levitation") ? "You are motionlessly suspended." : "Your feet are frozen to the floor!", "bad"); }
         break;
       case "potion of booze":
@@ -1386,23 +1412,28 @@ export class Game {
         else if (b < 0) this.msg("You feel full of dread.", "bad");
         else this.msg("This tastes like water.");
         break;
-      case "potion of oil": this.msg("That was smooth!"); ident = false; break;
+      case "potion of oil": this.msg(b < 0 ? "This tastes like castor oil." : "That was smooth!"); break;
       case "potion of acid":
         if (p.stoned) { p.stoned = 0; this.msg("You feel more limber.", "good"); }
         this.msg("This burns" + (b < 0 ? " a lot!" : "!"), "bad");
         this.hurtPlayer(dice(b < 0 ? 2 : 1, b > 0 ? 5 : 10), "a potion of acid"); break;
       case "potion of hallucination":
+        if (p.tmp.halluc > 0) nothing = true; else this.msg("Oh wow! Everything seems so cosmic!", "bad");
         p.tmp.halluc = (p.tmp.halluc || 0) + 150 - 75 * b + rn(100);
-        this.msg("Oh wow! Everything seems so cosmic!", "bad"); break;
+        break;
       case "potion of invisibility":
-        if (b < 0) { for (const m of this.level.monsters) { m.asleep = false; m.aware = true; } this.msg("For some reason, you feel your presence is known.", "bad"); }
+        // already unseen, or blind: there is nothing to notice
+        if (this.has("invis") || p.blind > 0) nothing = true;
+        else this.msg(`Gee! All of a sudden, you ${this.has("seeinv") ? "can see right through yourself" : "can't see yourself"}.`, "good");
         if (b > 0) { if (!p.intr.includes("invis")) p.intr.push("invis"); }
         else p.tmp.invis = (p.tmp.invis || 0) + 31 + rn(15);
-        this.msg("Gee! All of a sudden, you can't see yourself.", "good"); break;
+        if (b < 0) { for (const m of this.level.monsters) { m.asleep = false; m.aware = true; } this.msg("For some reason, you feel your presence is known.", "bad"); }
+        break;
       case "potion of levitation":
-        if (b < 0) this.msg("You hit your head on the ceiling.", "bad"), this.hurtPlayer(rnd(this.gear.helmet ? 2 : 10), "hitting the ceiling");
+        if (this.has("levitation")) nothing = true; else this.msg("You start to float in the air!");
+        if (b < 0) { this.msg("You hit your head on the ceiling.", "bad"); this.hurtPlayer(rnd(this.gear.helmet ? 2 : 10), "hitting the ceiling"); nothing = false; }
         p.tmp.levitation = (p.tmp.levitation || 0) + (b > 0 ? 250 + rn(50) : 10 + rn(140));
-        this.msg("You start to float in the air!"); break;
+        break;
       case "potion of monster detection":
         if (!this.level.monsters.length) { this.msg("You feel threatened."); ident = false; break; }
         p.tmp.telepathy = Math.max(p.tmp.telepathy || 0, b > 0 ? 21 + rn(40) : 2);
@@ -1418,6 +1449,7 @@ export class Game {
         if (b > 0) this.changeAttr("wis", 1);
         this.msg("You feel self-knowledgeable...", "good"); this.emit({ t: "journal" }); break;
     }
+    if (nothing) { ident = false; this.msg("You have a peculiar feeling for a moment, then it passes."); }
     if (ident && this.identifyType(id)) this.msg(`(That was ${this.itemName({ ...it, qty: 1 }, true)}.)`, "ident");
   }
 
