@@ -2060,7 +2060,10 @@ export class Game {
     // he can only dodge what he sees: invisible, you can sneak into a line with him
     const seesYou = !this.has("invis") || m.def.fx?.seeinv;
     if (!owes && !seesYou) return;
-    if (!owes && cheb(m.x, m.y, p.x, p.y) > 2) {
+    // NetHack's shk_move(): with a bill he keeps his post by the door, but while you stand more
+    // than two squares from it (distu > 8) he still steps out of your line of fire, staying close
+    const hx = p.x - s.home[0], hy = p.y - s.home[1], far = hx * hx + hy * hy > 8;
+    if ((!owes || (far && seesYou)) && cheb(m.x, m.y, p.x, p.y) > 2) {
       const exposed = (x, y) => { const dx = x - p.x, dy = y - p.y; return (dx === 0 || dy === 0 || Math.abs(dx) === Math.abs(dy)) && this.clearLine(p.x, p.y, x, y); };
       const opts = [[m.x, m.y], ...DIR8.map(([dx, dy]) => [m.x + dx, m.y + dy]).filter(([nx, ny]) => this.level.canStep(m.x, m.y, nx - m.x, ny - m.y) && !this.occupied(nx, ny) && this.shopAt(nx, ny) && cheb(nx, ny, p.x, p.y) > 1)];
       const score = ([x, y]) => (exposed(x, y) ? 100 : 0) + cheb(x, y, ...want) + (x === m.x && y === m.y ? -0.5 : 0);

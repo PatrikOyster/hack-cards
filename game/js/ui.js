@@ -68,7 +68,7 @@ function rowHTML(game, it, key) {
     ${key >= 0 ? `<div class="inv-key">${(key + 1) % 10}</div>` : ""}`;
 }
 
-const CAT_HEADINGS = { goal: "Relic", weapon: "Weapons", armor: "Armor", ring: "Rings", amulet: "Amulets", wand: "Wands", potion: "Potions", scroll: "Scrolls", food: "Food" };
+const CAT_HEADINGS = { goal: "Relic", weapon: "Weapons", armor: "Armor", ring: "Rings", amulet: "Amulets", wand: "Wands", potion: "Potions", scroll: "Scrolls", tool: "Tools", food: "Food" };
 
 export class UI {
   constructor(handlers) {
