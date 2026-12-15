@@ -1,8 +1,15 @@
-// Dungeon levels: rooms joined by corridors, the caves of the Gnomish Mines, a few special
-// levels, and field of view (shadowcasting).
+// Dungeon levels: rooms joined by corridors, the caves of the Gnomish Mines, mazes, levels drawn
+// from a picture (see special.js), and field of view (shadowcasting).
 import { rand, rn, shuffle } from "./data.js";
 
 export const WALL = 0, FLOOR = 1, STAIRS = 2, DOOR = 3, CORRIDOR = 4, UPSTAIRS = 5;
+// Terrain: deep water and lava (crossed by flying or floating), trees and iron bars (in the way;
+// bars can be seen through), ice (frozen water) and a lowered drawbridge.
+export const WATER = 6, LAVA = 7, TREE = 8, BARS = 9, ICE = 10, BRIDGE = 11;
+// How something moves: on foot, flying or floating, swimming, or as a sea creature (water only).
+export const ON_FOOT = 0, FLYING = 1, SWIMMING = 2, IN_WATER = 3;
+// Builders of special levels, by kind: special.js fills this in.
+export const BUILDERS = {};
 export const W = 56, H = 34;
 // Door states (for DOOR tiles): an empty doorway, an open door, closed, locked, or smashed.
 export const D_NONE = 0, D_OPEN = 1, D_CLOSED = 2, D_LOCKED = 3, D_BROKEN = 4;
@@ -17,7 +24,7 @@ const DIR4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 export class Level {
   constructor(depth, kind = "") {
     this.depth = depth;
-    this.kind = kind; // "" (rooms and corridors), "mines", "minetown", "minesend", "oracle" or "bigroom"
+    this.kind = kind; // "" (rooms and corridors), "mines", "minetown", "minesend", "oracle", "bigroom" or one of BUILDERS
     this.w = W; this.h = H;
     this.tiles = new Uint8Array(W * H);
     this.roomOf = new Int16Array(W * H).fill(-1); // room interior
@@ -29,7 +36,9 @@ export class Level {
     this.monsters = [];
     this.gold = [];                      // { x, y, amount }
     this.doors = new Uint8Array(W * H);  // door state per doorway
-    if (kind === "mines" || kind === "minesend") cave(this, kind);
+    this.boulders = [];                  // { x, y }
+    if (BUILDERS[kind]) BUILDERS[kind](this);
+    else if (kind === "mines" || kind === "minesend") cave(this, kind);
     else if (kind === "minetown") minetown(this);
     else if (kind === "bigroom") bigroom(this);
     else generate(this, kind);
@@ -42,7 +51,22 @@ export class Level {
   idx(x, y) { return y * this.w + x; }
   in(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h; }
   tile(x, y) { return this.in(x, y) ? this.tiles[y * this.w + x] : WALL; }
-  open(x, y) { return this.tile(x, y) !== WALL; }
+  boulderAt(x, y) { const b = this.boulders; if (b) for (let i = 0; i < b.length; i++) if (b[i].x === x && b[i].y === y) return b[i]; return null; }
+  // Rock, trees and bars: nothing gets through.
+  solid(x, y) { const t = this.tile(x, y); return t === WALL || t === TREE || t === BARS; }
+  // Can you see across it? (Shut doors are asked about separately.)
+  clear(x, y) { const t = this.tile(x, y); return t !== WALL && t !== TREE && !this.boulderAt(x, y); }
+  liquid(x, y) { const t = this.tile(x, y); return t === WATER || t === LAVA; }
+  // May something moving this way stand there?
+  pass(x, y, over = ON_FOOT) {
+    const t = this.tile(x, y);
+    if (t === WALL || t === TREE || t === BARS || this.boulderAt(x, y)) return false;
+    if (t === WATER) return over !== ON_FOOT;
+    if (t === LAVA) return over === FLYING;
+    return over !== IN_WATER;
+  }
+  // Ground to stand on.
+  open(x, y) { return this.pass(x, y, ON_FOOT); }
   door(x, y) { return this.tile(x, y) === DOOR ? this.doors[this.idx(x, y)] : -1; }
   // A shut door: blocks walking and sight.
   closedDoor(x, y) { const d = this.door(x, y); return d === D_CLOSED || d === D_LOCKED; }
@@ -51,11 +75,12 @@ export class Level {
   // The room a tile belongs to (its floor, walls or doorways), or -1.
   roomAt(x, y) { if (!this.in(x, y)) return -1; const k = this.idx(x, y); return this.roomOf[k] >= 0 ? this.roomOf[k] : this.wallOf[k]; }
   // No diagonal squeezing between rock corners, and no diagonal moves through doorways.
-  canStep(x, y, dx, dy, thruDoors = false) {
-    if (!this.open(x + dx, y + dy)) return false;
+  canStep(x, y, dx, dy, thruDoors = false, over = ON_FOOT) {
+    if (!this.pass(x + dx, y + dy, over)) return false;
     if (!thruDoors && this.closedDoor(x + dx, y + dy)) return false;
     if (dx && dy) {
-      if (!this.open(x + dx, y) && !this.open(x, y + dy)) return false;
+      const tight = (a, b) => this.solid(a, b) || !!this.boulderAt(a, b);
+      if (tight(x + dx, y) && tight(x, y + dy)) return false;
       if (this.tile(x, y) === DOOR || this.tile(x + dx, y + dy) === DOOR) return false;
     }
     return true;
@@ -64,19 +89,19 @@ export class Level {
   randomFloor(pred = () => true) {
     for (let n = 0; n < 5000; n++) {
       const x = rn(this.w), y = rn(this.h);
-      if (this.tile(x, y) === FLOOR && pred(x, y)) return [x, y];
+      if (this.tile(x, y) === FLOOR && !this.boulderAt(x, y) && pred(x, y)) return [x, y];
     }
     return this.start;
   }
   // Breadth-first distances from (x, y) over open tiles.
-  distances(x, y) {
+  distances(x, y, over = ON_FOOT) {
     const d = new Int32Array(this.w * this.h).fill(-1);
     const q = [[x, y]]; d[this.idx(x, y)] = 0;
     for (let h = 0; h < q.length; h++) {
       const [cx, cy] = q[h];
       for (const [dx, dy] of DIR8) {
         const nx = cx + dx, ny = cy + dy;
-        if (!this.canStep(cx, cy, dx, dy, true) || this.door(nx, ny) === D_LOCKED) continue;
+        if (!this.canStep(cx, cy, dx, dy, true, over) || this.door(nx, ny) === D_LOCKED) continue;
         const k = this.idx(nx, ny);
         if (d[k] < 0) { d[k] = d[this.idx(cx, cy)] + 1; q.push([nx, ny]); }
       }
@@ -372,6 +397,137 @@ function doorway(L, r, o) {
   return null;
 }
 
+// ---- levels drawn from a picture ----
+// Each row of the picture is a string, one character per square:
+//   (space) rock      # built wall      . floor indoors     , ground outdoors
+//   ~ water   % lava   T tree   I iron bars   B drawbridge (raised)   G its gate
+//   + door    ' open doorway    L locked door    < > stairs    0 boulder
+// Lower-case letters are marks: floor, and their squares are returned by name.
+// Indoor floor is gathered into rooms (see finishRooms).
+export function stamp(L, rows, ox = (L.w - Math.max(...rows.map((r) => r.length))) >> 1, oy = (L.h - rows.length) >> 1) {
+  const marks = {}, at = (x, y) => rows[y]?.[x] ?? " ";
+  L.inside ||= new Set(); L.doorless ||= new Set(); L.built ||= new Set();
+  const indoors = (x, y) => {
+    let out = false;
+    for (const [dx, dy] of DIR4) { const c = at(x + dx, y + dy); if (c === ".") return true; if (c === "," || c === "~" || c === "%") out = true; }
+    return !out;
+  };
+  for (let y = 0; y < rows.length; y++) for (let x = 0; x < rows[y].length; x++) {
+    const c = rows[y][x], X = ox + x, Y = oy + y;
+    if (!L.in(X, Y)) continue;
+    const k = L.idx(X, Y);
+    L.inside.delete(k); L.built.delete(k); L.doors[k] = D_NONE;
+    let t = FLOOR, inside = false;
+    if (c === " ") t = WALL;
+    else if (c === "#") { t = WALL; L.built.add(k); }
+    else if (c === ".") inside = true;
+    else if (c === ",") inside = false;
+    else if (c === "~") t = WATER;
+    else if (c === "%") t = LAVA;
+    else if (c === "T") t = TREE;
+    else if (c === "I") t = BARS;
+    else if (c === "B") { t = WATER; (marks.B ||= []).push([X, Y]); }
+    else if (c === "G") { t = WALL; L.built.add(k); (marks.G ||= []).push([X, Y]); }
+    else if (c === "+") { t = DOOR; L.built.add(k); }
+    else if (c === "'") { t = DOOR; L.built.add(k); L.doorless.add(k); }
+    else if (c === "L") { t = DOOR; L.built.add(k); L.doors[k] = D_LOCKED; }
+    else {
+      inside = indoors(x, y);
+      if (c === "<") { t = UPSTAIRS; L.upstairs = [X, Y]; L.start = [X, Y]; }
+      else if (c === ">") { t = STAIRS; L.stairs = [X, Y]; }
+      else if (c === "0") L.boulders.push({ x: X, y: Y });
+      else (marks[c] ||= []).push([X, Y]);
+    }
+    L.tiles[k] = t;
+    if (inside && t !== WALL) L.inside.add(k);
+  }
+  return marks;
+}
+
+// After stamping: everything outdoors is one cave-like room (lit or dark), and every stretch of
+// indoor floor is a room of its own, with its walls and doors.
+export function finishRooms(L, { lit = true, indoorLit = true } = {}) {
+  L.inside ||= new Set(); L.built ||= new Set();
+  L.roomOf.fill(-1); L.wallOf.fill(-1);
+  L.rooms = [{ x: 1, y: 1, w: L.w - 2, h: L.h - 2, lit, id: 0, cave: true, special: "outside" }];
+  for (let k = 0; k < L.tiles.length; k++) if (L.tiles[k] !== WALL && L.tiles[k] !== DOOR && !L.inside.has(k)) L.roomOf[k] = 0;
+  for (const k0 of L.inside) {
+    if (L.roomOf[k0] >= 0 || L.tiles[k0] === DOOR) continue;
+    const id = L.rooms.length, list = [k0];
+    L.roomOf[k0] = id;
+    let x0 = L.w, y0 = L.h, x1 = 0, y1 = 0;
+    for (let h = 0; h < list.length; h++) {
+      const k = list[h], cx = k % L.w, cy = (k / L.w) | 0;
+      x0 = Math.min(x0, cx); x1 = Math.max(x1, cx); y0 = Math.min(y0, cy); y1 = Math.max(y1, cy);
+      for (const [dx, dy] of DIR8) {
+        const nx = cx + dx, ny = cy + dy;
+        if (!L.in(nx, ny)) continue;
+        const nk = L.idx(nx, ny);
+        if (L.tiles[nk] === WALL || L.tiles[nk] === DOOR) { if (L.wallOf[nk] < 0) L.wallOf[nk] = id; continue; }
+        if ((dx && dy) || !L.inside.has(nk) || L.roomOf[nk] >= 0) continue;
+        L.roomOf[nk] = id; list.push(nk);
+      }
+    }
+    L.rooms.push({ x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, lit: indoorLit, id, special: "hall" });
+  }
+  // built walls that face only the outdoors still look built
+  for (const k of L.built) if (L.wallOf[k] < 0) L.wallOf[k] = 0;
+  L.inside = null; L.built = null;
+  if (!L.start) L.start = L.upstairs || L.randomFloor();
+  L.upstairs ||= [...L.start];
+  L.stairs ||= [...L.start];
+}
+
+// ---- mazes: passages one square wide, as in NetHack's Gehennom ----
+// Carves the whole level; returns the dead ends (good places to hide things).
+export function carveMaze(L, loops = 0.06) {
+  L.tiles.fill(WALL);
+  const cw = (L.w - 2) >> 1, ch = (L.h - 2) >> 1;            // cells sit on odd squares
+  const seen = new Uint8Array(cw * ch), stack = [[rn(cw), rn(ch)]];
+  const put = (cx, cy) => { L.tiles[L.idx(1 + cx * 2, 1 + cy * 2)] = FLOOR; };
+  seen[stack[0][1] * cw + stack[0][0]] = 1; put(...stack[0]);
+  while (stack.length) {
+    const [cx, cy] = stack[stack.length - 1];
+    const next = shuffle(DIR4.slice()).find(([dx, dy]) => cx + dx >= 0 && cy + dy >= 0 && cx + dx < cw && cy + dy < ch && !seen[(cy + dy) * cw + cx + dx]);
+    if (!next) { stack.pop(); continue; }
+    const [dx, dy] = next;
+    L.tiles[L.idx(1 + cx * 2 + dx, 1 + cy * 2 + dy)] = FLOOR;
+    seen[(cy + dy) * cw + cx + dx] = 1; put(cx + dx, cy + dy);
+    stack.push([cx + dx, cy + dy]);
+  }
+  for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
+    if (cx + 1 < cw && rand() < loops) L.tiles[L.idx(2 + cx * 2, 1 + cy * 2)] = FLOOR;
+    if (cy + 1 < ch && rand() < loops) L.tiles[L.idx(1 + cx * 2, 2 + cy * 2)] = FLOOR;
+  }
+}
+// Set a picture into a maze: a ring of passage around it keeps the maze in one piece.
+export function stampInMaze(L, rows, ox, oy) {
+  const w = Math.max(...rows.map((r) => r.length)), h = rows.length;
+  ox ??= 3 + rn((L.w - w - 6) >> 1) * 2; oy ??= 3 + rn((L.h - h - 6) >> 1) * 2;
+  for (let y = oy - 1; y <= oy + h; y++) for (let x = ox - 1; x <= ox + w; x++) if (x > 0 && y > 0 && x < L.w - 1 && y < L.h - 1) L.tiles[L.idx(x, y)] = FLOOR;
+  return stamp(L, rows, ox, oy);
+}
+export function deadEnds(L) {
+  const out = [];
+  for (let y = 1; y < L.h - 1; y++) for (let x = 1; x < L.w - 1; x++)
+    if (L.tiles[L.idx(x, y)] === FLOOR && DIR4.filter(([dx, dy]) => L.tile(x + dx, y + dy) !== WALL).length === 1) out.push([x, y]);
+  return out;
+}
+// Stairs for a level without rooms: up at one end, down as far from it as the level goes.
+// `from` and `to` may fix either end. Leaves out the stairs you ask it to.
+export function farStairs(L, { up = true, down = true, from = null, ok = () => true } = {}) {
+  const floor = [];
+  for (let k = 0; k < L.tiles.length; k++) if (L.tiles[k] === FLOOR && !L.boulderAt(k % L.w, (k / L.w) | 0) && ok(k % L.w, (k / L.w) | 0)) floor.push(k);
+  if (!from) { const a = floor[rn(floor.length)], d0 = L.distances(a % L.w, (a / L.w) | 0); let far = a; for (const k of floor) if (d0[k] > d0[far]) far = k; from = [far % L.w, (far / L.w) | 0]; }
+  const d = L.distances(...from);
+  let top = 0; for (const k of floor) top = Math.max(top, d[k]);
+  const cands = floor.filter((k) => d[k] >= top * 0.75), dn = cands[rn(cands.length)] ?? floor[0];
+  L.upstairs = [...from]; L.start = [...from]; L.stairs = [dn % L.w, (dn / L.w) | 0];
+  if (up) L.tiles[L.idx(...from)] = UPSTAIRS;
+  if (down) L.tiles[dn] = STAIRS;
+}
+export { carveCave, joinCave, caveRoom, regions };
+
 // Recursive shadowcasting: marks visible tiles in `out` (Uint8Array).
 export function computeFOV(L, ox, oy, radius, out) {
   out.fill(0);
@@ -398,7 +554,7 @@ function cast(L, cx, cy, row, start, end, radius, xx, xy, yx, yy, out) {
       if (start < rSlope) continue;
       if (end > lSlope) break;
       if (dx * dx + dy * dy < r2 && L.in(X, Y)) out[L.idx(X, Y)] = 1;
-      const wall = !L.open(X, Y) || L.closedDoor(X, Y);
+      const wall = !L.clear(X, Y) || L.closedDoor(X, Y);
       if (blocked) {
         if (wall) { newStart = rSlope; continue; }
         blocked = false; start = newStart;
