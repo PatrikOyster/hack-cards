@@ -13,6 +13,7 @@ if (autoplay) document.body.classList.add("autoplay");
 
 const game = new Game();
 game.interactive = !autoplay; // teleport control asks the player
+game.persist = !autoplay;     // save files and bones: never for the bot
 // teleport control: click the minimap to pick the spot
 document.getElementById("minimap").addEventListener("click", (e) => {
   if (!game.pendingTeleport) return;
@@ -344,8 +345,34 @@ function after() {
   showWrite();
   for (const uid of pulses) if (uid) ui.pulseCard(uid);
   ui.render(game);
+  if (fx.some((e) => e.t === "level") || game.turn - lastSave >= 40) saveNow();
   const L = game.level, near = L.monsters.filter((m) => game.sees(m.x, m.y) && !m.tame && !m.peaceful).length;
   sound.setDanger(Math.min(1, near / 3));
+}
+
+// ---- save file: written as you play, gone when you die ----
+let lastSave = 0;
+function saveNow() {
+  if (!game.persist || !started || game.over || game.turn < 1) return;
+  if (game.saveGame()) lastSave = game.turn;
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) saveNow(); });
+window.addEventListener("pagehide", saveNow);
+function showContinue() {
+  const info = game.persist && !autoplay ? Game.savedInfo() : null;
+  document.getElementById("continue-row").hidden = !info;
+  document.getElementById("start-btn").textContent = info ? "Begin a new adventure" : "Begin the adventure";
+  if (info) document.getElementById("continue-info").textContent = `Your ${info.title} waits on ${info.where}: level ${info.lvl}, turn ${info.turn}. A new adventure replaces this one.`;
+}
+function continueGame() {
+  if (!game.loadGame()) { game.msg("The saved game could not be read."); showContinue(); return; }
+  bot.reset();
+  endShown = false; endTimer = 0; lastSave = game.turn;
+  startSound();
+  started = true;
+  ui.showOverlay("start", false);
+  game.msg(`Welcome back, ${game.title()}!`, "good");
+  after();
 }
 
 // While an identify scroll waits for a choice, say so above the cave.
@@ -383,7 +410,7 @@ function restart() {
   cancelWand(); cancelThrow();
   ui.showOverlay("end", false);
   after();
-  if (!autoplay) { started = false; creator.render(); ui.showOverlay("start", true); }
+  if (!autoplay) { started = false; creator.render(); ui.showOverlay("start", true); showContinue(); }
 }
 
 // ---------------------------------------------------------------- input ----
@@ -510,10 +537,13 @@ document.getElementById("journal").addEventListener("pointerdown", (e) => { if (
 
 function begin() {
   startSound();
+  Game.forgetSave(); lastSave = 0;
   started = true;
   ui.showOverlay("start", false);
 }
 document.getElementById("start-btn").addEventListener("click", begin);
+document.getElementById("continue-btn").addEventListener("click", continueGame);
+showContinue();
 const creator = setupCreator(game, (char) => { game.reset(char); bot.reset(); after(); });
 document.getElementById("again-btn").addEventListener("click", restart);
 

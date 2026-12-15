@@ -83,7 +83,7 @@ export function installCommands(Game) {
       (L.engravings ||= []).push({ x: p.x, y: p.y, text, type });
       this.msg(`You ${how}: "${text}".`);
       for (const s of after) this.msg(s);
-      this.breakConduct?.("illiterate");
+      if (text.trim().toLowerCase() !== "x") this.breakConduct("illiterate");
       if (time > 0) p.para += time;
       this.emit({ t: "engrave", x: p.x, y: p.y });
       return true;
@@ -227,7 +227,7 @@ export function installCommands(Game) {
           case 5: if (p.gold > 0) { p.gold = 0; this.msg("You notice you have no gold!", "bad"); } else this.msg("You feel a strange sense of loss."); break;
           case 6:
             if (p.luck + rn(5) < 0) { this.msg("You feel your luck is changing."); p.luck = Math.min(10, p.luck + 1); }
-            else { this.msg("A voice echoes: \"Thy wish is granted!\"", "good"); this.pendingWish = true; this.breakConduct?.("wishless"); }
+            else { this.msg("A voice echoes: \"Thy wish is granted!\"", "good"); this.pendingWish = true; }
             break;
           case 7: {
             this.msg("A voice echoes: \"Thy audience hath been summoned!\"", "bad");
@@ -330,7 +330,7 @@ export function installCommands(Game) {
         this.msg("You don't know how to turn undead!");
         return false;
       }
-      this.breakConduct?.("atheist");
+      this.breakConduct("atheist");
       const god = this.godName(this.char.align);
       if (p.anger > 0 || p.luck < 0) {
         this.msg(`For some reason, ${god} seems to ignore you.`, "bad");

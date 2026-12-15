@@ -573,6 +573,7 @@ export class UI {
     }).join("") || `<div class="j-empty">No skills.</div>`;
     for (const b of $("j-skills").querySelectorAll(".j-enhance")) b.onclick = () => this.h.enhance(b.dataset.skill);
     const traps = TRAPS.filter((t) => game.knownTraps.has(t.id));
+    $("j-conduct").innerHTML = game.conductRows().map((r) => `<div class="j-conduct${r.kept ? "" : " broken"}"><b>${r.kept ? "✓" : "✗"} ${r.name}.</b> ${r.text}</div>`).join("");
     $("j-traps").innerHTML = traps.map((t) => `<div class="j-item"><span class="j-trap-dot" style="background:#${t.color.toString(16).padStart(6, "0")}"></span><div><b>${cap(t.id)}</b><small>${t.desc}</small></div></div>`).join("") || `<div class="j-empty">None found yet. Wait (Space) next to suspicious spots to search.</div>`;
     const cats = [["potion", "Potions"], ["scroll", "Scrolls"], ["spellbook", "Spellbooks"], ["ring", "Rings"], ["wand", "Wands"], ["amulet", "Amulets"]];
     $("j-disc").innerHTML = cats.map(([cat, label]) => {
@@ -596,6 +597,8 @@ export class UI {
       <div><b>${game.p.kills}</b><span>monsters slain</span></div>
       <div><b>${game.p.gold}</b><span>gold</span></div>
       <div><b>${game.turn}</b><span>turns</span></div>`;
+    const kept = game.conductsKept();
+    $("end-conducts").textContent = kept.length ? "Conducts kept: " + kept.map((r) => r.name.toLowerCase()).join(", ") + "." : "";
     this.showOverlay("end", true);
   }
 }

@@ -46,7 +46,7 @@
   </div>
   <div id="messages"></div>
   <div id="prompt"></div>
-  <div id="help">WASD + QEZX move/attack · Space wait · Enter use stairs (&lt; up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · V shoot a bow · C close a door · O open a box · B buy · P pay · drop in a shop to sell · F eat / G pick up what you stand on · J journal · M sound · wheel: zoom</div>
+  <div id="help">WASD + QEZX move/attack · Space wait · Enter use stairs (&lt; up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · V shoot a bow · C close a door · O open a box · B buy · P pay · drop in a shop to sell · F eat / G pick up what you stand on · Shift+Z cast a spell · Shift+E write on the floor · # more: chat, sit, untrap, ride · J journal · M sound · wheel: zoom</div>
   <div id="autoplay-tag">AUTOPLAY</div>
 
   <div id="loading" class="overlay show"><div class="panel"><h1>Hack Cards</h1><p>Lighting the torches…</p></div></div>
@@ -54,6 +54,7 @@
     <div class="panel">
       <h1>Hack Cards</h1>
       <p class="sub">Delve twenty dungeon levels deep and take the Ember Crown from the Hollow King.</p>
+      <div id="continue-row" hidden><button id="continue-btn">Continue</button><div id="continue-info"></div></div>
       <div class="creator">
         <div class="cc-portrait">
           <img id="cc-img" alt="">
@@ -114,7 +115,7 @@
     <div class="panel journal-panel">
       <div class="j-head"><h2 id="j-title">Journal</h2><button id="j-close" class="ghost" title="Close (J or Esc)">✕</button></div>
       <div class="j-cols">
-        <section><h3>Abilities</h3><div id="j-intr"></div><h3>Skills <span id="j-slots"></span></h3><div id="j-skills"></div><h3>Known traps</h3><div id="j-traps"></div></section>
+        <section><h3>Abilities</h3><div id="j-intr"></div><h3>Skills <span id="j-slots"></span></h3><div id="j-skills"></div><h3>Known traps</h3><div id="j-traps"></div><h3>Conducts</h3><div id="j-conduct"></div></section>
         <section><h3>Discoveries</h3><div id="j-disc"></div></section>
       </div>
       <p class="j-foot">J or Esc to close</p>
@@ -125,6 +126,7 @@
       <h1 id="end-title">You died</h1>
       <p id="end-reason" class="sub"></p>
       <div id="end-stats"></div>
+      <p id="end-conducts" class="sub"></p>
       <button id="again-btn">Play again</button>
     </div>
   </div>

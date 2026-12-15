@@ -57,6 +57,7 @@ export function installSpells(Game) {
     study(it) {
       const p = this.p, d = it.def;
       if (p.blind > 0) { this.msg("You can't see to read."); return false; }
+      this.breakConduct("illiterate");
       if (d.id === "spellbook of blank paper") { this.identifyType(d.id); this.msg("This spellbook is all blank."); return true; }
       const known = p.spells[d.spell];
       if (it.studyLeft > 0) {

@@ -7,6 +7,7 @@ import {
 import { installSkills } from "./skills.js";
 import { installSpells } from "./spells.js";
 import { installCommands } from "./commands.js";
+import { installSave } from "./save.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -151,6 +152,7 @@ export class Game {
     this.over = false;
     this.pendingIdentify = 0; this.pickMode = "identify"; this.pendingWish = false; this.genocided = new Set(); this.artifactsMade = new Set();
     this.won = false;
+    this.conduct = {};
     this.deathReason = "";
     this.maxDepth = 1;
     this.inv = [];
@@ -247,6 +249,18 @@ export class Game {
       return;
     }
     const kind = this.levelKind(branch, depth);
+    // someone may have died here before you
+    if (this.loadBones(branch, depth, kind)) {
+      const B = this.level;
+      [this.p.x, this.p.y] = how === "fall" ? B.randomFloor((x, y) => !B.monsterAt(x, y)) : how === "branch" && B.branch ? [B.branch.x, B.branch.y] : B.start;
+      const at = [this.p.x, this.p.y], m = B.monsterAt(...at);
+      if (m) { const free = DIR8.map(([dx, dy]) => [at[0] + dx, at[1] + dy]).find(([x, y]) => B.open(x, y) && !B.monsterAt(x, y)); if (free) [m.x, m.y] = free; else B.monsters = B.monsters.filter((o) => o !== m); }
+      this.p.inTemple = false;
+      this.placePets();
+      this.msg(`You climb down to ${this.where()}.`);
+      this.emit({ t: "level" });
+      return;
+    }
     const L = this.level = new Level(depth, kind);
     L.traps = []; L.altars = []; L.fountains = []; L.sinks = []; L.graves = []; L.engravings = []; L.thrones = [];
     this.p.inTemple = false;
@@ -708,6 +722,7 @@ export class Game {
     if (!t) return false;
     if (p.gold < offer) { this.msg(`"Cheapskate." (The priest expects ${offer} gold.)`); return false; }
     p.gold -= offer; this.emit({ t: "gold", amount: -offer });
+    this.breakConduct("atheist");
     p.ublessed ||= 0;
     if (p.ublessed < 20 && (p.ublessed < 9 || !rn(p.ublessed))) {
       this.msg('"Thou hast been rewarded for thy devotion."', "good");
@@ -1425,6 +1440,7 @@ export class Game {
     const p = this.p, L = this.level, id = it.def.id, b = it.buc === "b" ? 1 : it.buc === "c" ? -1 : 0;
     if (p.blind && !this.casting) { this.msg("You can't see to read! The scroll crumbles to dust."); return; }
     if (this.has("dunce") && !this.casting && rand() < 0.5) { this.msg("You can't make out the words. Being a dunce is hard."); return; }
+    if (!this.casting) this.breakConduct("illiterate");
     if (id === "scroll of blank paper") { this.identifyType(id); this.msg("This scroll seems to be blank."); return; }
     this.identifyType(id);
     const conf = p.conf > 0;
@@ -1593,6 +1609,7 @@ export class Game {
         const target = seen.sort((a, c) => cheb(a.x, a.y, p.x, p.y) - cheb(c.x, c.y, p.x, p.y))[0]?.def || pick(this.monsterPool());
         const doomed = b > 0 ? MONSTERS.filter((o) => o.b === target.b && !o.fx?.unique) : [target];
         for (const o of doomed) this.genocided.add(o.n);
+        this.breakConduct("genocideless");
         let n = 0;
         for (const m of L.monsters.slice()) if (this.genocided.has(m.def.n) && m.hp > 0) { m.hp = 0; this.emit({ t: "die", who: m.uid, n: m.def.n }); n++; }
         L.monsters = L.monsters.filter((m) => m.hp > 0);
@@ -1722,7 +1739,9 @@ export class Game {
     if (d.corpse) { if (p.nutrition > 1800) { this.msg("You're too full to eat it."); if (floor) this.level.items.push(floor); else this.addToInv({ ...it, uid: uidCounter++, qty: 1 }, true); return; } this.eatCorpse(it, floor); return; }
     if (p.nutrition > 1800) { this.msg("You're having a hard time getting all of it down. You stop eating."); this.addToInv({ ...it, uid: uidCounter++, qty: 1 }, true); return; }
     p.nutrition += d.nutrition;
+    this.ateConduct(d);
     // NetHack's special foods
+    if (d.id === "fortune cookie" && !p.blind) this.breakConduct("illiterate");
     if (d.id === "fortune cookie") this.msg(`This cookie has a scrap of paper inside. It reads: "${pick(FORTUNES)}"`, "hint");
     else if (d.id === "carrot" && p.blind) { p.blind = 0; this.msg("Your vision improves.", "good"); }
     else if (d.id === "tripe ration" && this.char.race !== "orc") { this.msg("Yak - dog food!", "bad"); if (rand() < 0.5) { p.nutrition -= 20; p.conf += rnd(3); this.msg("You feel a bit queasy.", "bad"); } }
@@ -2211,6 +2230,7 @@ export class Game {
     this.pendingWish = false;
     const def = ITEM[id];
     if (!def) return false;
+    this.breakConduct("wishless");
     const it = this.makeItem(def, { buc: "b", ench: def.cat === "armor" ? 2 : undefined });
     if (def.cat === "potion") it.qty = 2;
     if (def.cat === "wand") it.charges = 3 + rn(3);
@@ -2563,6 +2583,7 @@ export class Game {
 
   eatCorpse(it, floor) {
     const p = this.p, m = it.def.corpse, fx = CORPSE_FX[m.n] || {}, n = m.n;
+    this.ateConduct(it.def);
     const state = fx.tainted ? "tainted" : this.freshness(it);
     if (state === "tainted" || (state === "rotten" && this.corpseAge(it) > 200)) {
       this.msg(`Ulch — that meat was tainted! You feel deathly sick.`, "bad");
@@ -3104,6 +3125,7 @@ export class Game {
     if (!mk || !blank || !id) return false;
     const base = this.inkCost(id), actual = Math.floor(base / 2) + rn(Math.max(1, Math.floor(base / 2)));
     if (mk.charges < Math.floor(base / 2)) { this.msg("Your marker is too dry to write that!", "bad"); return false; }
+    this.breakConduct("illiterate");
     const buc = blank.buc, bk = blank.bucKnown;
     this.removeOne(blank);
     if (mk.charges < actual) { mk.charges = 0; this.msg("Your marker dries out!", "bad"); this.msg("The scroll is now useless and disappears!", "bad"); return true; }
@@ -3167,6 +3189,7 @@ export class Game {
     const p = this.p, here = !this.has("levitation") && this.altarAt(p.x, p.y);
     const align = here ? here.align : this.char.align, g = this.godName(align);
     this.msg(`You begin praying to ${g}.`);
+    this.breakConduct("atheist");
     const tr = this.troubles();
     let type;
     if (align !== this.char.align) type = -2;
@@ -3268,6 +3291,7 @@ export class Game {
     if (!it?.def.corpse) { this.msg("You can only offer corpses."); return false; }
     if (this.corpseAge(it) > 50) { this.msg("Nothing happens. (Only fresh corpses will do.)"); return true; }
     if (fi) L.items = L.items.filter((o) => o !== fi); else this.removeOne(it);
+    this.breakConduct("atheist");
     this.emit({ t: "drop", uid });
     this.msg(`Your sacrifice is consumed in a ${A.align === "lawful" ? "flash of light" : A.align === "neutral" ? "cloud of smoke" : "burst of flame"}!`);
     const value = it.def.corpse.lv + 1, mine = this.char.align, g = this.godName();
@@ -3629,6 +3653,7 @@ export class Game {
     m.asleep = false; m.aware = true;
     if (m.peaceful) this.provoke(m);
     if (tmp > rnd(20)) {
+      if (w) this.breakConduct("weaponless");
       const martial = !w && !!p.skills?.martial;
       const rolled = w ? dice(...w.def.dmg) + (w.def.dmgBonus || 0) : martial ? rnd(4) + rn(Math.floor(this.stat("dex") / 3) + 1) : rnd(2);
       let dmg = rolled + (w ? w.ench : 0);
@@ -3713,6 +3738,7 @@ export class Game {
     const p = this.p, L = this.level;
     m.hp = 0;
     p.kills++;
+    this.breakConduct("pacifist");
     this.msg(`You ${verb === "burned" ? "burn" : "kill"} the ${m.def.n}!`, "kill");
     this.emit({ t: "die", who: m.uid, n: m.def.n });
     const lv = m.def.lv;
@@ -3940,12 +3966,14 @@ export class Game {
     if (/^(starv|strang|died|turned)/.test(cause)) this.deathReason = cause;
     this.msg(`You die... (${this.deathReason})`, "bad");
     this.emit({ t: "dead" });
+    this.gameEnded();
   }
 
   win() {
     this.won = true; this.over = true;
     this.msg("You hold the Ember Crown aloft. The caves fall silent. You win!", "good");
     this.emit({ t: "won" });
+    this.gameEnded();
   }
 
   score() {
@@ -4242,3 +4270,4 @@ export class Game {
 installSkills(Game);
 installSpells(Game);
 installCommands(Game);
+installSave(Game, { corpseDef, getUid: () => uidCounter, setUid: (n) => { uidCounter = n; } });
