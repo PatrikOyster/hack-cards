@@ -77,6 +77,13 @@ export class Bot {
     // spells: what we know well enough and have the power for
     const spell = (id) => { const s = p.spells?.[id], d = s && game.spellDef(id); return s && s.know > 0 && !(p.stun > 0) && !(p.conf > 0) && p.pw >= d.level * 5 && p.nutrition > 60 && game.burden() < 4 && game.spellFail(id) <= 35 ? id : null; };
     if (p.hp < p.maxhp * 0.5) { const h = spell("extra healing") || spell("healing"); if (h) return { kind: "cast", id: h, dir: [0, 0] }; }
+    // badly hurt with something at our throat: write Elbereth in the dust, and stay on it while it holds
+    const scared = adjacent.filter((m) => game.respectsElbereth(m));
+    if (p.hp < p.maxhp * 0.6 && scared.length && game.elberethAt(p.x, p.y)) return { kind: "rest" };
+    if (p.hp < p.maxhp * 0.4 && scared.length === adjacent.length && adjacent.length && !game.engravingAt(p.x, p.y) && !game.has("levitation") && !p.blind && ![2, 5].includes(L.tile(p.x, p.y)) && !game.featureAt(p.x, p.y) && this.wroteAt !== game.turn - 1) {
+      this.wroteAt = game.turn;
+      return { kind: "engrave" };
+    }
     if (p.hp < p.maxhp * 0.4) {
       const heal = find((i) => game.isKnown(i) && /healing/.test(i.def.id)) || find((i) => i.def.cat === "potion" && !game.isKnown(i));
       if (heal) return { kind: "use", uid: heal.uid };

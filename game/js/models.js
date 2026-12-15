@@ -765,6 +765,7 @@ function toolModel(g, def, look) {
     case "stethoscope": { const t = torus(0.12, 0.012, mat(0x202020), 0, 0.02, 0, 12); t.rotation.x = Math.PI / 2; g.add(t); g.add(cyl(0.05, 0.05, 0.03, metal, 0.14, 0.02, 0.1, 10)); break; }
     case "marker": { const m = cyl(0.025, 0.025, 0.3, mat(0x202030), 0, 0.03, 0, 8); m.rotation.z = Math.PI / 2; g.add(m); const c = cyl(0.028, 0.028, 0.08, mat(0xd02040), 0.14, 0.03, 0, 8); c.rotation.z = Math.PI / 2; g.add(c); break; }
     case "whistle": { const w = cyl(0.035, 0.035, 0.2, mat(look?.hex ?? 0xb8bcc8, { metal: 0.7, rough: 0.3 }), 0, 0.04, 0, 8); w.rotation.z = Math.PI / 2; g.add(w); g.add(ball(0.06, mat(look?.hex ?? 0xb8bcc8, { metal: 0.7, rough: 0.3 }), 0.1, 0.05, 0)); break; }
+    case "saddle": { const l = mat(0x6a3a1a, { rough: 0.6 }); const s = box(0.3, 0.07, 0.22, l, 0, 0.1, 0); g.add(s); g.add(box(0.06, 0.12, 0.2, l, -0.14, 0.15, 0)); g.add(box(0.05, 0.09, 0.16, l, 0.14, 0.13, 0)); for (const z of [-1, 1]) { g.add(box(0.2, 0.16, 0.02, l, 0, 0.04, z * 0.12)); g.add(torus(0.035, 0.008, metal, 0, 0.02, z * 0.15, 8)); } break; }
     case "pickaxe": { const h = cyl(0.025, 0.025, 0.5, wood, 0, 0.03, 0, 6); h.rotation.x = Math.PI / 2; g.add(h); const hd = box(0.4, 0.05, 0.05, metal, 0, 0.03, -0.22); g.add(hd); const tip = cone(0.03, 0.12, metal, 0.24, 0.03, -0.22, 6); tip.rotation.z = -Math.PI / 2; g.add(tip); break; }
     case "stone": { const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.09, 0), mat(0x8a8c94, { rough: 0.8 })); st.scale.set(1.2, 0.7, 1); st.position.y = 0.06; st.rotation.y = 0.6; g.add(st); break; }
     case "horn": { const c = cone(0.05, 0.42, mat(0xf0ead8, { rough: 0.4 }), 0, 0.05, 0, 8); c.rotation.z = -Math.PI / 2; g.add(c); for (let i = 0; i < 4; i++) { const r = torus(0.045 - i * 0.009, 0.006, mat(0xd8d0b8), -0.12 + i * 0.08, 0.05, 0, 8); r.rotation.y = Math.PI / 2; g.add(r); } break; }
@@ -785,6 +786,19 @@ export function makeAltar(align) {
   return g;
 }
 
+// An opulent throne: gold frame, red cushions, a high back with two finials.
+export function makeThrone() {
+  const g = new THREE.Group();
+  const au = mat(0xd8a830, { metal: 0.7, rough: 0.3 }), red = mat(0x9a1828, { rough: 0.8 });
+  g.add(box(0.6, 0.12, 0.56, mat(0x5a4a40), 0, 0.06, 0));
+  g.add(box(0.5, 0.3, 0.46, au, 0, 0.27, 0));
+  g.add(box(0.42, 0.06, 0.38, red, 0, 0.45, 0.02));
+  g.add(box(0.5, 0.62, 0.08, au, 0, 0.73, -0.2));
+  g.add(box(0.38, 0.44, 0.03, red, 0, 0.74, -0.15));
+  for (const s of [-1, 1]) { g.add(box(0.07, 0.2, 0.42, au, s * 0.25, 0.52, 0)); g.add(ball(0.05, au, s * 0.21, 1.08, -0.2)); }
+  g.add(ball(0.04, mat(0x40c0ff, { glow: 0x2060a0, rough: 0.2 }), 0, 1.0, -0.15));
+  return g;
+}
 // A kitchen sink: a white basin on a cabinet, with a bent tap.
 export function makeSink() {
   const g = new THREE.Group();

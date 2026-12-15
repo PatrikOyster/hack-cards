@@ -6,6 +6,7 @@ import {
 } from "./data.js";
 import { installSkills } from "./skills.js";
 import { installSpells } from "./spells.js";
+import { installCommands } from "./commands.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -41,6 +42,7 @@ const DESCRIPTIONS = {
   "tin whistle": "Makes a high whistling sound that wakes monsters.",
   "magic whistle": "Makes a strange whistling sound that brings your pets to your side.",
   "pick-axe": "Dig through walls and rock, or down through the floor.",
+  "saddle": "Put it on a tame pony or horse next to you, then ride it (# then R): you move at its speed.",
   "unicorn horn": "Cures confusion, stunning, blindness, hallucination and sickness (cursed, it causes them).",
   "ring of protection": "Wear it for better armor class.",
   "ring of regeneration": "Heals you every turn, but makes you hungry.",
@@ -246,7 +248,7 @@ export class Game {
     }
     const kind = this.levelKind(branch, depth);
     const L = this.level = new Level(depth, kind);
-    L.traps = []; L.altars = []; L.fountains = []; L.sinks = []; L.graves = [];
+    L.traps = []; L.altars = []; L.fountains = []; L.sinks = []; L.graves = []; L.engravings = []; L.thrones = [];
     this.p.inTemple = false;
     // the level where the Mines branch off has a second staircase down
     if (branch === "D" && depth === this.dungeon.minesEntry) {
@@ -325,6 +327,18 @@ export class Game {
       if (rn(60) === 0) { const s = freeSpot(r); if (s) L.sinks.push({ x: s[0], y: s[1] }); }
       if (rn(Math.max(2, 80 - depth * 2)) === 0) { const s = freeSpot(r); if (s) this.makeGrave(...s); }
     }
+    // NetHack's throne room: past level 4, one level in six has a court asleep around its throne
+    if (!kind && !final && depth > 4 && rn(6) === 0 && plainRooms.length) {
+      const r = pick(plainRooms), s = freeSpot(r);
+      if (s) {
+        L.thrones.push({ x: s[0], y: s[1] });
+        for (let i = 0, n = 3 + rn(5); i < n; i++) { const m = this.spawnRandomMonster(false, s); if (m && !m.peaceful) m.asleep = true; }
+        const c = this.freeSpots(1, s[0], s[1])[0];
+        if (c && !this.featureAt(...c)) { const box = this.placeBox(...c); box.gold += dice(depth + 4, 40); }
+      }
+    }
+    // a few words left in the dust by those who came before
+    for (const r of plainRooms) if (rn(40) === 0) { const s = freeSpot(r); if (s) L.engravings.push({ x: s[0], y: s[1], type: "dust", text: pick(["Elbereth", "Vlad was here", "ad aerarium", "X marks the spot", "They say that hell is other levels", "Beware of the newt", "Owlbear was here", "You won't get it up the steps"]) }); }
     if (kind === "oracle") this.fillOracle();
     this.placePets();
     if (depth > 1) this.msg(final ? `You reach the bottom of the dungeon (level ${depth}). Something ancient stirs.` : `You climb down to ${this.where()}.`, final ? "bad" : "");
@@ -816,7 +830,7 @@ export class Game {
     if (d.cat === "wand" && known) stat = `${it.charges} ch`;
     if (d.cat === "tool") {
       action = d.bag || d.tricks ? (this.openBag === it ? "Close" : "Open") : d.unlock ? "Unlock" : d.lamp ? (it.lit ? "Snuff" : "Light") : d.face ? (this.p.face === it ? "Take off" : "Put on")
-        : { "magic marker": "Write", "tin whistle": "Blow", "magic whistle": "Blow", "pick-axe": "Dig", "unicorn horn": "Apply", mirror: "Look", stethoscope: "Listen" }[d.id] || "Use";
+        : { "magic marker": "Write", "tin whistle": "Blow", "magic whistle": "Blow", "pick-axe": "Dig", saddle: "Saddle", "unicorn horn": "Apply", mirror: "Look", stethoscope: "Listen" }[d.id] || "Use";
       if (d.bag && known) stat = `${it.contents.length}/${d.bag}`;
       if (d.id === "magic marker") stat = `${it.charges} ink`;
       if (d.tricks && known) stat = `${it.charges} ch`;
@@ -926,7 +940,8 @@ export class Game {
     return true;
   }
   ringBonus(effect) { let b = 0; for (const r of Object.values(this.gear)) if (r?.def.effect === effect && (r.def.cat === "ring" || r.def.charged)) b += r.ench; return b; }
-  speed() { return Math.max(1, Math.round((12 + (this.p.fast > 0 ? 6 : 0) + (this.has("speed") ? 6 : 0) - (this.p.punished ? 4 : 0)) * this.speedFactor())); }
+  // in the saddle you move as fast as your steed, whatever your own legs could do
+  speed() { return this.p.steed ? this.p.steed.def.sp : Math.max(1, Math.round((12 + (this.p.fast > 0 ? 6 : 0) + (this.has("speed") ? 6 : 0) - (this.p.punished ? 4 : 0)) * this.speedFactor())); }
   // A monster's special abilities (none once cancelled).
   mfx(m) { return m.cancelled ? {} : m.def.fx || {}; }
   poisonRes() { return this.has("poisonres"); }
@@ -994,8 +1009,10 @@ export class Game {
       if (h && cheb(h.x, h.y, p.x, p.y) <= 1) { this.msg(`You are stuck to the ${h.def.n}!`, "bad"); return true; }
       p.held = null;
     }
+    if (!this.has("levitation") && !p.steed) this.wipeEngraving(p.x, p.y, rnd(5)); // walking off a word scuffs it
     this.emit({ t: "move", who: "P", from: [p.x, p.y], to: [nx, ny] });
     p.x = nx; p.y = ny;
+    this.rideStep();
     const trap = this.trapAt(nx, ny);
     if (trap) { const d0 = this.depth; this.springTrap(trap); if (this.over || this.depth !== d0) return true; }
     this.arrive();
@@ -1059,6 +1076,8 @@ export class Game {
     const alt = this.altarAt(p.x, p.y);
     if (alt) this.msg(`There is an altar to ${this.godName(alt.align)} (${alt.align}) here. Drop things on it to learn if they are cursed; offer fresh corpses (floor card).`, "hint");
     if (this.sinkAt(p.x, p.y)) this.msg("There is a kitchen sink here. Drink from it, kick it, or drop a ring down the drain (floor card).", "hint");
+    if (this.throneAt(p.x, p.y)) this.msg("There is an opulent throne here. Sit on it, if you dare (floor card, or # then S).", "hint");
+    this.readEngraving();
     const grave = this.graveAt(p.x, p.y);
     if (grave) this.msg(`There is a grave here. The headstone reads: "${grave.text}"`, "hint");
     if (this.fountainAt(p.x, p.y)) this.msg(this.has("levitation") ? "There is a fountain here, far below you." : "There is a fountain here. Drink from it or dip something into it (floor card).", "hint");
@@ -1806,7 +1825,7 @@ export class Game {
     if (it.def.nodir) this.zapNodir(it);
     else if (dir[2]) this.zapDown(it);
     else if (dir[0] === 0 && dir[1] === 0) this.zapSelf(it);
-    else { if (it.def.ray !== "nothing" && it.def.ray !== "probe" && it.def.ray !== "open" && it.def.ray !== "lock") this.identifyType(it.def.id); this.ray(p, dir, it.def.ray, "P"); }
+    else { if (it.def.ray !== "nothing" && it.def.ray !== "probe" && it.def.ray !== "open" && it.def.ray !== "lock") this.identifyType(it.def.id); this.attacked(); this.ray(p, dir, it.def.ray, "P"); }
     if (wrested) { this.msg("The wand turns to dust.", ""); this.removeOne(it); }
     return true;
   }
@@ -2804,6 +2823,7 @@ export class Game {
     if (d.face) return this.p.face === it ? this.takeOffFace(it) : this.putOnFace(it);
     switch (d.id) {
       case "pick-axe": return this.dig(it, dir);
+      case "saddle": return this.saddle(it, dir);
       case "unicorn horn": return this.unicornHorn(it);
       case "mirror": return this.useMirror(it, dir);
       case "stethoscope": return this.listen(it, dir);
@@ -3289,7 +3309,7 @@ export class Game {
   // ------------------------------------------------- sinks and graves ----
   sinkAt(x, y) { return (this.level.sinks || []).find((s) => s.x === x && s.y === y); }
   graveAt(x, y) { return (this.level.graves || []).find((g) => g.x === x && g.y === y); }
-  featureAt(x, y) { return this.fountainAt(x, y) || this.altarAt(x, y) || this.sinkAt(x, y) || this.graveAt(x, y); }
+  featureAt(x, y) { return this.fountainAt(x, y) || this.altarAt(x, y) || this.sinkAt(x, y) || this.graveAt(x, y) || this.throneAt(x, y); }
   // NetHack's mkgrave(): a headstone, up to four cursed things buried below, sometimes gold on top.
   makeGrave(x, y) {
     const L = this.level, g = { x, y, text: pick(EPITAPHS), items: [] };
@@ -3798,6 +3818,7 @@ export class Game {
     const p = this.p;
     const d = m.def, fx = this.mfx(m);
     if (fx.explode) { this.explodeMonster(m); return; }
+    if (!this.has("levitation")) this.wipeEngraving(p.x, p.y, 2);
     this.emit({ t: "attack", who: m.uid, to: [p.x, p.y], n: m.def.n });
     let ac = this.ac();
     const acv = ac >= 0 ? ac : -rnd(-ac);
@@ -3995,6 +4016,8 @@ export class Game {
       return;
     }
     if (dist <= 2 && this.scaryAt(p.x, p.y) && !this.fearless(m)) { m.flee = Math.max(m.flee, 2 + rn(3)); this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]); return; }
+    // Elbereth: it will not strike you in melee, and runs
+    if (dist === 1 && (d.at[0] || fx.sticky) && this.elberethScares(m)) { this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]); return; }
     const adjacent = dist === 1 && (!(m.blindT > 0) || rand() < 0.5) && L.canStep(m.x, m.y, Math.sign(p.x - m.x), Math.sign(p.y - m.y));
     if (adjacent && (d.at[0] || fx.sticky)) {
       if (fx.erratic && rand() < 0.3) { this.stepMonster(m, () => rand()); return; }
@@ -4218,3 +4241,4 @@ export class Game {
 
 installSkills(Game);
 installSpells(Game);
+installCommands(Game);

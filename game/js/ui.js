@@ -153,11 +153,12 @@ export class UI {
     const snk = !game.over && game.sinkAt(game.p.x, game.p.y), grv = !game.over && game.graveAt(game.p.x, game.p.y);
     const alt = !game.over && game.altarAt(game.p.x, game.p.y), bag = !game.over && game.openBag;
     const temple = !game.over && game.inTemple(), oracle = !game.over && game.oracleNear();
-    const extra = (temple ? "T" + game.p.lvl : "") + (oracle ? "O" + game.p.lvl : "") + (snk ? "S" + game.has("levitation") : "") + (grv ? "G" : "") + (alt ? "A" + alt.align : "") + (bag ? "B" + bag.uid + ":" + bag.contents.map((i) => i.uid + "x" + i.qty + i.buc + i.bucKnown).join(".") : "");
+    const thr = !game.over && game.throneAt(game.p.x, game.p.y), eng = !game.over && game.engravingAt(game.p.x, game.p.y);
+    const extra = (thr ? "R" : "") + (eng ? "E" + eng.text + eng.type : "") + (temple ? "T" + game.p.lvl : "") + (oracle ? "O" + game.p.lvl : "") + (snk ? "S" + game.has("levitation") : "") + (grv ? "G" : "") + (alt ? "A" + alt.align : "") + (bag ? "B" + bag.uid + ":" + bag.contents.map((i) => i.uid + "x" + i.qty + i.buc + i.bucKnown).join(".") : "");
     const sig = here.map((f) => f.item.uid + (f.item.def.corpse ? game.freshness(f.item) : "") + (f.price || "") + (f.item.opened ? "o" : "") + (f.item.lockKnown ? "l" : "")).join() + "|" + game.inv.length + "|" + game.p.gold;
     if (el.dataset.sig === sig + (ftn ? "F" + game.has("levitation") : "") + extra) return;
     el.dataset.sig = sig + (ftn ? "F" + game.has("levitation") : "") + extra;
-    const any = here.length > 0 || !!ftn || !!alt || !!bag || !!snk || !!grv || !!temple || !!oracle;
+    const any = here.length > 0 || !!ftn || !!alt || !!bag || !!snk || !!grv || !!temple || !!oracle || !!thr || !!eng;
     el.classList.toggle("show", any);
     if (!any) { el.replaceChildren(); return; }
     const head = document.createElement("div");
@@ -218,6 +219,8 @@ export class UI {
       for (const [label, cost, fn] of buttons) { const b = document.createElement("button"); b.textContent = label; b.disabled = game.p.gold < cost; b.onclick = fn; row.append(b); }
       rows.unshift(row);
     };
+    if (eng) talk(eng.type === "dust" ? "Written in the dust" : eng.type === "burn" ? "Burned into the floor" : "Engraved in the floor", `"${eng.text}"`, [["Write", 0, () => this.h.engrave()]]);
+    if (thr) talk("Opulent throne", "Sit on it, if you dare.", [["Sit", 0, () => this.h.sit()]]);
     if (temple) { const fee = 400 * game.p.lvl; talk(`Priest of ${game.godName(temple.align)}`, "A gift may win you protection.", [[`Give ${fee}`, fee, () => this.h.donate()]]); }
     if (oracle) { const big = 500 + 50 * game.p.lvl; talk("The Oracle", `A saying for 50 gold, a secret for ${big}.`, [["Saying", 50, () => this.h.consult(false)], ["Secret", big, () => this.h.consult(true)]]); }
     if (snk) {
@@ -465,6 +468,9 @@ export class UI {
     if (p.stun) chips.push(["Stunned", "bad"]);
     if (p.tmp?.halluc) chips.push(["Hallucinating", "bad"]);
     if (game.has("levitation")) chips.push(["Levitating", "ok"]);
+    if (p.steed) chips.push([`Riding a ${p.steed.def.n}`, "ok"]);
+    if (p.spellProt > 0) chips.push([`Haze ${p.spellProt}`, "ok"]);
+    if (!game.over && game.elberethAt(p.x, p.y)) chips.push(["Elbereth", "ok"]);
     if (p.tmp?.invis) chips.push(["Invisible", "ok"]);
     if (p.para) chips.push(["Can't move", "bad"]);
     if (p.held) chips.push(["Stuck", "bad"]);
@@ -511,7 +517,7 @@ export class UI {
       if (!L.seen[k]) continue;
       const t = L.tiles[k];
       if (t === WALL) continue;
-      ctx.fillStyle = L.sinks?.some((a) => a.x === x && a.y === y) ? "#c8d0dc" : L.graves?.some((a) => a.x === x && a.y === y) ? "#8a8690" : L.altars?.some((a) => a.x === x && a.y === y) ? "#f0e8ff" : L.fountains?.some((f) => f.x === x && f.y === y) ? "#4aa8ff" : t === STAIRS ? (L.branch && L.branch.x === x && L.branch.y === y ? "#ffe060" : "#ff9a40") : t === UPSTAIRS ? "#a0ff80" : t === DOOR ? "#b0702a" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
+      ctx.fillStyle = L.thrones?.some((a) => a.x === x && a.y === y) ? "#f0c040" : L.sinks?.some((a) => a.x === x && a.y === y) ? "#c8d0dc" : L.graves?.some((a) => a.x === x && a.y === y) ? "#8a8690" : L.altars?.some((a) => a.x === x && a.y === y) ? "#f0e8ff" : L.fountains?.some((f) => f.x === x && f.y === y) ? "#4aa8ff" : t === STAIRS ? (L.branch && L.branch.x === x && L.branch.y === y ? "#ffe060" : "#ff9a40") : t === UPSTAIRS ? "#a0ff80" : t === DOOR ? "#b0702a" : t === CORRIDOR ? (L.lit[k] ? "#6a5e52" : "#38323c") : L.lit[k] ? "#9a8a74" : "#4e4656";
       ctx.fillRect(x * s, y * s, s, s);
     }
     for (const it of L.items) if (it.seen && L.seen[L.idx(it.x, it.y)]) { ctx.fillStyle = it.item.def.cat === "goal" ? "#ff4020" : "#7ad0ff"; ctx.fillRect(it.x * s + 1, it.y * s + 1, 2, 2); }

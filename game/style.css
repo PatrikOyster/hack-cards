@@ -427,6 +427,15 @@ body.autoplay #sound-btn { display: none; }
 
 .wish-panel { max-width: 640px; text-align: center; }
 .wish-panel .sub { opacity: .7; margin: 4px 0 14px; }
+#cmd-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; text-align: left; }
+#cmd-list button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; border: 1px solid #8a6a40; background: #2a2018; color: #f0e0c0; cursor: pointer; font: inherit; font-size: 13px; text-align: left; }
+#cmd-list button:hover { background: #4a3420; border-color: #e0b060; }
+#cmd-list button kbd { flex: none; width: 22px; height: 22px; line-height: 21px; text-align: center; border-radius: 5px; background: #120c0a; border: 1px solid #b08a50; font-weight: 700; text-transform: uppercase; }
+#cmd-list button b { display: block; } #cmd-list button small { opacity: .7; }
+#engrave-text { width: 100%; box-sizing: border-box; padding: 10px 12px; font: inherit; font-size: 20px; letter-spacing: 2px; text-align: center; color: #f8e8c8; background: #120c0a; border: 1px solid #b08a50; border-radius: 8px; margin-bottom: 12px; }
+#engrave-with { display: flex; flex-direction: column; gap: 5px; margin: 6px 0 14px; max-height: 30vh; overflow-y: auto; }
+#engrave-with button { padding: 6px 10px; border-radius: 7px; border: 1px solid #5a4630; background: #1e1612; color: #e8d8b8; cursor: pointer; font: inherit; font-size: 13px; text-align: left; }
+#engrave-with button.on { border-color: #f0c060; background: #4a3420; }
 #wish-list { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 #wish-list button { padding: 10px 8px; border-radius: 8px; border: 1px solid #8a6a40; background: #2a2018; color: #f0e0c0; cursor: pointer; font: inherit; font-size: 13px; text-transform: capitalize; }
 #wish-list button:hover { background: #4a3420; border-color: #e0b060; }

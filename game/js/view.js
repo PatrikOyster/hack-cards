@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { WALL, STAIRS, UPSTAIRS, DIR8, DOOR, CORRIDOR } from "./dungeon.js";
 import { ROLES } from "./data.js";
-import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, makeUpStairs, makeTrap, makeFountain, makeAltar, makeSink, makeGrave, mat } from "./models.js";
+import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, makeUpStairs, makeTrap, makeFountain, makeAltar, makeSink, makeGrave, makeThrone, mat } from "./models.js";
 import { TRAPS } from "./data.js";
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpC = new THREE.Color();
@@ -245,7 +245,7 @@ export class View {
     }
     // sinks and graves
     this.fixtures = new Map();
-    for (const [list, make] of [[L.sinks, makeSink], [L.graves, makeGrave]]) for (const f of list || []) {
+    for (const [list, make] of [[L.sinks, makeSink], [L.graves, makeGrave], [L.thrones, makeThrone]]) for (const f of list || []) {
       const o = make(); o.position.set(f.x, 0, f.y); o.visible = false;
       this.levelGroup.add(o); this.fixtures.set(f, o);
     }
@@ -313,7 +313,7 @@ export class View {
       if (o) o.visible = !!L.seen[L.idx(a.x, a.y)];
     }
     for (const [f, o] of this.fixtures || []) {
-      if (!L.sinks?.includes(f) && !L.graves?.includes(f)) { o.removeFromParent(); this.fixtures.delete(f); continue; }
+      if (!L.sinks?.includes(f) && !L.graves?.includes(f) && !L.thrones?.includes(f)) { o.removeFromParent(); this.fixtures.delete(f); continue; }
       o.visible = !!L.seen[L.idx(f.x, f.y)];
     }
     for (const [f, o] of this.fountains || []) {
@@ -339,6 +339,14 @@ export class View {
       }
       // as in NetHack, only what you have seen lying there (not what lands out of sight)
       o.visible = !!fi.seen && !!L.seen[L.idx(fi.x, fi.y)] && !(this.inFlight?.has(fi.item.uid));
+    }
+    // words on the floor, once you have seen their square
+    for (const e of L.engravings || []) {
+      if (!L.seen[L.idx(e.x, e.y)]) continue;
+      const key = "e" + e.x + "," + e.y + e.type + e.text; keep.add(key);
+      let o = this.floorItems.get(key);
+      if (!o) { o = makeEngraving(e.text, e.type); o.position.set(e.x, 0.012, e.y); this.entityGroup.add(o); this.floorItems.set(key, o); }
+      o.visible = true;
     }
     for (const t of L.traps || []) {
       if (!t.seen) continue;
@@ -549,6 +557,18 @@ export class View {
     this.hero.position.copy(this.heroPos).addScaledVector(hr.lungeDir, Math.sin(hr.lunge * Math.PI) * 0.35);
     if (game.over && !game.won) { this.hero.rotation.z = THREE.MathUtils.lerp(this.hero.rotation.z, Math.PI / 2, k * 0.3); this.hero.position.y = 0.15; }
     else this.hero.rotation.z = 0;
+    // in the saddle: the steed walks under the hero
+    const steed = game.p.steed || null;
+    if (steed !== this.steedOf) {
+      if (this.steedObj) { this.steedObj.removeFromParent(); this.steedObj = null; }
+      this.steedOf = steed;
+      if (steed) { this.steedObj = makeMonster(steed.def); this.entityGroup.add(this.steedObj); }
+    }
+    if (this.steedObj) {
+      this.steedObj.position.copy(this.hero.position);
+      this.steedObj.rotation.y = this.hero.rotation.y;
+      this.hero.position.y += steed.def.s * 0.62;
+    }
 
     // torch
     const flick = 0.85 + Math.sin(t * 13) * 0.05 + Math.sin(t * 7.3) * 0.06 + Math.random() * 0.04;
@@ -729,6 +749,20 @@ function ensureIconRenderer() {
     iconCam = new THREE.PerspectiveCamera(30, 1, 0.01, 50);
     iconRoot = new THREE.Group(); iconScene.add(iconRoot);
   }
+}
+
+// Words written on the floor: pale in the dust, grey when cut in, glowing when burned.
+function makeEngraving(text, type) {
+  const c = document.createElement("canvas"); c.width = 256; c.height = 64;
+  const ctx = c.getContext("2d");
+  ctx.font = `bold ${text.length > 12 ? 20 : 30}px Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillStyle = type === "burn" ? "#ff9a40" : type === "engrave" ? "#c8c8d0" : "#e8d8a8";
+  if (type === "burn") { ctx.shadowColor = "#ff4000"; ctx.shadowBlur = 8; }
+  ctx.fillText(text.length > 22 ? text.slice(0, 21) + "…" : text, 128, 32, 248);
+  const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.23), new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: type === "dust" ? 0.75 : 1 }));
+  m.rotation.x = -Math.PI / 2;
+  return m;
 }
 
 export function itemIcon(def, looks) {

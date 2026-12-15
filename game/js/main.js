@@ -41,6 +41,8 @@ const ui = new UI({
   pray: () => askPray(),
   drinkFountain: () => { if (canAct()) { game.act("quaffFountain"); after(); } },
   cast: (id) => { if (canAct()) castSpell(id); },
+  sit: () => { if (canAct()) { game.act("sit"); after(); } },
+  engrave: () => { if (canAct()) openEngrave(); },
   enhance: (name) => { if (!game.over) { game.enhance(name); after(); ui.renderJournal(game); } },
   donate: () => { if (canAct()) { game.act("donate"); after(); } },
   consult: (major) => { if (canAct()) { game.act("consult", major); after(); } },
@@ -123,7 +125,7 @@ function playSound(e) {
   }
 }
 
-function canAct() { return started && !autoplay && !game.over && game.p.para <= 0 && !journalOpen && !game.pendingWish && !game.pendingWrite; }
+function canAct() { return started && !autoplay && !game.over && game.p.para <= 0 && !journalOpen && !game.pendingWish && !game.pendingWrite && !menuOpen && !engraveOpen; }
 // NetHack asks "Are you sure you want to pray?": a second press (or click) does it.
 let prayArmed = false;
 function askPray() {
@@ -157,7 +159,7 @@ function useCard(uid, dir) {
     pendingWand = uid;
     document.body.classList.add("picking");
     view.setDirPicker(true);
-    const verb = it.def.id === "pick-axe" ? "Dig with" : it.def.id === "mirror" ? "Hold up" : it.def.id === "stethoscope" ? "Listen with" : "Zap";
+    const verb = it.def.id === "saddle" ? "Put on" : it.def.id === "pick-axe" ? "Dig with" : it.def.id === "mirror" ? "Hold up" : it.def.id === "stethoscope" ? "Listen with" : "Zap";
     ui.setPrompt(`${verb} the ${game.baseName(it)}: choose a direction (${dirKeys()}, . at yourself, > down), Esc to cancel`);
     return;
   }
@@ -192,6 +194,82 @@ function askSpell() {
   pendingSpell = true;
   ui.setPrompt("Cast which spell? " + rows.map((r, i) => `${String.fromCharCode(97 + i)}) ${r.id}`).join("  ") + "  (Esc to cancel)");
 }
+// ---- "#": NetHack's extended commands, as a menu ----
+let menuOpen = false, menuEntries = [];
+function showMenu(title, entries) {
+  cancelWand(); cancelThrow();
+  menuEntries = entries; menuOpen = true;
+  document.getElementById("cmd-title").textContent = title;
+  const list = document.getElementById("cmd-list");
+  list.innerHTML = "";
+  for (const [key, label, desc, fn] of entries) {
+    const b = document.createElement("button");
+    const k = document.createElement("kbd"); k.textContent = key;
+    const t = document.createElement("span"); const n = document.createElement("b"); n.textContent = label; const d = document.createElement("small"); d.textContent = desc; t.append(n, d);
+    b.append(k, t);
+    b.onclick = () => { closeMenu(); fn(); };
+    list.appendChild(b);
+  }
+  ui.showOverlay("cmd", true);
+}
+function closeMenu() { menuOpen = false; ui.showOverlay("cmd", false); }
+// Ask for a direction, then do something with it (shares the wand prompt).
+function askDir(label, fn, self = true) {
+  cancelThrow();
+  pendingWand = fn;
+  document.body.classList.add("picking");
+  view.setDirPicker(true, null, 0xf0d080);
+  ui.setPrompt(`${label}: choose a direction (${dirKeys()}${self ? ", . here" : ""}), Esc to cancel`);
+}
+function invokeArtifact() {
+  const arts = game.invokable();
+  if (!arts.length) { game.msg("You carry no artifact to invoke."); after(); return; }
+  if (arts.length === 1) { game.act("invoke", arts[0].uid); after(); return; }
+  showMenu("Invoke which artifact?", arts.map((it, i) => [String.fromCharCode(97 + i), it.def.name, it.def.desc || "", () => { game.act("invoke", it.uid); after(); }]));
+}
+function showCommands() {
+  if (!canAct()) return;
+  showMenu("What do you want to do?", [
+    ["c", "Chat", "Talk to the creature next to you", () => askDir("Chat", (d) => { game.act("chat", d); after(); }, false)],
+    ["e", "Engrave", "Write on the floor. Elbereth scares monsters", () => openEngrave()],
+    ["s", "Sit", "Sit down: on a throne, if you dare", () => { game.act("sit"); after(); }],
+    ["u", "Untrap", "Disarm a trap next to you, or a box at your feet", () => askDir("Untrap", (d) => { game.act("untrap", d); after(); })],
+    ["t", "Turn undead", "A priest's chant against the undead", () => { game.act("turnUndead"); after(); }],
+    ["i", "Invoke", "Call on the power of an artifact", () => invokeArtifact()],
+    ["r", "Ride", game.p.steed ? "Get off your steed" : "Mount the saddled steed next to you", () => { game.act("ride"); after(); }],
+    ["z", "Cast", "Cast a spell you know (Shift+Z)", () => askSpell()],
+    ["a", "Skills", "Advance the skills you have practised (journal)", () => toggleJournal(true)],
+  ]);
+}
+document.getElementById("cmd-btn").addEventListener("click", () => showCommands());
+document.getElementById("cmd-cancel").addEventListener("click", () => closeMenu());
+// E: write on the floor.
+let engraveOpen = false, engraveWith = 0;
+function openEngrave() {
+  if (!canAct()) return;
+  cancelWand(); cancelThrow();
+  engraveOpen = true; engraveWith = 0;
+  const box = document.getElementById("engrave-with");
+  box.innerHTML = "";
+  for (const t of game.engraveTools()) {
+    const b = document.createElement("button");
+    b.textContent = t.label; b.classList.toggle("on", t.uid === engraveWith);
+    b.onclick = () => { engraveWith = t.uid; for (const o of box.children) o.classList.toggle("on", o === b); input.focus(); };
+    box.appendChild(b);
+  }
+  const input = document.getElementById("engrave-text");
+  ui.showOverlay("engrave", true);
+  input.focus(); input.select();
+}
+function closeEngrave() { engraveOpen = false; ui.showOverlay("engrave", false); document.getElementById("engrave-text").blur(); }
+function submitEngrave() {
+  const text = document.getElementById("engrave-text").value;
+  closeEngrave();
+  if (text.trim()) { game.act("engrave", text, engraveWith); after(); }
+}
+document.getElementById("engrave-ok").addEventListener("click", () => submitEngrave());
+document.getElementById("engrave-cancel").addEventListener("click", () => closeEngrave());
+
 // A direction was chosen for the waiting wand, tool or spell.
 function aimWand(dir) { const w = pendingWand; cancelWand(); if (typeof w === "function") w(dir); else useCard(w, dir); }
 
@@ -343,6 +421,14 @@ addEventListener("keydown", (e) => {
   if (k === journalKey && !game.over) { toggleJournal(true); return; }
   if (k === "m") { toggleSound(); return; }
   if (game.over) { if (endShown && (k === "enter" || k === " ")) restart(); return; }
+  if (engraveOpen) { if (k === "escape") closeEngrave(); else if (k === "enter") { e.preventDefault(); submitEngrave(); } return; }
+  if (menuOpen) {
+    e.preventDefault();
+    const ent = menuEntries.find((x) => x[0] === k);
+    closeMenu();
+    if (ent) ent[3]();
+    return;
+  }
   // teleport control: pick a spot with the cursor, or a level by number
   if (game.pendingTeleport) {
     e.preventDefault();
@@ -380,6 +466,8 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (e.key === "Z") { askSpell(); return; }
+  if (e.key === "#") { showCommands(); return; }
+  if (e.key === "E") { e.preventDefault(); openEngrave(); return; }
   if (k === "t") { startThrow(); return; }
   if (k === (viKeys ? "f" : "v")) { fire(); return; }
   if (k === "c") { if (game.act("close")) after(); else after(); return; }
@@ -449,6 +537,7 @@ function botTick() {
   }
   if (a.kind === "move") game.act("move", a.dx, a.dy);
   else if (a.kind === "cast") game.act("castSpell", a.id, a.dir);
+  else if (a.kind === "engrave") game.act("engrave", "Elbereth");
   else if (a.kind === "descend") game.act("descend");
   else if (a.kind === "eatFloor") game.act("eatFloor");
   else if (a.kind === "openBox" || a.kind === "pay" || a.kind === "buy" || a.kind === "quaffFountain" || a.kind === "pray") game.act(a.kind);

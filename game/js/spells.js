@@ -251,6 +251,7 @@ export function installSpells(Game) {
         p.nutrition -= Math.max(0, Math.min(hungr, p.nutrition - 3));
       }
       this.emit({ t: "cast", id });
+      if (d.dir && dir && (dir[0] || dir[1]) && d.school !== "healing") this.attacked();
       if (p.conf > 0 || rnd(100) <= this.spellFail(id)) {
         this.msg("You fail to cast the spell correctly.", "bad");
         p.pw -= Math.floor(energy / 2);
