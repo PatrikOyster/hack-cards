@@ -775,6 +775,30 @@ export function makeAltar(align) {
   return g;
 }
 
+// A kitchen sink: a white basin on a cabinet, with a bent tap.
+export function makeSink() {
+  const g = new THREE.Group();
+  const wood = mat(0x7a5a3a), enamel = mat(0xe8ecf0, { rough: 0.35 }), steel = mat(0xaab0b8, { metal: 0.8, rough: 0.3 });
+  g.add(box(0.62, 0.34, 0.46, wood, 0, 0.17, 0));
+  g.add(box(0.7, 0.07, 0.54, enamel, 0, 0.375, 0));
+  g.add(box(0.46, 0.02, 0.3, mat(0x5a6876, { rough: 0.3 }), 0, 0.412, 0.03));
+  g.add(cyl(0.018, 0.018, 0.2, steel, 0, 0.5, -0.2, 6));
+  g.add(box(0.03, 0.03, 0.16, steel, 0, 0.6, -0.13));
+  for (const sx of [-1, 1]) g.add(ball(0.028, steel, sx * 0.09, 0.43, -0.2));
+  return g;
+}
+// A grave: a mound of earth and a rounded headstone.
+export function makeGrave() {
+  const g = new THREE.Group();
+  const stone = mat(0x8a8690), earth = mat(0x5a4630);
+  const mound = ball(0.3, earth, 0, 0, 0.08); mound.scale.set(0.95, 0.3, 1.35); g.add(mound);
+  g.add(box(0.36, 0.34, 0.09, stone, 0, 0.17, -0.33));
+  const top = cyl(0.18, 0.18, 0.09, stone, 0, 0.34, -0.33, 10); top.rotation.x = Math.PI / 2; g.add(top);
+  g.add(box(0.2, 0.025, 0.095, mat(0x55525c), 0, 0.3, -0.33));
+  g.add(box(0.2, 0.025, 0.095, mat(0x55525c), 0, 0.22, -0.33));
+  return g;
+}
+
 // A stone fountain: a round basin of glowing water, a pillar and a spout.
 export function makeFountain() {
   const g = new THREE.Group();

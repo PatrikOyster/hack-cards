@@ -1,7 +1,7 @@
 // Game rules: the hero, monsters, items, turns. No rendering here: the view
 // reads the state and plays the one-shot effects queued in `game.fx`.
 import {
-  ALIGNS, ROLE_ALIGN, RACE_ALIGN, GODS, RACES, ROLES, DEATH_DROPS, TRAPS, CORPSE_FX, GIFT_TEXT, LEVEL_INTR, LEVEL_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
+  ALIGNS, ROLE_ALIGN, RACE_ALIGN, GODS, EPITAPHS, RACES, ROLES, DEATH_DROPS, TRAPS, CORPSE_FX, GIFT_TEXT, LEVEL_INTR, LEVEL_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
   makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle, ATTRS, ARTIFACTS,
 } from "./data.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
@@ -120,6 +120,12 @@ export class Game {
   // A random character: { race, gender, role } (ids).
   static randomChar() { return { race: pick(RACES).id, gender: rand() < 0.5 ? "m" : "f", role: pick(ROLES).id }; }
 
+  // NetHack: the alignments both role and race allow (the role's own, should they never meet).
+  static alignsFor(c) {
+    const role = ROLE_ALIGN[c.role] || ALIGNS, ok = role.filter((a) => (RACE_ALIGN[c.race] || ALIGNS).includes(a));
+    return ok.length ? ok : role;
+  }
+
   // "Elven Valkyrie" and friends.
   title(c = this.char) {
     const race = RACES.find((r) => r.id === c.race), role = ROLES.find((r) => r.id === c.role);
@@ -157,8 +163,8 @@ export class Game {
     this.p.lvIntr = {};
     this.levelIntrinsics(1, false);
     // NetHack: alignment allowed by both role and race; priests take a random pantheon
-    const okAlign = (ROLE_ALIGN[this.char.role] || ALIGNS).filter((a) => (RACE_ALIGN[this.char.race] || ALIGNS).includes(a));
-    this.char.align = pick(okAlign.length ? okAlign : ROLE_ALIGN[this.char.role] || ALIGNS);
+    const okAlign = Game.alignsFor(this.char);
+    if (!okAlign.includes(this.char.align)) this.char.align = pick(okAlign);
     this.p.pantheon = this.char.role === "priest" ? pick(Object.keys(GODS)) : this.char.role;
     this.p.luck = 0; this.p.anger = 0; this.p.prayTimeout = 300; this.p.gifts = 0; this.p.face = null;
     this.openBag = null; this.pendingWrite = null;
@@ -262,6 +268,19 @@ export class Game {
         break;
       }
     }
+    // NetHack's mklev: a sink in 1 room of 60; a grave in 1 of (80 - 2 x depth)
+    L.sinks = []; L.graves = [];
+    const freeSpot = (r) => {
+      for (let tries = 0; tries < 10; tries++) {
+        const [x, y] = inRoom(r);
+        if (L.tile(x, y) === FLOOR && !this.trapAt(x, y) && !L.itemsAt(x, y).length && !L.gold.some((g) => g.x === x && g.y === y) && !this.shopAt(x, y) && !this.occupied(x, y) && !this.featureAt(x, y)) return [x, y];
+      }
+      return null;
+    };
+    for (const r of L.rooms) {
+      if (rn(60) === 0) { const s = freeSpot(r); if (s) L.sinks.push({ x: s[0], y: s[1] }); }
+      if (rn(Math.max(2, 80 - depth * 2)) === 0) { const s = freeSpot(r); if (s) this.makeGrave(...s); }
+    }
     this.placePets();
     if (depth > 1) this.msg(final ? `You reach the bottom of the dungeon (level ${depth}). Something ancient stirs.` : `You climb down to dungeon level ${depth}.`, final ? "bad" : "");
     this.emit({ t: "level" });
@@ -297,6 +316,8 @@ export class Game {
   tame(m, say = true) {
     if (!m || m.shk || m.def.fx?.unique || m.def.nogen) return false;
     m.tame = true; m.peaceful = true; m.flee = 0; m.asleep = false; m.aware = true; m.petXp = 0;
+    // NetHack's initedog(): fed for 1000 turns, fetches as eagerly as you are charming
+    m.hungryAt = this.turn + 1000; m.apport = this.stat("cha"); m.dropDist = 10000; m.dropTime = 0; m.eating = 0; m.starving = false;
     if (say) this.msg(`The ${m.def.n} looks at you adoringly. It is now your pet!`, "good");
     return true;
   }
@@ -307,6 +328,23 @@ export class Game {
     const L = this.level, p = this.p, d = m.def;
     const dist = cheb(m.x, m.y, p.x, p.y);
     if (d.sp === 0) return;
+    if (m.hungryAt === undefined) { m.hungryAt = this.turn + 1000; m.apport = this.stat("cha"); m.dropDist = 10000; m.dropTime = 0; m.eating = 0; }
+    if (m.eating > 0) { m.eating--; return; } // busy with its meal
+    if (this.petHunger(m)) return;
+    const udist = (m.x - p.x) ** 2 + (m.y - p.y) ** 2, F = Game.FOOD;
+    if (this.petInvent(m, udist)) return;
+    const hungry = this.turn >= m.hungryAt;
+    // food right next to it: it goes there and eats (dog food and corpses always, the rest when hungry)
+    if (!m.trappedT) for (const [dx, dy] of shuffle(DIR8.slice())) {
+      const nx = m.x + dx, ny = m.y + dy;
+      if (!L.canStep(m.x, m.y, dx, dy, true) || this.occupied(nx, ny) || L.closedDoor(nx, ny)) continue;
+      const fi = L.itemsAt(nx, ny).find((f) => { if (f.item.buc === "c") return false; const k = this.dogfood(m, f.item); return k < F.MAN && (k < F.ACC || hungry); });
+      if (!fi) continue;
+      this.emit({ t: "move", who: m.uid, from: [m.x, m.y], to: [nx, ny] });
+      m.faced = [dx, dy]; m.x = nx; m.y = ny;
+      this.petEat(m, fi);
+      return;
+    }
     // a foe next to it that is not much stronger
     const foes = L.monsters.filter((o) => o !== m && o.hp > 0 && !o.tame && !o.peaceful && !o.mimic && cheb(o.x, o.y, m.x, m.y) === 1 && o.def.lv <= d.lv + 2 && !(o.def.fx?.passive && rand() < 0.8));
     if (foes.length && d.at[0]) { this.monFight(m, pick(foes)); return; }
@@ -317,9 +355,127 @@ export class Game {
       this.stepMonster(m, (nx, ny) => -cheb(nx, ny, t.x, t.y));
       return;
     }
-    // otherwise follow you, wandering a little when close
-    if (dist > 2) this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]);
+    // NetHack's dog_goal(): food it can see within five squares (treats always, other food when
+    // hungry), or something to fetch when you are watching and its paws are free
+    let goal = null, gtyp = F.UNDEF;
+    for (const fi of L.items) {
+      if (Math.abs(fi.x - m.x) > 5 || Math.abs(fi.y - m.y) > 5 || (fi.x === m.x && fi.y === m.y)) continue;
+      const k = this.dogfood(m, fi.item);
+      if (k > gtyp || k === F.UNDEF) continue;
+      if (this.cursedAt(fi.x, fi.y) || !this.clearLine(m.x, m.y, fi.x, fi.y)) continue;
+      const near = (q) => (q.x - m.x) ** 2 + (q.y - m.y) ** 2;
+      if (k < F.MAN) { if (k < gtyp || !goal || near(fi) < near(goal)) { goal = fi; gtyp = k; } }
+      else if (gtyp === F.UNDEF && !m.carries && this.sees(m.x, m.y) && (k === F.MAN || k === F.APPORT) && m.apport > rn(8) && this.petCanCarry(m, fi.item)) { goal = fi; gtyp = F.APPORT; }
+    }
+    if (goal && !(gtyp !== F.DOG && gtyp !== F.APPORT && !hungry) && dist <= 8) {
+      this.stepMonster(m, (nx, ny) => -cheb(nx, ny, goal.x, goal.y));
+      return;
+    }
+    // otherwise follow you, wandering a little when close (and coming back with what it carries)
+    if (dist > 2 || (m.carries && dist > 1 && rn(m.apport))) this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]);
     else if (rand() < 0.4) this.stepMonster(m, (nx, ny) => (cheb(nx, ny, p.x, p.y) <= 2 ? rand() : -9));
+  }
+
+  // ---- what pets eat and carry (NetHack's dog.c and dogmove.c) ----
+  static FOOD = { DOG: 0, CADAVER: 1, ACC: 2, MAN: 3, APPORT: 4, POISON: 5, UNDEF: 6, TABU: 7 };
+  // Meat eaters, plant eaters, both or neither (the mindless and the dead do not eat).
+  diet(d) {
+    if (d.cls === "undead" || ["blob", "fungus", "light", "vortex", "elemental", "ghost", "eye", "cube", "mimic"].includes(d.b) || /golem/.test(d.n)) return { carni: false, herbi: false };
+    if (/pony|horse|unicorn/.test(d.n)) return { carni: false, herbi: true };
+    if (d.b === "humanoid") return { carni: true, herbi: true };
+    return { carni: true, herbi: false };
+  }
+  // NetHack's dogfood(): how a pet rates a thing, from a treat to something it will not touch.
+  dogfood(m, it) {
+    const F = Game.FOOD, d = it.def, { carni, herbi } = this.diet(m.def), starving = !!m.starving;
+    if (d.cat === "goal") return F.UNDEF;
+    if (d.cat !== "food") return it.buc !== "c" && !this.heavy(it) ? F.APPORT : F.UNDEF;
+    if (!carni && !herbi) return it.buc !== "c" ? F.APPORT : F.UNDEF;
+    if (d.corpse) {
+      const fx = CORPSE_FX[d.corpse.n] || {};
+      if ((this.corpseAge(it) >= 50 && !fx.fresh) || fx.acid || fx.poison || fx.tainted) return F.POISON;
+      const vegan = ["blob", "fungus"].includes(d.corpse.b) || /lichen|mold|pudding|jelly|ooze/.test(d.corpse.n);
+      if (vegan) return herbi ? F.CADAVER : F.MAN;
+      return carni ? F.CADAVER : F.MAN;
+    }
+    switch (d.id) {
+      case "tripe ration": case "meat stick": return carni ? F.DOG : F.MAN;
+      case "egg": return carni ? F.CADAVER : F.MAN;
+      case "clove of garlic": return m.def.cls === "undead" ? F.TABU : herbi || starving ? F.ACC : F.MAN;
+      case "apple": case "carrot": return herbi ? F.DOG : starving ? F.ACC : F.MAN;
+      case "banana": return herbi || starving ? F.ACC : F.MAN;
+    }
+    if (starving) return F.ACC;
+    // fruit and greens are for plant eaters, prepared food for meat eaters
+    const greens = ["orange", "pear", "melon", "sprig of wolfsbane", "slime mold", "eucalyptus leaf"].includes(d.id);
+    return greens ? (herbi ? F.ACC : F.MAN) : carni ? F.ACC : F.MAN;
+  }
+  cursedAt(x, y) { return this.level.itemsAt(x, y).some((f) => f.item.buc === "c"); }
+  petCanCarry(m, it) { return it.buc !== "c" && !this.heavy(it) && it.def.cat !== "goal" && this.diet(m.def).carni + this.diet(m.def).herbi > 0; }
+  petName(m) { return `your ${m.def.n}`; }
+  // NetHack's dog_hunger(): 500 turns past hungry it weakens, 750 turns past it starves.
+  petHunger(m) {
+    const { carni, herbi } = this.diet(m.def);
+    if (!carni && !herbi) return false;
+    const seen = this.sees(m.x, m.y);
+    if (this.turn > m.hungryAt + 500 && !m.starving) {
+      m.starving = true; m.fullMax = m.maxhp;
+      m.maxhp = Math.max(1, Math.floor(m.maxhp / 3)); m.hp = Math.min(m.hp, m.maxhp);
+      this.msg(seen ? `${cap(this.petName(m))} is confused from hunger.` : `You feel worried about ${this.petName(m)}.`, "bad");
+    }
+    if (this.turn > m.hungryAt + 750) {
+      this.msg(seen ? `${cap(this.petName(m))} starves.` : "You have a sad feeling for a moment, then it passes.", "bad");
+      m.hp = 0; this.emit({ t: "die", who: m.uid, n: m.def.n });
+      if (m.carries) { this.level.items.push({ x: m.x, y: m.y, item: m.carries }); m.carries = null; }
+      this.level.monsters = this.level.monsters.filter((o) => o !== m);
+      return true;
+    }
+    return false;
+  }
+  // NetHack's dog_eat(): the meal keeps it busy and fed; smaller pets get more out of it.
+  petEat(m, fi) {
+    const L = this.level, it = fi.item, d = it.def, s = m.def.s;
+    const one = { ...it, qty: 1 };
+    let nutr = (d.nutrition || 40) * (s < 0.35 ? 8 : s < 0.7 ? 6 : s < 1.1 ? 5 : s < 1.6 ? 4 : 3);
+    let time = d.corpse ? 3 + Math.floor(d.corpse.s * 6) : Math.min(5, 1 + Math.floor((d.nutrition || 40) / 200));
+    if (m.starving) { time = Math.ceil(time / 2); nutr = Math.floor((nutr * 3) / 4); } // it wolfs it down
+    if (m.hungryAt < this.turn) m.hungryAt = this.turn;
+    m.hungryAt += nutr; m.eating = time; m.conf = 0;
+    if (m.starving) { m.starving = false; m.maxhp = Math.max(m.maxhp, m.fullMax || m.maxhp); }
+    // a treat from your own hand makes it keener to fetch
+    if (this.dogfood(m, it) === Game.FOOD.DOG && (fi.mine || fi.dropped) && !d.corpse) m.apport += Math.floor(200 / Math.max(1, m.dropDist + this.turn - m.dropTime));
+    if (this.sees(m.x, m.y)) this.msg(`${cap(this.petName(m))} eats ${this.itemName(one, true)}.`);
+    if (it.qty > 1) it.qty--; else L.items = L.items.filter((f) => f !== fi);
+    return true;
+  }
+  // NetHack's dog_invent(): drop what it carries (more readily near you), eat what it stands on,
+  // or pick it up. Returns true when that took its turn.
+  petInvent(m, udist) {
+    const L = this.level, F = Game.FOOD;
+    if (m.carries) {
+      if (!rn(udist + 1) || !rn(Math.max(1, m.apport))) if (rn(10) < m.apport) {
+        const it = m.carries; m.carries = null;
+        // shop goods are free once they are carried out of the door (NetHack's way of shoplifting)
+        const fi = { x: m.x, y: m.y, item: it, dropped: true };
+        if (m.carriesShop && this.shopAt(m.x, m.y) && this.shopkeeper()) fi.price = this.priceOf(it);
+        m.carriesShop = false;
+        L.items.push(fi);
+        if (this.sees(m.x, m.y)) { fi.seen = true; this.msg(`${cap(this.petName(m))} drops ${this.itemName(it, true)}.`); }
+        if (m.apport > 1) m.apport--;
+        m.dropDist = udist; m.dropTime = this.turn;
+      }
+      return false;
+    }
+    const here = L.itemsAt(m.x, m.y), fi = here[here.length - 1];
+    if (!fi || this.fountainAt(m.x, m.y)) return false;
+    const k = this.dogfood(m, fi.item);
+    if (k <= F.CADAVER || (m.starving && k === F.ACC)) return this.petEat(m, fi);
+    if (this.petCanCarry(m, fi.item) && rn(20) < m.apport + 3 && (rn(udist) || !rn(Math.max(1, m.apport)))) {
+      L.items = L.items.filter((f) => f !== fi);
+      m.carries = fi.item; m.carriesShop = !!fi.price;
+      if (this.sees(m.x, m.y)) this.msg(`${cap(this.petName(m))} picks up ${this.itemName(fi.item, true)}.`);
+    }
+    return false;
   }
   // One monster attacks another (pets and their foes).
   monFight(a, b) {
@@ -336,6 +492,7 @@ export class Game {
     if (b.tame && !seen) this.msg("You have a sad feeling for a moment, then it passes.", "bad");
     this.emit({ t: "die", who: b.uid, n: b.def.n });
     this.dropCorpse(b);
+    if (b.carries) { L.items.push({ x: b.x, y: b.y, item: b.carries }); b.carries = null; }
     if (!b.tame) this.deathDrops(b);
     L.monsters = L.monsters.filter((o) => o !== b);
     // pets grow up as they fight
@@ -702,6 +859,9 @@ export class Game {
     this.shopStep();
     const alt = this.altarAt(p.x, p.y);
     if (alt) this.msg(`There is an altar to ${this.godName(alt.align)} (${alt.align}) here. Drop things on it to learn if they are cursed; offer fresh corpses (floor card).`, "hint");
+    if (this.sinkAt(p.x, p.y)) this.msg("There is a kitchen sink here. Drink from it, kick it, or drop a ring down the drain (floor card).", "hint");
+    const grave = this.graveAt(p.x, p.y);
+    if (grave) this.msg(`There is a grave here. The headstone reads: "${grave.text}"`, "hint");
     if (this.fountainAt(p.x, p.y)) this.msg(this.has("levitation") ? "There is a fountain here, far below you." : "There is a fountain here. Drink from it or dip something into it (floor card).", "hint");
     const g = L.gold.find((o) => o.x === p.x && o.y === p.y);
     if (g) { p.gold += g.amount; L.gold = L.gold.filter((o) => o !== g); this.msg(`You pick up ${g.amount} gold pieces.`, "gold"); this.emit({ t: "gold", amount: g.amount }); }
@@ -767,6 +927,7 @@ export class Game {
     if (it.worn && it.buc === "c") { it.bucKnown = true; this.msg(`You can't. Your ${this.baseName(it)} is cursed!`, "bad"); return false; }
     this.unwearSilently(it);
     this.inv = this.inv.filter((o) => o !== it);
+    if (it.def.cat === "ring" && this.sinkAt(this.p.x, this.p.y) && !this.has("levitation") && this.sinkRing(it)) { this.emit({ t: "drop", uid }); return true; }
     const fi = { x: this.p.x, y: this.p.y, item: it, dropped: true, mine: true };
     this.level.items.push(fi);
     if (this.p.face === it) this.takeOffFace(it, true);
@@ -1341,6 +1502,7 @@ export class Game {
     if (k === "dig") {
       this.identifyType(it.def.id);
       if (this.has("levitation")) { this.msg("You can't reach the floor to dig."); return; }
+      if (this.graveAt(p.x, p.y)) { this.digUpGrave(this.graveAt(p.x, p.y)); return; }
       if (this.depth >= MAX_DEPTH || L.tile(p.x, p.y) === STAIRS || L.tile(p.x, p.y) === UPSTAIRS || this.shopAt(p.x, p.y)) { this.msg("The floor here is too hard to dig in."); return; }
       this.msg("You dig a hole through the floor. You fall through...");
       this.newLevel(this.depth + 1, "fall");
@@ -2187,17 +2349,21 @@ export class Game {
   // --------------------------------------------------------------- traps ----
   trapAt(x, y) { return this.level.traps.find((t) => t.x === x && t.y === y); }
 
+  // NetHack's mklev: traps lie in rooms, never in corridors. A room gets one with a 1 in x chance,
+  // and then another with the same chance again, where x = 8 - depth / 6 (at least 2).
   placeTraps() {
     const L = this.level, d = this.depth;
     const pool = TRAPS.filter((t) => t.min <= d && !(t.id === "trap door" && d >= MAX_DEPTH));
-    const n = 2 + Math.floor(d * 0.6) + rn(2);
-    for (let i = 0; i < n; i++) {
-      for (let tries = 0; tries < 50; tries++) {
-        const x = rn(L.w), y = rn(L.h), t = L.tile(x, y);
-        if ((t !== FLOOR && t !== CORRIDOR) || cheb(x, y, ...L.start) < 4 || this.trapAt(x, y)) continue;
-        if (L.items.some((it) => it.x === x && it.y === y)) continue;
-        L.traps.push({ x, y, kind: weighted(pool).id, seen: false });
-        break;
+    const x = Math.max(2, 8 - Math.floor(d / 6));
+    for (const r of L.rooms) {
+      for (let n = 0; n < 20 && rn(x) === 0; n++) {
+        for (let tries = 0; tries < 30; tries++) {
+          const tx = r.x + rn(r.w), ty = r.y + rn(r.h);
+          if (L.tile(tx, ty) !== FLOOR || cheb(tx, ty, ...L.start) < 2 || this.trapAt(tx, ty)) continue;
+          if (L.items.some((it) => it.x === tx && it.y === ty)) continue;
+          L.traps.push({ x: tx, y: ty, kind: pick(pool).id, seen: false });
+          break;
+        }
       }
     }
   }
@@ -2521,6 +2687,7 @@ export class Game {
       if (t === STAIRS || t === UPSTAIRS) { this.msg("The stairs are too hard to dig in."); return false; }
       if (this.altarAt(p.x, p.y)) { this.msg("The altar is too hard to break apart."); return false; }
       if (this.fountainAt(p.x, p.y)) { this.msg("The fountain is in the way."); return false; }
+      if (this.sinkAt(p.x, p.y)) { this.msg("The sink is in the way."); return false; }
       if (this.shopAt(p.x, p.y) && this.shopkeeper()) { this.msg('"Be careful, or you might fall through the floor."'); return false; }
       if (this.depth >= MAX_DEPTH) { this.msg("The floor here is too hard to dig in."); return false; }
     } else {
@@ -2538,6 +2705,7 @@ export class Game {
       if (this.char.race === "dwarf") bonus *= 2;
       const before = job.effort;
       job.effort += Math.max(1, bonus);
+      if (down && job.effort > 50 && this.graveAt(p.x, p.y)) { it.digging = null; this.digUpGrave(this.graveAt(p.x, p.y)); return true; }
       if (down && before <= 50 && job.effort > 50 && job.effort <= need) this.msg("You dig a pit in the floor.");
       if (job.effort > need) {
         it.digging = null;
@@ -2879,6 +3047,153 @@ export class Game {
     this.changeLuck(Math.floor((value * 10) / 48));
     if (p.luck !== before) this.msg(before < 0 ? "You think something brushed your foot." : "You glimpse a four-leaf clover at your feet.", "good");
     else this.msg("You have a feeling of hopefulness.");
+    return true;
+  }
+
+  // ------------------------------------------------- sinks and graves ----
+  sinkAt(x, y) { return (this.level.sinks || []).find((s) => s.x === x && s.y === y); }
+  graveAt(x, y) { return (this.level.graves || []).find((g) => g.x === x && g.y === y); }
+  featureAt(x, y) { return this.fountainAt(x, y) || this.altarAt(x, y) || this.sinkAt(x, y) || this.graveAt(x, y); }
+  // NetHack's mkgrave(): a headstone, up to four cursed things buried below, sometimes gold on top.
+  makeGrave(x, y) {
+    const L = this.level, g = { x, y, text: pick(EPITAPHS), items: [] };
+    for (let n = rn(5); n > 0; n--) { const it = this.randomItem(); if (it.def.cat === "goal") continue; it.buc = "c"; g.items.push(it); }
+    if (rn(3) === 0) L.gold.push({ x, y, amount: dice(this.depth + 2, 25) });
+    L.graves.push(g);
+    return g;
+  }
+  // NetHack's dig_up_grave(): a corpse, an angry owner, a mummy, or nothing at all.
+  digUpGrave(g) {
+    const L = this.level, p = this.p;
+    if (this.char.role === "archeologist") { this.msg("You feel like a despicable grave-robber!", "bad"); this.changeLuck(-1); }
+    else if (this.char.role === "samurai") { this.msg("You disturb the honorable dead!", "bad"); this.changeLuck(-1); }
+    else if (this.char.align === "lawful") this.msg("You have violated the sanctity of this grave!", "bad");
+    const risen = (cls) => {
+      const max = Math.max(1, Math.floor((this.depth + p.lvl) / 2)) + 2;
+      const pool = MONSTERS.filter((m) => m.cls === "undead" && m.n.endsWith(cls) && !this.genocided.has(m.n) && Game.difficulty(m) <= max);
+      const def = pool.length ? pick(pool) : MONSTERS.find((m) => m.n === "kobold " + cls);
+      return def ? this.spawnNear(def.n)[0] : null;
+    };
+    switch (rn(5)) {
+      case 0: case 1: {
+        this.msg("You unearth a corpse.");
+        const who = MONSTERS.find((m) => m.n === pick(["dwarf", "gnome", "watchman"])) || MONSTERS[0];
+        const c = this.makeItem(corpseDef(who), { buc: "u" }); c.born = this.turn - 100; // an old corpse
+        L.items.push({ x: g.x, y: g.y, item: c, seen: true });
+        break;
+      }
+      case 2: this.msg("The grave's owner is very upset!", "bad"); risen("zombie"); break;
+      case 3: this.msg("You've disturbed a tomb!", "bad"); risen("mummy"); break;
+      default: this.msg("The grave seems unused. Strange...."); break;
+    }
+    for (const it of g.items) L.items.push({ x: g.x, y: g.y, item: it, seen: true });
+    if (g.items.length) this.msg(`You dig up ${g.items.length === 1 ? this.itemName(g.items[0], true) : g.items.length + " buried things"}.`, "good");
+    L.graves = L.graves.filter((o) => o !== g);
+    // you stand in the pit you dug
+    if (!this.trapAt(g.x, g.y)) L.traps.push({ x: g.x, y: g.y, kind: "pit", seen: true });
+    this.knownTraps.add("pit");
+    if (p.x === g.x && p.y === g.y) { p.trapped = 2 + rn(4); p.trapKind = "pit"; }
+    this.emit({ t: "map" });
+  }
+  // NetHack's drinksink().
+  quaffSink() {
+    const p = this.p, L = this.level, s = this.sinkAt(p.x, p.y);
+    if (!s) return false;
+    if (this.has("levitation")) { this.msg("You are floating high above the sink."); return false; }
+    switch (rn(20)) {
+      case 0: this.msg("You take a sip of very cold water."); break;
+      case 1: this.msg("You take a sip of very warm water."); break;
+      case 2:
+        if (this.has("fireres")) this.msg("You take a sip of scalding hot water. It seems quite tasty.");
+        else { this.msg("You take a sip of scalding hot water.", "bad"); this.hurtPlayer(rnd(6), "sipping boiling water"); }
+        break;
+      case 3:
+        if (!this.genocided.has("sewer rat") && this.spawnNear("sewer rat").length) this.msg("Eek! There's a sewer rat in the sink!", "bad");
+        else this.msg("The sink seems quite dirty.");
+        break;
+      case 4: { // some potion or other, never plain water
+        let def;
+        do def = weighted(ITEMS.filter((i) => i.cat === "potion" && i.prob > 0)); while (def.id === "potion of water");
+        this.msg(`Some ${this.looks[def.id]?.name || "odd"} liquid flows from the faucet.`);
+        this.quaff(this.makeItem(def, { buc: "u" }));
+        break;
+      }
+      case 5:
+        if (!s.ring) { s.ring = true; this.msg("You find a ring in the sink!", "good"); L.items.push({ x: p.x, y: p.y, item: this.makeItem(weighted(ITEMS.filter((i) => i.cat === "ring" && i.prob > 0))), seen: true }); }
+        else this.msg("Some dirty water backs up in the drain.");
+        break;
+      case 6:
+        this.msg("The pipes break! Water spurts out!");
+        L.sinks = L.sinks.filter((o) => o !== s); L.fountains.push({ x: s.x, y: s.y, magic: false });
+        this.emit({ t: "map" });
+        break;
+      case 7:
+        this.msg("The water moves as though of its own will!");
+        if (this.genocided.has("water elemental") || !this.spawnNear("water elemental").length) this.msg("But it quiets down.");
+        break;
+      case 8: this.msg("Yuk, this water tastes awful."); this.gainXp(1); break;
+      case 9: this.msg("Gaggg... this tastes like sewage! You vomit.", "bad"); p.nutrition = Math.max(1, p.nutrition - (11 + rn(Math.max(1, 30 - this.stat("con"))))); break;
+      case 10: this.msg("This water contains toxic wastes! You feel quite ill.", "bad"); this.hurtPlayer(rnd(8), "toxic waste", true); break;
+      case 11: this.msg("You hear clanking from the pipes..."); break;
+      case 12: this.msg("You hear snatches of song from among the sewers..."); break;
+      default: this.msg(`You take a sip of ${rn(3) ? (rn(2) ? "cold" : "warm") : "hot"} water.`); break;
+    }
+    return true;
+  }
+  // NetHack's kick at a sink: mostly the pipes rattle; sometimes something comes up.
+  kickSink() {
+    const p = this.p, s = this.sinkAt(p.x, p.y);
+    if (!s) return false;
+    if (this.has("levitation")) { this.msg("You kick at empty space."); return true; }
+    if (rn(5)) { this.msg("Klunk! The pipes vibrate noisily."); return true; }
+    if (!s.pudding && !rn(3) && !this.genocided.has("black pudding")) {
+      s.pudding = true;
+      if (this.spawnNear("black pudding").length) this.msg("A black ooze gushes up from the drain!", "bad");
+      return true;
+    }
+    if (!s.washer && !rn(3)) {
+      s.washer = true;
+      if (this.spawnNear(this.char.gender === "f" ? "incubus" : "succubus").length) this.msg("The dish washer returns!", "bad");
+      return true;
+    }
+    if (!rn(3)) {
+      this.msg("Flupp! Muddy waste pops up from the drain.");
+      if (!s.ring) { s.ring = true; this.msg("You see a ring shining in its midst.", "good"); this.level.items.push({ x: p.x, y: p.y, item: this.makeItem(weighted(ITEMS.filter((i) => i.cat === "ring" && i.prob > 0))), seen: true }); }
+      return true;
+    }
+    this.msg("Ouch! That hurts!", "bad");
+    this.hurtPlayer(rnd(this.stat("con") > 15 ? 3 : 5), "kicking a sink");
+    return true;
+  }
+  // NetHack's dosinkring(): what the sink does tells you which ring it was. True when the ring is gone.
+  sinkRing(it) {
+    const p = this.p, L = this.level, neg = (it.ench || 0) < 0;
+    this.msg(`You drop ${this.itemName(it, true)} down the drain.`);
+    let stays = false;
+    const say = {
+      protection: `The sink glows ${neg ? "black" : "silver"} for a moment.`, regen: "The sink looks as good as new.",
+      damage: `The water's force seems ${neg ? "smaller" : "greater"} now.`, accuracy: `The water flow ${neg ? "misses" : "hits"} the drain.`,
+      freeaction: "You see the ring slide right down the drain!", poisonres: "You smell rotten fruit.",
+      fireres: "The hot water faucet flashes brightly for a moment.", coldres: "The cold water faucet flashes brightly for a moment.",
+      slowdigest: "The ring is regurgitated!", tcontrol: "The sink looks like it is being beamed aboard somewhere.",
+      teleportitis: "The sink momentarily vanishes.", strength: `The water flow seems ${neg ? "weaker" : "stronger"} now.`,
+      shockres: "Static electricity surrounds the sink.", searching: "You thought your ring got lost in the sink, but there it is!",
+      stealth: "The sink seems to blend into the floor for a moment.", levitation: "The sink quivers upward for a moment.",
+      warning: "The sink glows white for a moment.", seeinv: "You see some air in the sink.",
+      invis: "You don't see anything happen to the sink.", conflict: "You hear loud noises coming from the drain.",
+      aggravate: "Several flies buzz angrily around the sink.", adorn: "The faucets flash brightly for a moment.",
+    }[it.def.effect];
+    if (it.def.effect === "slowdigest" || it.def.effect === "searching") stays = true;
+    if (it.def.effect === "hunger") {
+      // a ring of hunger eats whatever else lies in the sink
+      const gone = L.itemsAt(p.x, p.y).filter((f) => f.item.def.cat !== "goal");
+      if (gone.length) { L.items = L.items.filter((f) => !gone.includes(f)); this.msg(`Suddenly, ${gone.length === 1 ? this.itemName(gone[0].item, true) + " vanishes" : "several things vanish"} from the sink!`); this.identifyType(it.def.id); }
+      else this.msg("You hear the ring bouncing down the drainpipe.");
+    } else if (say) { this.msg(say); this.identifyType(it.def.id); }
+    else this.msg("You hear the ring bouncing down the drainpipe.");
+    if (!stays && rn(20)) return true; // lost in the pipes
+    if (!stays) this.msg(`The sink backs up, leaving ${this.itemName(it, true)}.`);
+    L.items.push({ x: p.x, y: p.y, item: it, dropped: true, mine: true, seen: true });
     return true;
   }
 
@@ -3444,6 +3759,11 @@ export class Game {
       if (!L.canStep(m.x, m.y, dx, dy, true) || this.occupied(nx, ny)) continue;
       if (L.closedDoor(nx, ny) && !this.monsterOpens(m, L.door(nx, ny))) continue;
       if (this.trapAt(nx, ny) && rand() < 0.8) continue; // monsters mostly know their traps
+      // NetHack: a pet steps on a cursed thing only 1 time in 13 for each other way it could go
+      if (m.tame && this.cursedAt(nx, ny)) {
+        const others = DIR8.filter(([ex, ey]) => L.canStep(m.x, m.y, ex, ey, true) && !this.occupied(m.x + ex, m.y + ey) && !this.cursedAt(m.x + ex, m.y + ey)).length;
+        if (others > 0 && rn(13 * others)) continue;
+      }
       const s = score(nx, ny);
       if (s > bestS) { bestS = s; best = [dx, dy]; }
     }
@@ -3460,6 +3780,7 @@ export class Game {
     this.emit({ t: "move", who: m.uid, from: [m.x, m.y], to: [m.x + dx, m.y + dy] });
     m.faced = [dx, dy];
     m.x += dx; m.y += dy;
+    if (m.tame && this.cursedAt(m.x, m.y) && this.sees(m.x, m.y)) this.msg(`${cap(this.petName(m))} moves only reluctantly.`);
     const t = this.trapAt(m.x, m.y);
     if (t) this.monsterTrap(m, t);
   }

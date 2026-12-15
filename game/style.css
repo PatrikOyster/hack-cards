@@ -344,6 +344,7 @@ body.picking-id #prompt { background: rgba(40, 60, 120, .95); }
   font-size: 14px; font-weight: 700; padding: 6px 12px; border-radius: 8px; color: #e8dcc4;
   background: #2a2018; border: 1px solid #6a5030; box-shadow: 0 2px 0 #120c08;
 }
+.panel .cc-opts button:disabled { opacity: .3; cursor: default; }
 .panel .cc-opts button.on { color: #2a1606; background: linear-gradient(180deg, #ffd890, #c8903a); border-color: #ffeac0; }
 #cc-info { min-height: 132px; box-sizing: border-box; margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: rgba(0, 0, 0, .3); border: 1px solid #4a3828; font-size: 13px; line-height: 1.45; color: #e0d4bc; }
 #cc-info .perk { color: #ffd890; font-weight: 700; }

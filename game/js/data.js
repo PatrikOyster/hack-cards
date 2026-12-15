@@ -592,6 +592,14 @@ export const DEATH_DROPS = {
 
 // ----------------------------------------------------------------- traps --
 // Hidden until stepped on or found by searching (resting next to them).
+// What NetHack carves on headstones.
+export const EPITAPHS = [
+  "Rest in peace", "R.I.P.", "Rest In Pieces", "Note -- there are NO valuable items in this grave", "The Grave of the Unknown Hacker",
+  "We weren't sure who this was, but we buried him here anyway", "Sparky -- he was a very good dog", "Beware of Electric Third Rail",
+  "Og friend. Og good dude. Og died. Og now food", "Look out below!", "Please don't dig me up. I'm perfectly happy down here. -- Resident",
+  "Be careful, or this could happen to you!", "Caution! This grave contains toxic waste", "Sum quod eris", "Go away!", "I made an ash of myself",
+];
+// Traps as in NetHack's mktrap(): any kind the depth allows, each as likely as the next.
 export const TRAPS = [
   { id: "arrow trap", min: 1, prob: 8, color: 0x8a6a4a, desc: "Shoots an arrow at whoever steps on it." },
   { id: "dart trap", min: 1, prob: 6, color: 0x6a8a4a, desc: "Fires a dart that may be poisoned." },
@@ -599,12 +607,12 @@ export const TRAPS = [
   { id: "bear trap", min: 1, prob: 6, color: 0x9aa0a8, desc: "Steel jaws that hold you in place for a while." },
   { id: "pit", min: 1, prob: 6, color: 0x2a1a10, desc: "You fall in, get hurt and must climb out." },
   { id: "sleeping gas trap", min: 2, prob: 5, color: 0x9a70d0, desc: "A cloud of gas puts you to sleep." },
-  { id: "teleport trap", min: 2, prob: 4, color: 0xd060ff, desc: "Whisks you away to somewhere else on the level." },
+  { id: "teleport trap", min: 1, prob: 4, color: 0xd060ff, desc: "Whisks you away to somewhere else on the level." },
   { id: "level teleporter", min: 5, prob: 2, color: 0xff60c0, desc: "Sends you to another dungeon level." },
-  { id: "trap door", min: 2, prob: 4, color: 0x6a4424, desc: "Drops you down to the next level." },
-  { id: "magic trap", min: 4, prob: 3, color: 0x60c0ff, desc: "Something unpredictable happens." },
-  { id: "fire trap", min: 5, prob: 3, color: 0xff6020, desc: "A tower of flame erupts. Scrolls may burn." },
-  { id: "land mine", min: 7, prob: 3, color: 0x7a7a6a, desc: "Explodes for heavy damage and wounds your legs." },
+  { id: "trap door", min: 1, prob: 4, color: 0x6a4424, desc: "Drops you down to the next level." },
+  { id: "magic trap", min: 1, prob: 3, color: 0x60c0ff, desc: "Something unpredictable happens." },
+  { id: "fire trap", min: 15, prob: 3, color: 0xff6020, desc: "A tower of flame erupts. Scrolls may burn." },
+  { id: "land mine", min: 6, prob: 3, color: 0x7a7a6a, desc: "Explodes for heavy damage and wounds your legs." },
 ];
 
 // Readable names for intrinsics (race, role, corpses).
