@@ -1,9 +1,9 @@
 // three.js view: the cave, the hero, monsters, items and effects.
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { WALL, STAIRS, UPSTAIRS, DIR8, DOOR, CORRIDOR } from "./dungeon.js";
+import { WALL, STAIRS, UPSTAIRS, DIR8, DOOR, CORRIDOR, WATER, LAVA, TREE, BARS, ICE, BRIDGE } from "./dungeon.js";
 import { ROLES } from "./data.js";
-import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, makeUpStairs, makeTrap, makeFountain, makeAltar, makeSink, makeGrave, makeThrone, mat } from "./models.js";
+import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, makeUpStairs, makeTrap, makeFountain, makeAltar, makeSink, makeGrave, makeThrone, makeBoulder, makePortal, makeSigil, mat } from "./models.js";
 import { TRAPS } from "./data.js";
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpC = new THREE.Color();
@@ -74,7 +74,8 @@ export class View {
     const L = game.level;
     this.L = L;
     for (const c of [...this.levelGroup.children]) { c.removeFromParent(); if (c.isInstancedMesh) c.dispose(); }
-    const open = (x, y) => L.open(x, y);
+    // anything that is not rock: floor, but also water, trees and the like
+    const open = (x, y) => L.in(x, y) && L.tiles[L.idx(x, y)] !== WALL;
     const floors = [], walls = [];
     for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
       if (L.tile(x, y) !== WALL) floors.push([x, y]);
@@ -88,7 +89,48 @@ export class View {
     // floors: flagstones in rooms, rough gravel in corridors
     const slab = [], gravel = [];
     const caveFloor = (x, y) => { const r = L.rooms[L.roomOf[L.idx(x, y)]]; return !!r && r.cave; };
-    for (const [x, y] of floors) (L.tile(x, y) === CORRIDOR || caveFloor(x, y) ? gravel : slab).push([x, y]);
+    const liquid = [], lava = [], ice = [], planks = [], trees = [], bars = [];
+    for (const [x, y] of floors) {
+      const t = L.tile(x, y);
+      if (t === WATER) { liquid.push([x, y]); continue; }
+      if (t === LAVA) { lava.push([x, y]); continue; }
+      if (t === ICE) { ice.push([x, y]); continue; }
+      if (t === BRIDGE) { planks.push([x, y]); continue; }
+      if (t === TREE) trees.push([x, y]);
+      if (t === BARS) bars.push([x, y]);
+      (t === CORRIDOR || t === TREE || caveFloor(x, y) ? gravel : slab).push([x, y]);
+    }
+    const wet = new Set([...liquid, ...lava, ...ice, ...planks].map(([x, y]) => L.idx(x, y)));
+    // water lies a little below the floor; lava glows; ice and the planks of a drawbridge lie level with it
+    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 0.1, 1), mat(0xffffff, { rough: 0.3, glow: 0x0c3a8a, glowI: 0.55 }), liquid.map(([x, y]) => {
+      const h = hash(x, y, 41);
+      return { tile: [x, y], m: new THREE.Matrix4().makeTranslation(x, -0.3 - h * 0.02, y), c: new THREE.Color().setHSL(0.58 + h * 0.03, 0.7, 0.36 + h * 0.08) };
+    })));
+    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 0.1, 1), mat(0xffffff, { glow: 0xc02a00, glowI: 0.35, rough: 0.7 }), lava.map(([x, y]) => {
+      const h = hash(x, y, 42);
+      return { tile: [x, y], m: new THREE.Matrix4().makeTranslation(x, -0.26 - h * 0.03, y), c: new THREE.Color().setHSL(0.03 + h * 0.05, 0.9, 0.24 + h * 0.12) };
+    })));
+    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 0.12, 1), mat(0xffffff, { rough: 0.1, metal: 0.1 }), ice.map(([x, y]) => {
+      const h = hash(x, y, 43);
+      return { tile: [x, y], m: new THREE.Matrix4().makeTranslation(x, -0.08, y), c: new THREE.Color().setHSL(0.54, 0.3, 0.62 + h * 0.1) };
+    })));
+    const boards = [];
+    for (const [x, y] of planks) for (let b = 0; b < 3; b++) {
+      const h = hash(x, y, 44 + b);
+      boards.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x, -0.05, y - 0.33 + b * 0.33), tmpQ.identity(), tmpS.set(1, 0.1, 0.3)), c: new THREE.Color().setHSL(0.07, 0.45, 0.17 + h * 0.06) });
+    }
+    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { rough: 0.85 }), boards));
+    // trees: a trunk and a crown, kept low so they never hide the hero
+    parts.push(this.instancedPart(new THREE.CylinderGeometry(0.1, 0.15, 0.7, 6), mat(0xffffff, { rough: 0.9 }), trees.map(([x, y]) => ({
+      tile: [x, y], m: new THREE.Matrix4().makeTranslation(x + (hash(x, y, 45) - 0.5) * 0.2, 0.35, y + (hash(x, y, 46) - 0.5) * 0.2), c: new THREE.Color(0x4a3320) }))));
+    parts.push(this.instancedPart(new THREE.IcosahedronGeometry(0.5, 0), mat(0xffffff, { rough: 0.9 }), trees.map(([x, y]) => {
+      const h = hash(x, y, 47), s = 0.85 + h * 0.4;
+      tmpQ.setFromEuler(new THREE.Euler(h * 3, h * 7, h * 5));
+      return { tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x + (hash(x, y, 45) - 0.5) * 0.2, 0.95, y + (hash(x, y, 46) - 0.5) * 0.2), tmpQ, tmpS.set(s, s * 1.1, s)), c: new THREE.Color().setHSL(0.3 + h * 0.06, 0.45, 0.16 + h * 0.08) };
+    })));
+    const rods = [];
+    for (const [x, y] of bars) for (let b = -1; b <= 1; b++) rods.push({ tile: [x, y], m: new THREE.Matrix4().makeTranslation(x + b * 0.3, 0.55, y), c: new THREE.Color(0x3a3d44) });
+    parts.push(this.instancedPart(new THREE.CylinderGeometry(0.035, 0.035, 1.1, 5), mat(0xffffff, { metal: 0.7, rough: 0.4 }), rods));
     parts.push(this.instancedPart(new THREE.BoxGeometry(0.94, 0.3, 0.94), mat(0xffffff, { rough: 0.95 }), slab.map(([x, y]) => {
       const h = hash(x, y), moss = hash(x, y, 3) < 0.06;
       tmpQ.setFromEuler(new THREE.Euler((hash(x, y, 1) - 0.5) * 0.04, (hash(x, y, 7) - 0.5) * 0.08, (hash(x, y, 2) - 0.5) * 0.04));
@@ -104,6 +146,7 @@ export class View {
     })));
     const pebbles = [];
     for (const [x, y] of floors) {
+      if (wet.has(L.idx(x, y))) continue;
       const n = L.tile(x, y) === CORRIDOR ? 3 : hash(x, y, 9) < 0.15 ? 1 : 0;
       for (let k = 0; k < n; k++) {
         const s = 0.5 + hash(x, y, 10 + k) * 1.2;
@@ -227,7 +270,7 @@ export class View {
     }
     this.branchStairs = null;
     if (L.branch) {
-      this.branchStairs = makeStairs(); this.branchStairs.position.set(L.branch.x, 0, L.branch.y);
+      this.branchStairs = L.branch.up ? makeUpStairs() : makeStairs(); this.branchStairs.position.set(L.branch.x, 0, L.branch.y);
       this.branchStairs.visible = false;
       this.levelGroup.add(this.branchStairs);
     }
@@ -353,6 +396,28 @@ export class View {
       const key = "t" + t.x + "," + t.y + t.kind; keep.add(key);
       let o = this.floorItems.get(key);
       if (!o) { o = makeTrap(t.kind); o.position.set(t.x, 0, t.y); o.rotation.y = hash(t.x, t.y, 5) * 6.28; this.entityGroup.add(o); this.floorItems.set(key, o); }
+      o.visible = true;
+    }
+    // boulders move when they are pushed
+    for (const b of L.boulders || []) {
+      b.id ??= Math.random();
+      const key = "b" + b.id; keep.add(key);
+      let o = this.floorItems.get(key);
+      if (!o) { o = makeBoulder(b.id); this.entityGroup.add(o); this.floorItems.set(key, o); }
+      o.position.set(b.x, 0, b.y);
+      o.visible = !!L.seen[L.idx(b.x, b.y)];
+    }
+    // a magic portal, and the square where the ground trembles
+    if (L.portal) {
+      keep.add("portal");
+      let o = this.floorItems.get("portal");
+      if (!o) { o = makePortal(); o.position.set(L.portal.x, 0, L.portal.y); this.entityGroup.add(o); this.floorItems.set("portal", o); }
+      o.visible = !!L.seen[L.idx(L.portal.x, L.portal.y)];
+    }
+    if (L.sigil) {
+      keep.add("sigil");
+      let o = this.floorItems.get("sigil");
+      if (!o) { o = makeSigil(); o.position.set(L.sigil.x, 0, L.sigil.y); this.entityGroup.add(o); this.floorItems.set("sigil", o); }
       o.visible = true;
     }
     for (const g of L.gold) {

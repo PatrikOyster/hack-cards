@@ -769,8 +769,57 @@ function toolModel(g, def, look) {
     case "pickaxe": { const h = cyl(0.025, 0.025, 0.5, wood, 0, 0.03, 0, 6); h.rotation.x = Math.PI / 2; g.add(h); const hd = box(0.4, 0.05, 0.05, metal, 0, 0.03, -0.22); g.add(hd); const tip = cone(0.03, 0.12, metal, 0.24, 0.03, -0.22, 6); tip.rotation.z = -Math.PI / 2; g.add(tip); break; }
     case "stone": { const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.09, 0), mat(0x8a8c94, { rough: 0.8 })); st.scale.set(1.2, 0.7, 1); st.position.y = 0.06; st.rotation.y = 0.6; g.add(st); break; }
     case "horn": { const c = cone(0.05, 0.42, mat(0xf0ead8, { rough: 0.4 }), 0, 0.05, 0, 8); c.rotation.z = -Math.PI / 2; g.add(c); for (let i = 0; i < 4; i++) { const r = torus(0.045 - i * 0.009, 0.006, mat(0xd8d0b8), -0.12 + i * 0.08, 0.05, 0, 8); r.rotation.y = Math.PI / 2; g.add(r); } break; }
+    // the things of the rite
+    case "candle": { g.add(cyl(0.035, 0.04, 0.26, mat(0xf0e8d0, { rough: 0.6 }), 0, 0.13, 0, 7)); g.add(ball(0.025, mat(0xffd070, { glow: 0xffa020, glowI: 2 }), 0, 0.29, 0)); break; }
+    case "bell": {
+      const silver = mat(0xdfe6f0, { metal: 0.85, rough: 0.2 });
+      g.add(cyl(0.07, 0.17, 0.2, silver, 0, 0.14, 0, 10)); g.add(ball(0.07, silver, 0, 0.24, 0, 1));
+      g.add(cyl(0.02, 0.02, 0.1, wood, 0, 0.33, 0, 6)); g.add(ball(0.03, silver, 0, 0.04, 0));
+      break;
+    }
+    case "candelabrum": {
+      const gold2 = mat(0xe0b040, { metal: 0.85, rough: 0.25 });
+      g.add(cyl(0.12, 0.15, 0.04, gold2, 0, 0.02, 0, 10)); g.add(cyl(0.025, 0.03, 0.3, gold2, 0, 0.19, 0, 6)); g.add(box(0.5, 0.03, 0.04, gold2, 0, 0.3, 0));
+      for (let i = 0; i < 7; i++) { const x = -0.24 + i * 0.08; g.add(cyl(0.018, 0.018, 0.1, mat(0xf0e8d0), x, 0.36, 0, 5)); g.add(ball(0.018, mat(0xffd070, { glow: 0xffa020, glowI: 2 }), x, 0.43, 0)); }
+      break;
+    }
+    case "tome": {
+      const cover = mat(0x1a1420, { rough: 0.6 });
+      g.add(box(0.36, 0.06, 0.46, cover, 0, 0.03, 0)); g.add(box(0.32, 0.08, 0.42, mat(0xd8d0b0), 0.01, 0.1, 0)); g.add(box(0.36, 0.06, 0.46, cover, 0, 0.17, 0));
+      g.add(ball(0.05, mat(0xe8e4d8, { rough: 0.5 }), 0, 0.22, 0)); g.add(box(0.04, 0.22, 0.46, mat(0x0c0810), -0.18, 0.1, 0));
+      break;
+    }
     default: g.add(box(0.2, 0.1, 0.2, metal, 0, 0.05, 0));
   }
+}
+
+// A boulder: a big rough stone that fills its square.
+export function makeBoulder(seed = 0) {
+  const g = new THREE.Group();
+  const s = new THREE.Mesh(geo("boulder", () => new THREE.DodecahedronGeometry(0.44, 0)), mat(0x7d766c, { rough: 0.95 }));
+  s.position.y = 0.38; s.scale.set(1, 0.86, 0.94); s.rotation.set(seed * 2.1, seed * 4.7, seed * 1.3); s.castShadow = true;
+  g.add(s);
+  const chip = new THREE.Mesh(geo("boulder-chip", () => new THREE.DodecahedronGeometry(0.13, 0)), mat(0x6a645c, { rough: 0.95 }));
+  chip.position.set(0.3, 0.09, 0.26); g.add(chip);
+  return g;
+}
+
+// A magic portal: a ring of light standing on the floor.
+export function makePortal(color = 0x9a7cff) {
+  const g = new THREE.Group(), glow = mat(color, { glow: color, glowI: 2.4, rough: 0.3 });
+  const ring = torus(0.34, 0.045, glow, 0, 0.5, 0, 16); g.add(ring);
+  g.add(cyl(0.3, 0.3, 0.012, mat(color, { glow: color, glowI: 1.2, opacity: 0.35 }), 0, 0.5, 0, 16)).children.at(-1).rotation.x = Math.PI / 2;
+  g.add(cyl(0.36, 0.4, 0.04, mat(0x3a3050), 0, 0.02, 0, 12));
+  g.userData.turn = true;
+  return g;
+}
+
+// The place where the ground trembles: a faint ring on the floor.
+export function makeSigil() {
+  const g = new THREE.Group(), glow = mat(0xff5020, { glow: 0xff3000, glowI: 1.6 });
+  const r = torus(0.36, 0.025, glow, 0, 0.02, 0, 20); r.rotation.x = Math.PI / 2; g.add(r);
+  const r2 = torus(0.2, 0.018, glow, 0, 0.02, 0, 14); r2.rotation.x = Math.PI / 2; g.add(r2);
+  return g;
 }
 
 // An altar: a stone block with a slab on top and a glow in the colour of its god.
@@ -883,6 +932,11 @@ export function makeTrap(kind) {
       ring.rotation.x = Math.PI / 2; ring.position.y = 0.02; g.add(ring);
       for (let i = 0; i < 5; i++) { const a = i * 1.257; g.add(box(0.06, 0.01, 0.06, mat(c, { glow: c, glowI: 2 }), Math.sin(a) * 0.2, 0.015, Math.cos(a) * 0.2)); }
       g.userData.turn = true;
+      break;
+    }
+    case "hole": {
+      g.add(cyl(0.46, 0.46, 0.02, mat(0x030203), 0, 0.012, 0, 14));
+      g.add(torus(0.46, 0.03, mat(0x3a322c, { rough: 1 }), 0, 0.02, 0, 14)).children.at(-1).rotation.x = Math.PI / 2;
       break;
     }
     case "trap door": {
