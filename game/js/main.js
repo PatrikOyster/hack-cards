@@ -40,6 +40,7 @@ const ui = new UI({
   offer: (uid) => { if (canAct()) { game.act("offer", uid); after(); } },
   pray: () => askPray(),
   drinkFountain: () => { if (canAct()) { game.act("quaffFountain"); after(); } },
+  enhance: (name) => { if (!game.over) { game.enhance(name); after(); ui.renderJournal(game); } },
   donate: () => { if (canAct()) { game.act("donate"); after(); } },
   consult: (major) => { if (canAct()) { game.act("consult", major); after(); } },
   drinkSink: () => { if (canAct()) { game.act("quaffSink"); after(); } },

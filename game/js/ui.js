@@ -125,8 +125,10 @@ export class UI {
     for (const [uid] of this.rows) if (!keep.has(uid)) { this.rows.delete(uid); if (this.hover === uid) this.hover = null; }
     if (!inv.length) { const e = document.createElement("div"); e.className = "inv-empty"; e.textContent = "Your backpack is empty."; nodes.push(e); }
     this.list.replaceChildren(...nodes);
-    $("inv-count").textContent = `${game.inv.length}/${MAX_INV}`;
-    $("inv-count").classList.toggle("full", game.inv.length >= MAX_INV);
+    const load = game.invWeight(), cap = game.capacity();
+    $("inv-count").textContent = `${game.inv.length}/${MAX_INV} · ${load}/${cap} wt`;
+    $("inv-count").title = `You carry ${load} of the ${cap} you can bear without being slowed (25 × (Strength + Constitution) + 50).`;
+    $("inv-count").classList.toggle("full", game.inv.length >= MAX_INV || load > cap);
     this.renderFloor(game);
     document.body.classList.toggle("picking-id", !!game.pendingIdentify);
     this.layout();
@@ -453,6 +455,8 @@ export class UI {
     const chips = [];
     const hs = game.nutritionState();
     if (hs) chips.push([hs, hs === "Satiated" ? "ok" : "bad"]);
+    const burden = game.burdenName();
+    if (burden) chips.push([burden, "bad"]);
     if (p.conf) chips.push(["Confused", "bad"]);
     if (p.blind) chips.push(["Blind", "bad"]);
     if (p.stun) chips.push(["Stunned", "bad"]);
@@ -534,6 +538,15 @@ export class UI {
     }));
     if (p.natAC) rows.push(`<div class="j-item"><div><b>Thick skin</b><small>Your armor class is ${p.natAC} better.</small></div><span class="src">${race.name}</span></div>`);
     $("j-intr").innerHTML = rows.join("") || `<div class="j-empty">No special abilities yet. Some monsters grant them when eaten…</div>`;
+    // skills: how good you are, how far you can get, and what is ready to be advanced
+    const skills = game.skillRows();
+    $("j-slots").textContent = `${p.skillSlots || 0} slot${p.skillSlots === 1 ? "" : "s"} free`;
+    $("j-skills").innerHTML = skills.map((r) => {
+      const prog = r.need == null ? "at its best" : `${Math.min(r.use, r.need)}/${r.need} practice`;
+      const btn = r.can ? `<button class="j-enhance" data-skill="${r.name}">Advance (${r.cost})</button>` : `<span class="src">${r.need == null ? "max" : "to " + r.max}</span>`;
+      return `<div class="j-item j-skill${r.lvl ? "" : " dim"}"><div><b>${cap(r.label)}</b><small>${r.level} · ${prog}</small></div>${btn}</div>`;
+    }).join("") || `<div class="j-empty">No skills.</div>`;
+    for (const b of $("j-skills").querySelectorAll(".j-enhance")) b.onclick = () => this.h.enhance(b.dataset.skill);
     const traps = TRAPS.filter((t) => game.knownTraps.has(t.id));
     $("j-traps").innerHTML = traps.map((t) => `<div class="j-item"><span class="j-trap-dot" style="background:#${t.color.toString(16).padStart(6, "0")}"></span><div><b>${cap(t.id)}</b><small>${t.desc}</small></div></div>`).join("") || `<div class="j-empty">None found yet. Wait (Space) next to suspicious spots to search.</div>`;
     const cats = [["potion", "Potions"], ["scroll", "Scrolls"], ["ring", "Rings"], ["wand", "Wands"], ["amulet", "Amulets"]];

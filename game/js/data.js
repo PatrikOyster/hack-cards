@@ -352,6 +352,40 @@ export const ARTIFACTS = [
   { name: "Demonbane", base: "long sword", vs: "demon", hit: 5, dmg: 0, tint: 0xfff8e0, glow: 0xffe080,
     desc: "Double damage to demons." },
 ];
+// ---- weights, after NetHack's objects.c ----
+const WT_CAT = { weapon: 30, armor: 10, ring: 3, amulet: 20, potion: 20, scroll: 5, wand: 7, food: 2, tool: 5, box: 350, goal: 10, spellbook: 50 };
+const WT = {
+  dagger: 10, "elven dagger": 10, "orcish dagger": 10, athame: 10, knife: 5, "short sword": 30, "elven short sword": 30, "orcish short sword": 30, "dwarvish short sword": 30,
+  "long sword": 40, katana: 40, "two-handed sword": 150, tsurugi: 60, scimitar: 40, saber: 40, broadsword: 70, "elven broadsword": 70, axe: 60, "battle-axe": 120,
+  mace: 30, "morning star": 120, "war hammer": 50, spear: 30, quarterstaff: 40, bow: 30, "elven bow": 30, "orcish bow": 30, arrow: 1, "elven arrow": 1, "orcish arrow": 1,
+  crossbow: 50, "crossbow bolt": 1, club: 30, aklys: 15, flail: 15, "dwarvish mattock": 120, trident: 25, javelin: 20, lance: 180, halberd: 150, glaive: 75, dart: 1, shuriken: 1,
+  "leather armor": 150, "studded leather armor": 200, "ring mail": 250, "scale mail": 250, "chain mail": 300, "splint mail": 400, "plate mail": 450, "leather jacket": 30,
+  "orcish ring mail": 250, "orcish chain mail": 300, "banded mail": 350, "bronze plate mail": 450, "elven mithril-coat": 150, "dwarvish mithril-coat": 150, "crystal plate mail": 450,
+  "leather cap": 3, "iron helm": 30, "orcish helm": 30, "dwarvish iron helm": 30, "elven leather helm": 3, "dented pot": 10, "helm of brilliance": 50, "helm of telepathy": 50, "dunce cap": 4,
+  "small shield": 30, "large shield": 100, "orcish shield": 50, "elven shield": 40, "dwarvish roundshield": 100, "shield of reflection": 50,
+  "leather cloak": 15, robe: 15, "low boots": 10, "iron shoes": 50, "speed boots": 20, "high boots": 20, "elven boots": 15, "levitation boots": 15, "kicking boots": 50, "fumble boots": 20,
+  "leather gloves": 10, "gauntlets of power": 30, "gauntlets of dexterity": 10, "gauntlets of fumbling": 10,
+  "food ration": 20, "tripe ration": 10, egg: 1, apple: 2, orange: 2, pear: 2, melon: 5, banana: 2, carrot: 2, "sprig of wolfsbane": 1, "clove of garlic": 1, "slime mold": 5,
+  "cream pie": 10, "candy bar": 2, "fortune cookie": 1, pancake: 2, "lembas wafer": 5, "cram ration": 15, "eucalyptus leaf": 1, "K-ration": 10, "C-ration": 10, "meat stick": 1, "lump of royal jelly": 2,
+  sack: 15, "oilskin sack": 15, "bag of holding": 15, "bag of tricks": 15, "skeleton key": 3, "lock pick": 4, "credit card": 1, "oil lamp": 20, "magic lamp": 20, "brass lantern": 30,
+  mirror: 13, lenses: 3, blindfold: 2, towel: 2, stethoscope: 2, "magic marker": 2, "tin whistle": 3, "magic whistle": 3, "pick-axe": 100, luckstone: 10, "unicorn horn": 20,
+  "large box": 350, chest: 600, saddle: 200,
+};
+// ---- weapon skills, after NetHack's objects.c ----
+const SKILL_OF = {
+  dagger: "dagger", "elven dagger": "dagger", "orcish dagger": "dagger", athame: "dagger", knife: "knife", axe: "axe", "battle-axe": "axe", "pick-axe": "pick-axe", "dwarvish mattock": "pick-axe",
+  "short sword": "short sword", "elven short sword": "short sword", "orcish short sword": "short sword", "dwarvish short sword": "short sword",
+  broadsword: "broadsword", "elven broadsword": "broadsword", "long sword": "long sword", katana: "long sword", "two-handed sword": "two-handed sword", tsurugi: "two-handed sword",
+  scimitar: "scimitar", saber: "saber", club: "club", aklys: "club", mace: "mace", "morning star": "morning star", flail: "flail", "war hammer": "hammer", quarterstaff: "quarterstaff",
+  halberd: "polearms", glaive: "polearms", spear: "spear", javelin: "spear", trident: "trident", lance: "lance", bow: "bow", "elven bow": "bow", "orcish bow": "bow",
+  arrow: "bow", "elven arrow": "bow", "orcish arrow": "bow", crossbow: "crossbow", "crossbow bolt": "crossbow", dart: "dart", shuriken: "shuriken",
+};
+const TWO_HANDED = new Set(["two-handed sword", "tsurugi", "battle-axe", "dwarvish mattock", "halberd", "glaive", "quarterstaff"]);
+for (const d of ITEMS) {
+  d.wt = WT[d.id] ?? (/dragon scale mail/.test(d.id) ? 40 : WT_CAT[d.cat] ?? 5);
+  if (SKILL_OF[d.id]) d.sk = SKILL_OF[d.id];
+  if (TWO_HANDED.has(d.id)) d.two = true;
+}
 for (const a of ARTIFACTS) {
   const base = ITEMS.find((i) => i.id === a.base);
   const { dmg, hit, vs, ...rest } = a; // dmg here is the artifact bonus, not the base weapon damage
@@ -484,6 +518,24 @@ export const ROLES = [
     desc: "An explorer who digs through anything.", perk: "Fast · pick-axe and sack · searching from level 10",
     kit: [["dagger", { equip: true, ench: 2 }], ["leather armor", { equip: true }], ["leather cap", { equip: true }], ["pick-axe", {}], ["sack", { buc: "u" }], ["scroll of magic mapping", {}], ["food ration", { qty: 2 }]] },
 ];
+
+// ---- skills: the best each role can reach (1 Basic, 2 Skilled, 3 Expert, 4 Master) ----
+export const SPELL_SCHOOLS = ["attack", "healing", "divination", "enchantment", "clerical", "escape", "matter"];
+export const SKILL_NAMES = {
+  bare: "bare-handed combat", martial: "martial arts", twoweapon: "two-weapon combat", riding: "riding", "pick-axe": "pick-axe", polearms: "polearms", hammer: "hammer",
+  attack: "attack spells", healing: "healing spells", divination: "divination spells", enchantment: "enchantment spells", clerical: "clerical spells", escape: "escape spells", matter: "matter spells",
+};
+export const SKILL_MAX = {
+  archeologist: { dagger: 1, knife: 1, "pick-axe": 3, "short sword": 1, scimitar: 2, saber: 3, club: 2, quarterstaff: 2, dart: 1, bare: 3, twoweapon: 1, riding: 1, attack: 1, healing: 1, divination: 3, matter: 1 },
+  barbarian: { dagger: 1, axe: 3, "pick-axe": 2, "short sword": 3, broadsword: 2, "long sword": 2, "two-handed sword": 3, scimitar: 2, saber: 1, club: 2, mace: 2, "morning star": 2, flail: 1, hammer: 3, quarterstaff: 1, spear: 2, trident: 2, bow: 1, bare: 4, twoweapon: 1, riding: 1, attack: 1, escape: 1 },
+  healer: { dagger: 2, knife: 3, "short sword": 2, scimitar: 1, saber: 1, club: 2, mace: 1, quarterstaff: 3, polearms: 1, spear: 1, trident: 1, dart: 3, shuriken: 2, bare: 1, healing: 3 },
+  priest: { club: 3, mace: 3, "morning star": 3, flail: 3, hammer: 3, quarterstaff: 3, polearms: 2, spear: 2, trident: 2, lance: 1, bow: 1, crossbow: 1, dart: 1, shuriken: 1, bare: 1, healing: 3, divination: 3, clerical: 3 },
+  rogue: { dagger: 3, knife: 3, "short sword": 3, broadsword: 2, "long sword": 2, "two-handed sword": 1, scimitar: 2, saber: 2, club: 2, mace: 2, "morning star": 1, flail: 1, hammer: 1, polearms: 1, spear: 1, crossbow: 3, dart: 3, shuriken: 2, bare: 3, twoweapon: 3, riding: 1, divination: 2, escape: 2, matter: 2 },
+  ranger: { dagger: 3, knife: 2, axe: 2, "pick-axe": 1, "short sword": 1, "morning star": 1, flail: 2, hammer: 1, quarterstaff: 1, polearms: 2, spear: 3, trident: 1, bow: 3, crossbow: 3, dart: 3, shuriken: 2, bare: 1, riding: 1, healing: 1, divination: 3, escape: 1 },
+  samurai: { dagger: 1, knife: 2, "short sword": 3, broadsword: 2, "long sword": 3, "two-handed sword": 3, scimitar: 1, saber: 1, flail: 2, quarterstaff: 1, polearms: 2, spear: 2, lance: 2, bow: 3, shuriken: 3, martial: 4, twoweapon: 3, riding: 2, attack: 1, divination: 1, clerical: 2 },
+  valkyrie: { dagger: 3, axe: 3, "pick-axe": 2, "short sword": 2, broadsword: 2, "long sword": 3, "two-handed sword": 3, scimitar: 1, saber: 1, hammer: 3, quarterstaff: 1, polearms: 2, spear: 3, trident: 1, lance: 2, bare: 3, twoweapon: 2, riding: 2, attack: 1, escape: 1 },
+  wizard: { dagger: 3, knife: 2, axe: 2, "short sword": 1, club: 2, mace: 1, quarterstaff: 3, polearms: 2, spear: 1, trident: 1, dart: 3, shuriken: 1, bare: 1, riding: 1, attack: 3, healing: 2, divination: 3, enchantment: 2, clerical: 2, escape: 3, matter: 3 },
+};
 
 // ---------------------------------------------------------------- corpses --
 // What eating a monster does. poison: hurts unless resistant. gift: [intrinsic, chance].
@@ -637,8 +689,8 @@ export const INTRINSICS = {
   keen: ["Keen eyes", "You see farther in the dark."],
   displace: ["Displacement", "Monsters often miss you."],
   speed: ["Speed", "You are intrinsically fast."],
-  thrower: ["Expert thrower", "Thrown weapons hit more often and harder."],
-  archer: ["Expert archer", "You often fire two or three arrows at once."],
+  thrower: ["Knife thrower", "You often throw several daggers at once."],
+  archer: ["Archer", "You often fire several arrows at once."],
   bucsight: ["Holy sight", "You see whether items are blessed or cursed."],
   searching: ["Searching", "You notice hidden traps around you by yourself."],
   teleportitis: ["Teleportitis", "Now and then you teleport without warning."],

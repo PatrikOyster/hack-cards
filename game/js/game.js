@@ -4,16 +4,17 @@ import {
   ALIGNS, ROLE_ALIGN, RACE_ALIGN, GODS, EPITAPHS, ORACLES, RACES, ROLES, DEATH_DROPS, TRAPS, CORPSE_FX, GIFT_TEXT, LEVEL_INTR, LEVEL_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
   makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle, ATTRS, ARTIFACTS,
 } from "./data.js";
+import { installSkills } from "./skills.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
 // "potion of sickness" -> "potions of sickness", "dagger" -> "daggers"
 const plural = (s) => { const m = s.match(/^(.*?)( of .*| "[^"]*")$/); const pl = (w) => /holy water$/.test(w) ? "flasks of " + w : w.endsWith("water") ? w : w.endsWith("s") ? w : w + "s"; return m ? pl(m[1]) + m[2] : pl(s); };
-export const MAX_INV = 50;
+export const MAX_INV = 52; // NetHack's 52 inventory letters
 // One food "item" per kind of monster, made on first use.
 const corpseDefs = new Map();
 export function corpseDef(m) {
-  if (!corpseDefs.has(m.n)) corpseDefs.set(m.n, { id: m.n + " corpse", cat: "food", name: m.n + " corpse", nutrition: Math.round(20 + 380 * m.s * m.s + m.lv * 20), corpse: m, shape: "corpse" });
+  if (!corpseDefs.has(m.n)) corpseDefs.set(m.n, { id: m.n + " corpse", cat: "food", name: m.n + " corpse", nutrition: Math.round(20 + 380 * m.s * m.s + m.lv * 20), corpse: m, shape: "corpse", wt: Math.max(5, Math.min(4500, Math.round(1450 * m.s * m.s * m.s))) });
   return corpseDefs.get(m.n);
 }
 const cheb = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
@@ -189,6 +190,8 @@ export class Game {
       const held = this.addToInv(it, true);
       if (o.equip) this.equip(held, true);
     }
+    this.initSkills();
+    this.p.burdenWas = this.burden();
     this.fx = this.fx.filter((e) => e.t !== "equip" && e.t !== "pickup" && e.t !== "identify");
     this.msg(`Welcome, ${this.title()}! You enter the dungeon in search of the Ember Crown.`, "good");
     this.updateFOV();
@@ -851,7 +854,7 @@ export class Game {
 
   ac() {
     let ac = 10 - this.p.natAC;
-    for (const s of SLOTS_ARMOR) { const a = this.gear[s]; if (a) ac -= a.def.ac + a.ench; }
+    for (const s of SLOTS_ARMOR) { const a = this.gear[s]; if (a && a.def.cat === "armor") ac -= a.def.ac + a.ench; }
     for (const r of [this.gear.ringL, this.gear.ringR]) if (r?.def.effect === "protection") ac -= r.ench;
     return ac - (this.p.ublessed || 0);
   }
@@ -912,7 +915,7 @@ export class Game {
     return true;
   }
   ringBonus(effect) { let b = 0; for (const r of Object.values(this.gear)) if (r?.def.effect === effect && (r.def.cat === "ring" || r.def.charged)) b += r.ench; return b; }
-  speed() { return 12 + (this.p.fast > 0 ? 6 : 0) + (this.has("speed") ? 6 : 0) - (this.p.punished ? 4 : 0); }
+  speed() { return Math.max(1, Math.round((12 + (this.p.fast > 0 ? 6 : 0) + (this.has("speed") ? 6 : 0) - (this.p.punished ? 4 : 0)) * this.speedFactor())); }
   // A monster's special abilities (none once cancelled).
   mfx(m) { return m.cancelled ? {} : m.def.fx || {}; }
   poisonRes() { return this.has("poisonres"); }
@@ -927,7 +930,10 @@ export class Game {
     // what worn things add to your attributes, before and after: say what changed
     const gearBonus = () => Object.fromEntries(ATTRS.map(([k]) => [k, this.stat(k) - this.p.attr[k]]));
     const before = gearBonus();
+    if (["throw", "eatFloor", "offer", "dig", "kickSink", "castSpell", "engrave"].includes(kind) && this.overtaxed()) return false;
+    if (kind === "use") { const c = this.inv.find((i) => i.uid === args[0])?.def.cat; if (["potion", "scroll", "wand", "food", "tool", "spellbook"].includes(c) && this.overtaxed()) return false; }
     const took = this[kind](...args);
+    this.burdenMsg();
     const now = gearBonus();
     for (const [k, , name] of ATTRS) {
       const d = now[k] - before[k];
@@ -943,6 +949,10 @@ export class Game {
     p.faced = [dx, dy];
     const nx = p.x + dx, ny = p.y + dy;
     const m = L.monsterAt(nx, ny);
+    const load = this.burden();
+    if (load >= 5) { this.msg("You are carrying too much to get through.", "bad"); return false; }
+    if (load >= 2 && p.hp < 10 && p.hp < p.maxhp) { this.msg("You don't have enough stamina to move.", "bad"); return true; }
+    if (m && !m.tame && !(m.peaceful && m.shk) && load >= 4) { this.msg("You cannot fight while so heavily loaded.", "bad"); return false; }
     if (m && m.tame && !m.trappedT && L.canStep(p.x, p.y, dx, dy)) {
       [m.x, m.y] = [p.x, p.y]; p.x = nx; p.y = ny;
       this.msg(`You swap places with your ${m.def.n}.`);
@@ -1048,6 +1058,7 @@ export class Game {
       if (fi.price || fi.item.def.container) continue; // shop wares and boxes: see the floor card
       if (fi.mine) continue; // what you dropped yourself stays put (take it from the floor card)
       if (fi.item.def.corpse) { this.msg(`There is ${this.itemName(fi.item, true)} here. Click it on the floor card (or F) to eat it.`, "hint"); continue; }
+      if (this.burdenAt(this.invWeight() + this.itemWeight(fi.item)) > this.burden()) { this.msg(`You see ${this.itemName(fi.item, true)} here. It would weigh you down; take it from the floor card (G) if you want it.`, "hint"); continue; }
       if (!this.canCarry(fi.item)) { this.msg(`You see ${this.itemName(fi.item, true)} here, but your backpack is full.`, "bad"); continue; }
       if (fi.item.def.id === "scroll of scare monster") continue; // pick it up by hand (it may crumble)
       L.items = L.items.filter((o) => o !== fi);
@@ -1068,6 +1079,7 @@ export class Game {
     if (this.level.tile(p.x, p.y) !== UPSTAIRS) { this.msg("There are no stairs up here."); return false; }
     if (this.depth === 1) { this.msg("Daylight shines down the stairs. You will not leave without the Ember Crown.", "hint"); return false; }
     if (p.trapped) { this.msg("You are stuck and cannot climb."); return false; }
+    if (this.burden() >= 2) { this.msg("Your load is too heavy to climb the stairs.", "bad"); return false; }
     // the top of the Mines leads back to the staircase you came down
     if (this.branch === "M" && this.depth - 1 === this.dungeon.minesEntry) this.newLevel(this.depth - 1, "branch", "D");
     else this.newLevel(this.depth - 1, "up");
@@ -1077,9 +1089,10 @@ export class Game {
     if (this.level.tile(this.p.x, this.p.y) === UPSTAIRS) return this.ascend();
     if (this.has("levitation") && this.level.tile(this.p.x, this.p.y) === STAIRS) { this.msg("You are floating high above the stairs."); return false; }
     if (this.level.tile(this.p.x, this.p.y) !== STAIRS) { this.msg("There are no stairs here."); return false; }
-    const b = this.level.branch;
+    const b = this.level.branch, loaded = this.burden() >= 1 || this.has("fumble");
     if (b && b.x === this.p.x && b.y === this.p.y) this.newLevel(this.depth + 1, "down", "M");
     else this.newLevel(this.depth + 1);
+    if (loaded && !this.over) { this.msg("You fall down the stairs.", "bad"); this.hurtPlayer(rnd(3), "falling downstairs"); }
     return true;
   }
 
@@ -1131,7 +1144,7 @@ export class Game {
   // The equipment slots an item fits in.
   slotsFor(it) {
     const d = it.def;
-    if (d.cat === "weapon") return ["weapon"];
+    if (d.cat === "weapon") return this.canTwoWeapon() && !d.two && !d.launcher ? ["weapon", "shield"] : ["weapon"];
     if (d.cat === "armor") return [d.slot];
     if (d.cat === "ring") return ["ringL", "ringR"];
     if (d.cat === "amulet") return ["amulet"];
@@ -1161,12 +1174,21 @@ export class Game {
   equip(it, silent = false, slot = null) {
     const d = it.def, g = this.gear;
     if (!slot) {
-      const slots = this.slotsFor(it);
+      const slots = d.cat === "weapon" ? ["weapon"] : this.slotsFor(it);
       // first free slot, else the first one whose item can come off
       slot = slots.find((s) => !g[s]) || slots.find((s) => g[s].buc !== "c") || slots[0];
     }
-    const old = g[slot];
+    let old = g[slot];
     if (old?.buc === "c") { old.bucKnown = true; this.msg(`You can't. Your ${this.baseName(old)} is cursed!`, "bad"); return true; }
+    // two hands: a two-hander leaves none for a shield or a second weapon, and the other way round
+    if (!silent) {
+      if (slot === "weapon" && d.two && g.shield) { this.msg(`You cannot wield a two-handed weapon while ${g.shield.def.cat === "weapon" ? "holding a second weapon" : "wearing a shield"}.`); return false; }
+      if (slot === "shield" && g.weapon?.def.two) { this.msg(`You cannot ${d.cat === "weapon" ? "hold a second weapon" : "wear a shield"} while wielding a two-handed weapon.`); return false; }
+      if (slot === "shield" && d.cat === "weapon") {
+        if (!g.weapon || g.weapon.def.launcher) { this.msg("You need a weapon in your main hand first."); return false; }
+        if (it.buc === "c") { it.bucKnown = true; this.msg(`Your ${this.baseName(it)} slips from your hand! It is cursed.`, "bad"); return true; }
+      }
+    }
     // body armor goes under the cloak: take the cloak off and back on
     let cloakDance = false;
     if (slot === "body" && g.cloak) {
@@ -1182,8 +1204,12 @@ export class Game {
     this.emit({ t: "equip", uid: it.uid, slot });
     if (silent) return true;
     if (cloakDance) this.msg("You take off your cloak, change armor and put the cloak back on.");
-    if (old) this.msg(`You ${slot === "weapon" ? "put away" : "take off"} the ${this.baseName(old)}.`);
-    if (d.cat === "weapon") {
+    if (old) this.msg(`You ${old.def.cat === "weapon" ? "put away" : "take off"} the ${this.baseName(old)}.`);
+    if (d.cat === "weapon" && slot === "shield") {
+      this.msg(`You begin two-weapon combat: ${this.itemName(it, true)} in your other hand.`);
+    } else if (d.cat === "weapon") {
+      // the off-hand weapon goes back in the pack if the new one needs both hands free
+      if (g.shield?.def.cat === "weapon" && d.launcher) { const o = g.shield; g.shield = null; o.worn = null; this.msg(`You put away the ${this.baseName(o)}.`); }
       this.msg(`You wield ${this.itemName(it, true)}.`);
       if (it.buc === "c") { it.bucKnown = true; this.msg(`The ${d.name} welds itself to your hand!`, "bad"); }
     } else if (d.cat === "armor") {
@@ -2297,10 +2323,15 @@ export class Game {
   // Throw one of an item in direction dir. Weapons hurt what they hit; flasks shatter.
   throw(uid, dir) {
     if (!dir) return false;
+    const src0 = this.inv.find((i) => i.uid === uid);
+    const fired0 = !!(src0?.def.ammo && this.gear.weapon?.def.launcher === src0.def.ammo);
+    const shots = src0 ? this.volley(src0, fired0) : 1;
+    this.attacked?.();
     const first = this.throwOne(uid, dir);
-    if (!first || !first.fired) return !!first;
-    // a bow can loose more than one arrow at a time
-    let extra = (rand() < 0.3 ? 1 : 0) + (this.has("archer") ? (rand() < 0.6 ? 1 : 0) + (rand() < 0.25 ? 1 : 0) : 0);
+    if (!first || first === true) return !!first;
+    // NetHack's multishot: skill, role and race decide how many fly
+    let extra = shots - 1;
+    if (extra > 0) this.msg(`You ${first.fired ? "shoot" : "throw"} ${shots} of them.`);
     while (extra-- > 0 && !this.over && first.target && first.target.hp > 0) {
       const src = this.inv.find((i) => i.uid === uid);
       if (!src) break;
@@ -2359,7 +2390,7 @@ export class Game {
     if (target) {
       const m = target;
       const w = d.cat === "weapon";
-      const tmp = 3 + (p.luck || 0) + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown && !d.ammo ? 3 : 0) + (potion ? 4 : 0) + (this.has("thrower") ? 3 : 0) + (fired ? 4 + bow.ench + (bow.def.bonus || 0) + (this.has("archer") ? 3 : 0) : d.ammo ? -4 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
+      const tmp = 3 + (p.luck || 0) + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown && !d.ammo ? 3 : 0) + (potion ? 4 : 0) + (w && (fired || !d.ammo) ? this.weaponBonus(it)[0] : 0) + this.burdenHit() + (fired ? 4 + bow.ench + (bow.def.bonus || 0) : d.ammo ? -4 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
       hit = tmp > rnd(20);
       m.aware = true; m.asleep = false;
     }
@@ -2369,9 +2400,10 @@ export class Game {
       const m = target;
       let dmg;
       if (d.cat === "weapon") {
-        dmg = fired ? dice(...d.dmg) + (d.dmgBonus || 0) + (bow.def.bonus || 0) + it.ench + this.ringBonus("damage") + (this.has("archer") ? 2 : 0)
+        if (fired || !d.ammo) this.trainSkill(this.skillOf(it));
+        dmg = fired ? dice(...d.dmg) + (d.dmgBonus || 0) + (bow.def.bonus || 0) + it.ench + this.ringBonus("damage") + this.weaponBonus(it)[1]
           : d.ammo ? rnd(2)
-          : d.thrown ? dice(...d.dmg) + it.ench + this.ringBonus("damage") + this.dmgBonus() + (this.has("thrower") ? 2 : 0) : Math.ceil(dice(...d.dmg) / 2) + it.ench;
+          : d.thrown ? dice(...d.dmg) + it.ench + this.ringBonus("damage") + this.dmgBonus() + this.weaponBonus(it)[1] : Math.ceil(dice(...d.dmg) / 2) + it.ench;
       } else dmg = rnd(2);
       this.msg(`The ${this.baseName(it)} hits the ${m.def.n}.`);
       this.hurtMonster(m, Math.max(1, dmg), "killed");
@@ -2449,8 +2481,10 @@ export class Game {
     return a < 50 ? "fresh" : a < 120 ? "stale" : "rotten";
   }
   heavy(it) { return !!it.def.container || (!!it.def.corpse && it.def.corpse.s > 1.05); }
+  // NetHack's max_capacity(): you can lift nothing that would leave you Overloaded.
+  canLift(it) { return !it.def.container && this.burdenAt(this.invWeight() + this.itemWeight(it)) < 5; }
   canCarry(it) {
-    if (this.heavy(it)) return false;
+    if (!this.canLift(it)) return false;
     if (this.inv.length < MAX_INV) return true;
     return !it.def.corpse && (STACKS.has(it.def.cat) || it.def.thrown) && this.inv.some((o) => o.def.id === it.def.id && o.buc === it.buc && o.bucKnown === it.bucKnown && o.ench === it.ench);
   }
@@ -2482,8 +2516,10 @@ export class Game {
     if (this.has("levitation")) { this.msg("You can't reach the floor."); return false; }
     const fi = this.floorHere().find((f) => uid == null || f.item.uid === uid);
     if (!fi) { this.msg("There is nothing here to pick up."); return false; }
-    if (this.heavy(fi.item)) { this.msg(`The ${this.baseName(fi.item)} is too heavy to lift. You could eat it here, though.`); return false; }
-    if (!this.canCarry(fi.item)) { this.msg(`Your backpack is full (${MAX_INV} things). Drop something first.`, "bad"); return false; }
+    if (!this.canLift(fi.item)) { this.msg(`There is ${this.itemName(fi.item, true)} here, but it is too heavy for you to lift.${fi.item.def.corpse ? " You could eat it here, though." : ""}`); return false; }
+    if (!this.canCarry(fi.item)) { this.msg(`Your knapsack cannot accommodate any more items (${MAX_INV}). Drop something first.`, "bad"); return false; }
+    const heavier = this.burdenAt(this.invWeight() + this.itemWeight(fi.item));
+    if (heavier > this.burden()) this.msg(`You have ${heavier >= 4 ? "extreme difficulty" : heavier >= 2 ? "much trouble" : "a little trouble"} lifting ${this.itemName(fi.item, true)}.`);
     this.level.items = this.level.items.filter((o) => o !== fi);
     if (!fi.price && this.liftScare(fi.item)) return true;
     if (fi.price) { fi.item.unpaid = fi.price; fi.item.shop = this.level.shop?.id; }
@@ -3544,7 +3580,11 @@ export class Game {
     const p = this.p, w = this.gear.weapon;
     if (m.flee && m.asleep) m.asleep = false;
     const artOn = this.artifactApplies(w, m), art = artOn ? w.def.art : null;
-    const tmp = 3 + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0) + (art?.hit ? rnd(art.hit) : 0);
+    const off = this.twoWeapon() ? this.gear.shield : null;
+    const [skHit, skDmg] = off ? this.twoWeaponBonus(w) : this.weaponBonus(w), [rideHit, rideDmg] = this.rideBonus();
+    const tmp = 3 + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0) + (art?.hit ? rnd(art.hit) : 0)
+      + skHit + rideHit + this.burdenHit() + (p.trapped ? -3 : 0);
+    this.attacked?.();
     if (m.mimic) {
       m.mimic = false; m.asleep = false; m.aware = true;
       this.msg(`Wait! That's a ${m.def.n}!`, "bad");
@@ -3556,8 +3596,16 @@ export class Game {
     m.asleep = false; m.aware = true;
     if (m.peaceful) this.provoke(m);
     if (tmp > rnd(20)) {
-      let dmg = w ? dice(...w.def.dmg) + (w.def.dmgBonus || 0) + w.ench : rnd(2);
-      dmg += this.ringBonus("damage") + this.dmgBonus() + Math.floor(p.lvl / 4);
+      const martial = !w && !!p.skills?.martial;
+      const rolled = w ? dice(...w.def.dmg) + (w.def.dmgBonus || 0) : martial ? rnd(4) + rn(Math.floor(this.stat("dex") / 3) + 1) : rnd(2);
+      let dmg = rolled + (w ? w.ench : 0);
+      dmg += this.ringBonus("damage") + this.dmgBonus() + Math.floor(p.lvl / 4) + skDmg + rideDmg;
+      // practice: a hit that does real damage trains the skill (fists: only some of the time)
+      if (rolled > 1 || !w) {
+        if (off) this.trainSkill("twoweapon");
+        else if (w) this.trainSkill(this.skillOf(w));
+        else if (martial ? rn(4) : rn(2)) this.trainSkill(martial ? "martial" : "bare");
+      }
       if (art) {
         const base = dmg;
         dmg += art.dmg ? rnd(art.dmg) : Math.max(1, base);
@@ -3571,6 +3619,18 @@ export class Game {
     } else {
       this.msg(`You miss the ${m.def.n}.`);
       this.emit({ t: "miss", who: m.uid, n: m.def.n });
+    }
+    // the second weapon strikes if the foe still stands next to you
+    if (off && m.hp > 0 && !this.over && cheb(m.x, m.y, p.x, p.y) <= 1) {
+      const [h2, d2] = this.twoWeaponBonus(off);
+      const tmp2 = 3 + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + off.ench + h2 + rideHit + this.burdenHit();
+      if (tmp2 > rnd(20)) {
+        const rolled = dice(...off.def.dmg) + (off.def.dmgBonus || 0);
+        const dmg = Math.max(1, rolled + off.ench + this.ringBonus("damage") + this.dmgBonus() + Math.floor(p.lvl / 4) + d2);
+        if (rolled > 1) this.trainSkill("twoweapon");
+        this.msg(`You hit the ${m.def.n} with your ${this.baseName(off)}.`);
+        this.hurtMonster(m, dmg, "killed");
+      } else this.msg(`Your ${this.baseName(off)} misses the ${m.def.n}.`);
     }
     this.passive(m);
   }
@@ -3670,7 +3730,10 @@ export class Game {
     this.levelIntrinsics(p.lvl, true);
     const up = Math.max(1, rnd(8) + 1 + this.conHp());
     p.maxhp += up; p.hp += up;
+    p.skillSlots = Math.min(30, (p.skillSlots || 0) + 1);
+    this.gainEnergyLevel?.();
     this.msg(`Welcome to experience level ${p.lvl}!`, "good");
+    if (this.anyEnhance()) this.msg("You feel you could be more dangerous! (Journal: advance a skill.)", "good");
     this.emit({ t: "levelup" });
   }
 
@@ -3697,6 +3760,7 @@ export class Game {
     const p = this.p;
     if (p.lvl <= 1) { this.hurtPlayer(rnd(6), "life drainage"); return; }
     p.lvl--; const down = rnd(8);
+    p.skillSlots = Math.max(0, (p.skillSlots || 0) - 1);
     // intrinsics that came with the lost level go with it
     for (const [id, lv] of Object.entries(p.lvIntr || {})) if (lv > p.lvl) {
       delete p.lvIntr[id]; p.intr = p.intr.filter((e) => e !== id);
@@ -4008,6 +4072,9 @@ export class Game {
     if (this.has("slowdigest")) burn = this.turn % 20 === 0 ? 1 : 0;
     if (this.has("regen")) burn += this.turn % 2;
     if (this.has("hunger")) burn += 1;
+    const load = this.burden();
+    if (load >= 2 && this.turn % 2) burn += 1; // Stressed: hungrier
+    if (load >= 3 && this.turn % (load >= 4 ? 10 : 30) === 0 && p.hp > 1) { p.hp--; if (p.hp <= 3) this.msg("You pass out from exertion!", "bad"), p.para += 2; }
     // every 20 turns each worn ring and amulet costs one more, as in NetHack
     if (this.turn % 20 === 0) burn += [this.gear.ringL, this.gear.ringR, this.gear.amulet].filter(Boolean).length;
     const before = this.nutritionState();
@@ -4019,7 +4086,8 @@ export class Game {
     if (p.nutrition < HUNGER.starved) return this.die("starved to death");
     // healing
     if (this.has("regen") && p.hp < p.maxhp) p.hp++;
-    else if (p.hp < p.maxhp && this.turn % Math.max(3, 20 - p.lvl * 2) === 0) p.hp++;
+    else if (load < 2 && p.hp < p.maxhp && this.turn % Math.max(3, 20 - p.lvl * 2) === 0) p.hp++;
+    this.regenEnergy?.(load);
     // statuses
     if (p.prayTimeout > 0) p.prayTimeout--;
     if (p.luck && this.turn % (p.anger ? 300 : 600) === 0) {
@@ -4132,3 +4200,5 @@ export class Game {
   // Can you see a monster standing at x, y? (mvis also holds what infravision shows)
   sees(x, y) { const L = this.level; return !!(L.mvis ? L.mvis[L.idx(x, y)] : L.lit[L.idx(x, y)]); }
 }
+
+installSkills(Game);
