@@ -21,6 +21,15 @@ button, input, select, textarea, kbd { font-family: inherit; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #040306; color: var(--ink); user-select: none; }
 #stage, #stage canvas { position: fixed; inset: 0; display: block; }
 #floaters { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+/* the name of the monster under the mouse */
+#look {
+  position: fixed; z-index: 11; pointer-events: none; display: none; white-space: nowrap;
+  padding: 4px 9px; font-size: 16px; color: #ffd9c8;
+  background: rgba(16, 12, 12, .92); border: 1px solid #a8503c; border-radius: 4px; box-shadow: 0 2px 10px rgba(0, 0, 0, .6);
+}
+#look.show { display: block; }
+#look.peaceful { color: var(--ink); border-color: var(--gold); }
+#look.tame { color: #ffc0d0; border-color: #ff6080; }
 
 /* ----------------------------------------------------------------- HUD -- */
 #leftcol { position: fixed; top: 14px; left: 14px; z-index: 12; display: flex; flex-direction: column; gap: 10px; width: 330px; }

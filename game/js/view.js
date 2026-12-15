@@ -620,6 +620,8 @@ export class View {
     this.heroPos.lerp(target, k);
     this.animate(hr, p.faced, dt, t);
     this.hero.position.copy(this.heroPos).addScaledVector(hr.lungeDir, Math.sin(hr.lunge * Math.PI) * 0.35);
+    // invisible: you are a shimmer of yourself (clearer when you can see the invisible)
+    this.ghost(this.hero, game.has("invis") && !game.over ? (game.has("seeinv") ? 0.6 : 0.4) + Math.sin(t * 2.6) * 0.07 : 1);
     if (game.over && !game.won) { this.hero.rotation.z = THREE.MathUtils.lerp(this.hero.rotation.z, Math.PI / 2, k * 0.3); this.hero.position.y = 0.15; }
     else this.hero.rotation.z = 0;
     // in the saddle: the steed walks under the hero
@@ -771,6 +773,36 @@ export class View {
       c.material.opacity = hi && !sel ? 0.35 : 0.85;
       c.scale.setScalar(sel ? 1.8 : 1);
     }
+  }
+
+  // Draw a model see-through (a < 1), or solid again. Each mesh gets its own copy of its
+  // material while it is a ghost, so nothing else that shares the material fades with it.
+  ghost(obj, a) {
+    obj.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material)) return;
+      if (a >= 1) { if (o.userData.solid) { o.material.dispose(); o.material = o.userData.solid; o.userData.solid = null; } return; }
+      if (!o.userData.solid) { o.userData.solid = o.material; o.material = o.material.clone(); o.material.transparent = true; }
+      o.material.opacity = a * (o.userData.solid.opacity ?? 1);
+    });
+  }
+
+  // The monster drawn under a screen point (CSS px), or null: for naming it on hover.
+  monsterAtScreen(cx, cy) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const sx = (v) => r.left + (v.x * 0.5 + 0.5) * r.width, sy = (v) => r.top + (-v.y * 0.5 + 0.5) * r.height;
+    let best = null, bd = Infinity;
+    for (const rec of this.mons.values()) {
+      if (!rec.obj.visible || !rec.m || rec.m.hp <= 0) continue;
+      const s = rec.m.def.s || 1, o = rec.obj.position;
+      tmpP.set(o.x, o.y + 0.95 * s, o.z).project(this.camera); const top = sy(tmpP);
+      tmpP.set(o.x + 0.5, o.y, o.z).project(this.camera); const edge = sx(tmpP);
+      tmpP.set(o.x, o.y + 0.42 * s, o.z).project(this.camera);
+      // generous for small things: most of the square it stands on counts
+      const mx = sx(tmpP), my = sy(tmpP), rad = Math.max(Math.abs(edge - mx) * 0.85, Math.abs(my - top) * 1.25);
+      const d = Math.hypot(cx - mx, cy - my);
+      if (d < rad && d < bd) { bd = d; best = rec.m; }
+    }
+    return best;
   }
 
   // Screen position (CSS px) of a world tile.

@@ -581,6 +581,20 @@ function botTick() {
 
 // ----------------------------------------------------------------- loop ----
 let last = performance.now(), firstFrame = true;
+// Hover a monster to see what it is (NetHack's ; look).
+const lookTip = document.createElement("div");
+lookTip.id = "look";
+document.body.append(lookTip);
+let mouse = null, lookAt = null;
+addEventListener("pointermove", (e) => { mouse = e.pointerType === "mouse" && e.target.closest?.("#stage") && !e.buttons ? [e.clientX, e.clientY] : null; });
+addEventListener("pointerleave", () => { mouse = null; });
+document.addEventListener("mouseleave", () => { mouse = null; });
+function updateLook() {
+  const m = mouse && started && !autoplay && !game.over ? view.monsterAtScreen(...mouse) : null;
+  if (m !== lookAt) { lookAt = m; lookTip.textContent = m ? game.describeMonster(m) : ""; lookTip.className = m ? (m.tame ? "show tame" : m.peaceful ? "show peaceful" : "show") : ""; }
+  if (m) { lookTip.style.left = `${Math.min(mouse[0] + 16, innerWidth - lookTip.offsetWidth - 8)}px`; lookTip.style.top = `${Math.max(8, mouse[1] - 34)}px`; }
+}
+
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -603,6 +617,7 @@ function frame(now) {
     if (autoplay && endTimer > 6) restart();
   }
   view.update(game, dt);
+  updateLook();
   ui.renderMessages(game);
   if (firstFrame) {
     firstFrame = false;

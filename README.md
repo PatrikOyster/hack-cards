@@ -37,6 +37,7 @@ Add `?autoplay=1` to the address to watch a bot play.
 | Shift+P | Pray |
 | `#` | More commands: chat, engrave, sit, untrap, turn undead, invoke, ride |
 | J | Journal: abilities, skills, discoveries, conducts |
+| Mouse over a monster | Shows what it is, and whether it is tame or peaceful |
 | M | Sound on or off |
 
 ## What is in it
