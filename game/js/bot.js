@@ -28,11 +28,13 @@ export class Bot {
       const free = DIR8.filter(([dx, dy]) => L.canStep(p.x, p.y, dx, dy) && !L.monsterAt(p.x + dx, p.y + dy));
       if (free.length) { const [dx, dy] = pick(free); a = { kind: "move", dx, dy }; } else a = { kind: "rest" };
     }
+    // whatever made it want to move: never into a magic portal off the main road
+    if (a.kind === "move" && game.branch === "D") { const L = game.level, p = game.p; if (L.portal && L.portal.x === p.x + a.dx && L.portal.y === p.y + a.dy) a = { kind: "rest" }; }
     return a;
   }
   think(game) {
     const p = game.p, L = game.level, inv = game.inv;
-    if (game.depth !== this.lastDepth) { this.lastDepth = game.depth; this.levelTurns = 0; }
+    if (game.levelKey() !== this.lastDepth) { this.lastDepth = game.levelKey(); this.levelTurns = 0; }
     this.levelTurns++;
     this.experimentCooldown--;
     const pos = p.x + "," + p.y;
@@ -199,7 +201,9 @@ export class Bot {
       for (const g of L.gold) if (L.seen[L.idx(g.x, g.y)]) goals.push([g.x, g.y]);
       if (!goals.length) {
         const fr = this.frontier(game);
-        if (fr.length && this.levelTurns < 350) goals.push(...fr);
+        // off the main road (a fort, a plane): the portal is the way on
+        if (L.portal && game.branch !== "D" && L.seen[L.idx(L.portal.x, L.portal.y)] && (!fr.length || this.levelTurns > 150)) goals.push([L.portal.x, L.portal.y]);
+        else if (fr.length && this.levelTurns < 350) goals.push(...fr);
         else if (L.seen[L.idx(...L.stairs)] && L.tile(...L.stairs) === STAIRS) goals.push(L.stairs);
         else goals.push(...fr);
       }
@@ -227,6 +231,9 @@ export class Bot {
     const L = game.level, p = game.p;
     if (!goals.length) return null;
     const blocked = new Set(L.monsters.filter(isEye).map((m) => L.idx(m.x, m.y)));
+    // the bot keeps to the main dungeon: it never steps into a portal there
+    const never = L.portal && game.branch === "D" ? L.idx(L.portal.x, L.portal.y) : -1;
+    blocked.add(never);
     if (!overTraps) for (const t of L.traps || []) if (t.seen && t.kind !== "trap door") blocked.add(L.idx(t.x, t.y)); // walk around known traps
     const dist = new Int32Array(L.w * L.h).fill(-1);
     const q = [];
@@ -247,7 +254,7 @@ export class Bot {
       const m = L.monsterAt(nx, ny);
       if (m?.peaceful && !m.shk && !m.tame) continue;
       if (m && isEye(m)) continue;
-      if (blocked.has(k) && !m) continue;
+      if ((blocked.has(k) && !m) || k === never) continue;
       if (dist[k] < bd) { bd = dist[k]; best = [dx, dy]; }
     }
     return best;
