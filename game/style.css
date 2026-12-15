@@ -425,15 +425,19 @@ body.picking-id #prompt { background: rgba(40, 60, 120, .95); }
 #inv-count.full { color: #ff7a6a; }
 
 /* ------------------------------------------------------------- journal -- */
-.hud-row { display: flex; align-items: center; gap: 6px; }
-.hud-row #chips { flex: 1; }
-#journal-btn {
+.hud-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+/* your conditions get a line of their own, above the buttons */
+.hud-row #chips { flex: 1 1 100%; }
+/* The panel itself lets the mouse through to the dungeon; its buttons and its hints do not. */
+#hud button, #hud [title] { pointer-events: auto; }
+#journal-btn, #cmd-btn, #pray-btn {
   flex: none; font: inherit; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 7px; cursor: pointer;
-  color: #ffd890; background: #2a2018; border: 1px solid #8a6a40;
+  color: #ffd890; background: #2a2018; border: 1px solid #8a6a40; white-space: nowrap;
 }
 #journal-btn kbd { font: inherit; font-size: 10px; padding: 0 4px; margin-left: 2px; border-radius: 4px; background: #120c08; border: 1px solid #5a4430; }
-#journal-btn:hover { filter: brightness(1.2); }
-body.autoplay #journal-btn { display: none; }
+#journal-btn:hover, #cmd-btn:hover, #pray-btn:hover, #sound-btn:hover { filter: brightness(1.2); }
+#journal-btn:active, #cmd-btn:active, #pray-btn:active, #sound-btn:active { transform: translateY(1px); }
+body.autoplay #journal-btn, body.autoplay #cmd-btn, body.autoplay #pray-btn { display: none; }
 .journal-panel { max-width: 860px; width: calc(100vw - 60px); max-height: calc(100vh - 60px); overflow: auto; text-align: left; padding: 18px 26px; }
 .j-head { display: flex; align-items: center; justify-content: space-between; }
 .j-head h2 { margin: 0; font-size: 28px; color: #ffd890; }
