@@ -587,7 +587,8 @@ export class View {
       const tgt = tmpP.set(m.x, 0, m.y);
       r.moving = Math.min(1, r.pos.distanceTo(tgt) * 3);
       r.pos.lerp(tgt, k);
-      r.obj.visible = game.sees(m.x, m.y) && !p.blind || (p.blind && Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y)) <= 1);
+      // three.js hides only on a strict `false`: a 0 here would draw every monster on the level
+      r.obj.visible = !!game.sees(m.x, m.y) || (p.blind > 0 && Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y)) <= 1);
       if ((m.invis || (m.def.fx?.invis && !m.cancelled)) && !game.has("seeinv")) r.obj.visible = false;
       // your pet wears a small floating heart
       if (m.tame && (!r.heart || r.heart.parent !== r.obj)) {
@@ -665,7 +666,7 @@ export class View {
 
   // Show the eight arrows around the hero; `hi` (a [dx, dy]) is drawn bigger and warmer.
   setDirPicker(on, hi = null, color = 0x80c0ff) {
-    this.dirPicker.visible = on;
+    this.dirPicker.visible = !!on;
     for (const c of this.dirPicker.children) {
       const sel = hi && c.userData.dir[0] === hi[0] && c.userData.dir[1] === hi[1];
       c.material.color.set(sel ? 0xffb040 : color);
