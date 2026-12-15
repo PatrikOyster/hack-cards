@@ -2,9 +2,10 @@
 // reads the state and plays the one-shot effects queued in `game.fx`.
 import {
   ALIGNS, ROLE_ALIGN, RACE_ALIGN, GODS, EPITAPHS, ORACLES, RACES, ROLES, DEATH_DROPS, TRAPS, CORPSE_FX, GIFT_TEXT, LEVEL_INTR, LEVEL_TEXT, MONSTERS, BOSS, MAX_DEPTH, ITEMS, ITEM, CATEGORY_PROB, UNIDENTIFIED, STACKS, FORTUNES, HUNGER, XP_LEVELS,
-  makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle, ATTRS, ARTIFACTS,
+  makeAppearances, rand, rn, rnd, dice, pick, weighted, shuffle, ATTRS, ARTIFACTS, SPELL_TEXT, SKILL_MAX,
 } from "./data.js";
 import { installSkills } from "./skills.js";
+import { installSpells } from "./spells.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -109,6 +110,7 @@ const UNKNOWN_HINT = {
   ring: "An unknown ring. Put it on, if you dare.",
   amulet: "An unknown amulet. Put it on, if you dare.",
   wand: "An unknown wand. Zap it to find out what it does.",
+  spellbook: "An unknown spellbook. Study it to learn its spell; a book too hard for you bites back.",
 };
 
 let uidCounter = 1;
@@ -158,6 +160,7 @@ export class Game {
     };
     this.p.attrMax = { ...this.p.attr };
     this.p.attrCap = Object.fromEntries(ATTRS.map(([k], i) => [k, race.max?.[i] ?? 18]));
+    this.initEnergy();
     this.depth = 1;
     this.levels = {}; this.level = null;
     // NetHack's dungeon: the Gnomish Mines branch off level 2-4 and run eight levels down, with
@@ -183,6 +186,7 @@ export class Game {
     for (const [id, o] of role.kit) {
       const def = id === "*potion" ? good("potion", (i) => i.id !== "potion of water" && i.id !== "potion of booze") : id === "*scroll" ? good("scroll")
         : id === "*ring" ? good("ring", (i) => i.effect !== "teleportitis") : id === "*attackwand" ? good("wand", (i) => ["force", "magic", "fire", "cold", "sleep", "lightning"].includes(i.ray))
+        : id === "*book" ? good("spellbook", (i) => i.spell && i.level <= 3 && (SKILL_MAX[role.id] || {})[i.school] > 0 && !this.inv.some((o) => o.def === i))
         : ITEM[id];
       const it = this.makeItem(def, { buc: o.buc || "u", ench: o.ench || (def.cat === "ring" && def.charged ? 1 : 0) });
       it.qty = o.qty || 1; it.bucKnown = true; it.enchKnown = true;
@@ -190,6 +194,7 @@ export class Game {
       const held = this.addToInv(it, true);
       if (o.equip) this.equip(held, true);
     }
+    this.initSpells();
     this.initSkills();
     this.p.burdenWas = this.burden();
     this.fx = this.fx.filter((e) => e.t !== "equip" && e.t !== "pickup" && e.t !== "identify");
@@ -779,6 +784,7 @@ export class Game {
       case "ring": return `${look} ring`;
       case "amulet": return `${look} amulet`;
       case "wand": return `${look} wand`;
+      case "spellbook": return `${look} spellbook`;
     }
     return d.name;
   }
@@ -799,7 +805,12 @@ export class Game {
     const d = it.def, known = this.isKnown(it);
     let stat = "", desc = known ? (DESCRIPTIONS[d.id] || "") : UNKNOWN_HINT[d.cat];
     if (d.container) return { full: this.itemName(it), stat: it.opened ? "empty" : it.lockKnown && it.locked ? "locked" : "", desc: "A box. Open it to see what is inside.", action: "" };
-    let action = { weapon: "Wield", armor: "Wear", ring: "Put on", amulet: "Put on", potion: "Drink", scroll: "Read", wand: "Zap", food: "Eat", goal: "" }[d.cat];
+    let action = { weapon: "Wield", armor: "Wear", ring: "Put on", amulet: "Put on", potion: "Drink", scroll: "Read", wand: "Zap", food: "Eat", spellbook: "Study", goal: "" }[d.cat];
+    if (d.cat === "spellbook" && known) {
+      if (d.spell) { stat = `Lv ${d.level}`; desc = `Teaches ${d.spell}, a level ${d.level} ${d.school} spell. ${SPELL_TEXT[d.spell] || ""}${this.p.spells?.[d.spell] ? " You know it." : ""}`; }
+      else desc = "Empty pages.";
+    }
+    if (d.cat === "spellbook" && it.studyLeft > 0) stat = "half read";
     if (d.cat === "weapon") { stat = `${d.dmg[0]}d${d.dmg[1]}${it.enchKnown && it.ench ? (it.ench > 0 ? "+" : "") + it.ench : ""}`; desc = d.artifact ? `${d.desc} An artifact ${d.baseName}, damage ${stat}.` : d.launcher ? `A bow. Wield it, then shoot arrows (click them, or V). Bashing with it does ${stat}.` : d.ammo ? `Arrows: ${stat} when shot from a bow. Click to fire if you wield one.` : `A weapon. Damage ${stat}.` + (d.thrown ? " Made for throwing." : ""); }
     if (d.cat === "armor") { const ac = d.ac + (it.enchKnown ? it.ench : 0); stat = `AC ${ac}`; desc = `Armor for your ${d.slot}. Protects ${ac}.` + (d.effect === "speed" ? " Makes you fast." : d.effect === "power" ? " Sets your Strength to 25." : d.effect === "dexterity" ? " Adds its enchantment to your Dexterity." : d.effect === "brilliance" ? " Adds its enchantment to your Intelligence and Wisdom." : d.effect === "displace" ? " Monsters miss you more." : ""); }
     if (d.cat === "wand" && known) stat = `${it.charges} ch`;
@@ -856,7 +867,7 @@ export class Game {
     let ac = 10 - this.p.natAC;
     for (const s of SLOTS_ARMOR) { const a = this.gear[s]; if (a && a.def.cat === "armor") ac -= a.def.ac + a.ench; }
     for (const r of [this.gear.ringL, this.gear.ringR]) if (r?.def.effect === "protection") ac -= r.ench;
-    return ac - (this.p.ublessed || 0);
+    return ac - (this.p.ublessed || 0) - (this.p.spellProt || 0);
   }
   has(effect) {
     const g = this.gear;
@@ -1109,6 +1120,7 @@ export class Game {
       case "scroll": this.removeOne(it); this.read(it); return true;
       case "food": this.removeOne(it); this.eat(it); return true;
       case "wand": return this.zap(it, dir);
+      case "spellbook": return this.study(it);
       case "tool": return this.apply(it, dir);
       case "goal": this.msg("The crown is warm in your hands."); return false;
     }
@@ -1392,8 +1404,8 @@ export class Game {
 
   read(it) {
     const p = this.p, L = this.level, id = it.def.id, b = it.buc === "b" ? 1 : it.buc === "c" ? -1 : 0;
-    if (p.blind) { this.msg("You can't see to read! The scroll crumbles to dust."); return; }
-    if (this.has("dunce") && rand() < 0.5) { this.msg("You can't make out the words. Being a dunce is hard."); return; }
+    if (p.blind && !this.casting) { this.msg("You can't see to read! The scroll crumbles to dust."); return; }
+    if (this.has("dunce") && !this.casting && rand() < 0.5) { this.msg("You can't make out the words. Being a dunce is hard."); return; }
     if (id === "scroll of blank paper") { this.identifyType(id); this.msg("This scroll seems to be blank."); return; }
     this.identifyType(id);
     const conf = p.conf > 0;
@@ -1603,6 +1615,7 @@ export class Game {
         L.seen.fill(0);
         const forget = [...this.known].filter((k) => UNIDENTIFIED.has(ITEM[k]?.cat) && k !== id);
         for (const k of shuffle(forget).slice(0, b > 0 ? 1 : 3)) this.known.delete(k);
+        this.loseSpells();
         this.emit({ t: "map" });
         break;
       }
@@ -1765,7 +1778,7 @@ export class Game {
         break;
       }
       case "teleport": know(); this.teleportPlayer(); break;
-      case "dig": know(); this.msg("You loosen a rock from the ceiling. It falls on your head!", "bad"); this.hurtPlayer(rnd(6) + (this.gear.helmet ? 0 : 2), why); break;
+      case "dig": know(); this.msg("You loosen a rock from the ceiling. It falls on your head!", "bad"); this.hurtPlayer(rnd(6) + (this.gear.head ? 0 : 2), why); break;
       case "death":
         know();
         if (this.has("magicres")) this.msg("You seem no deader than before.");
@@ -1909,7 +1922,7 @@ export class Game {
     { name: "weapon shop", cats: ["weapon"], w: 2 },
     { name: "delicatessen", cats: ["food"], w: 1 },
     { name: "jewelers", cats: ["ring", "amulet"], w: 1 },
-    { name: "rare books", cats: ["scroll"], w: 1 },
+    { name: "rare books", cats: ["scroll", "spellbook"], w: 1 },
     { name: "liquor emporium", cats: ["potion"], w: 1 },
     { name: "quality apparel and accessories", cats: ["wand", "armor"], w: 1 },
   ];
@@ -2301,9 +2314,9 @@ export class Game {
           else { this.msg(`The ${m.def.n} is disintegrated!`); this.hurtMonster(m, m.hp + 1, "killed"); }
           break;
         case "force": this.msg(`Boing! The force bolt hits the ${m.def.n}.`); this.hurtMonster(m, dice(2, 12) + boost, "killed"); break;
-        case "magic": this.msg(`The magic missile hits the ${m.def.n}.`); this.hurtMonster(m, dice(2, 6) + boost, "killed"); break;
+        case "magic": this.msg(`The magic missile hits the ${m.def.n}.`); this.hurtMonster(m, dice(...(by === "P" && this.spellDice || [2, 6])) + boost, "killed"); break;
         case "fire": case "cold": case "lightning":
-          this.msg(`The ${name} hits the ${m.def.n}.`); this.hurtMonster(m, dice(6, 6) + boost, kind === "fire" ? "burned" : "killed"); break;
+          this.msg(`The ${name} hits the ${m.def.n}.`); this.hurtMonster(m, dice(...(by === "P" && this.spellDice || [6, 6])) + boost, kind === "fire" ? "burned" : "killed"); break;
         case "sleep": m.sleepT = 15 + rnd(20); this.msg(`The ${m.def.n} falls asleep.`); break;
         case "slow": m.slow = true; this.msg(`The ${m.def.n} seems to be moving slower.`); break;
         case "teleport": {
@@ -3761,6 +3774,7 @@ export class Game {
     if (p.lvl <= 1) { this.hurtPlayer(rnd(6), "life drainage"); return; }
     p.lvl--; const down = rnd(8);
     p.skillSlots = Math.max(0, (p.skillSlots || 0) - 1);
+    this.loseEnergyLevel();
     // intrinsics that came with the lost level go with it
     for (const [id, lv] of Object.entries(p.lvIntr || {})) if (lv > p.lvl) {
       delete p.lvIntr[id]; p.intr = p.intr.filter((e) => e !== id);
@@ -3852,7 +3866,7 @@ export class Game {
 
   // A random unprotected scroll goes up in flames.
   burnScroll() {
-    const sc = this.inv.filter((i) => i.def.cat === "scroll");
+    const sc = this.inv.filter((i) => i.def.cat === "scroll" || (i.def.cat === "spellbook" && rn(3) === 0));
     if (!sc.length) return;
     const it = pick(sc);
     this.msg(`Your ${it.qty > 1 ? this.plural(this.baseName(it)) + " catch" : this.baseName(it) + " catches"} fire and burn${it.qty > 1 ? "" : "s"}!`, "bad");
@@ -4106,7 +4120,8 @@ export class Game {
       if (say) this.msg(say);
       if (k === "levitation") this.arrive();
     }
-    if (p.para > 0 && --p.para === 0) this.msg("You can move again.");
+    this.studyWatch();
+    if (p.para > 0 && --p.para === 0) { if (p.study) this.finishStudy(); else this.msg("You can move again."); }
     if (p.strangle > 0) {
       p.strangle--;
       if (p.strangle) this.msg(`You find it hard to breathe. (${p.strangle})`, "bad");
@@ -4202,3 +4217,4 @@ export class Game {
 }
 
 installSkills(Game);
+installSpells(Game);

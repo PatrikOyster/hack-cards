@@ -487,6 +487,15 @@ export function makeItemModel(def, looks) {
       const seal = cyl(0.05, 0.05, 0.03, mat(0xb02020), 0, 0.07, 0.07, 8); seal.rotation.x = Math.PI / 2; g.add(seal);
       break;
     }
+    case "spellbook": {
+      const hex = look?.hex ?? 0x7a4a2a, cover = mat(hex, { rough: 0.7 });
+      g.add(box(0.34, 0.05, 0.44, cover, 0, 0.025, 0));
+      g.add(box(0.3, 0.07, 0.4, mat(0xf0e8d0), 0.01, 0.085, 0));
+      g.add(box(0.34, 0.05, 0.44, cover, 0, 0.145, 0));
+      g.add(box(0.03, 0.17, 0.44, mat(shade(hex, -0.3)), -0.17, 0.085, 0));
+      g.add(box(0.12, 0.012, 0.12, mat(0xd8b040, { metal: 0.6, rough: 0.3 }), 0.02, 0.172, 0));
+      break;
+    }
     case "ring": {
       const band = torus(0.12, 0.03, gold(), 0, 0.14, 0, 12); g.add(band);
       g.add(ball(0.06, mat(look.hex, { glow: shade(look.hex, 0.3), rough: 0.2, metal: 0.3 }), 0, 0.28, 0));

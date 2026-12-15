@@ -40,6 +40,7 @@ const ui = new UI({
   offer: (uid) => { if (canAct()) { game.act("offer", uid); after(); } },
   pray: () => askPray(),
   drinkFountain: () => { if (canAct()) { game.act("quaffFountain"); after(); } },
+  cast: (id) => { if (canAct()) castSpell(id); },
   enhance: (name) => { if (!game.over) { game.enhance(name); after(); ui.renderJournal(game); } },
   donate: () => { if (canAct()) { game.act("donate"); after(); } },
   consult: (major) => { if (canAct()) { game.act("consult", major); after(); } },
@@ -112,6 +113,7 @@ function playSound(e) {
     }
     case "shatter": sound.play("shatter", { delay: blowDelay || 0.25 }); break;
     case "ray": sound.play("zap", { kind: e.kind }); break;
+    case "cast": case "spell": sound.play("magic"); break;
     case "teleport": if (e.who === "P") sound.play("teleport"); break;
     case "glow": case "burst": sound.play("magic"); break;
     case "trap": sound.play(e.sprung ? "trap" : "found", { kind: e.kind }); break;
@@ -165,6 +167,33 @@ function useCard(uid, dir) {
   game.act("use", uid, dir);
   after();
 }
+
+// Cast a spell: those that fly somewhere ask for a direction first, like a wand.
+function castSpell(id, dir) {
+  const d = game.spellDef(id);
+  if (!d || !game.p.spells[id]) return;
+  cancelThrow();
+  if (d.dir && !dir) {
+    pendingWand = (dir2) => castSpell(id, dir2);
+    document.body.classList.add("picking");
+    view.setDirPicker(true, null, 0xa090ff);
+    ui.setPrompt(`Cast ${id}: choose a direction (${dirKeys()}, . at yourself, > down), Esc to cancel`);
+    return;
+  }
+  game.act("castSpell", id, dir);
+  after();
+}
+// Shift+Z: pick a spell by its letter.
+let pendingSpell = false;
+function askSpell() {
+  const rows = game.spellRows();
+  if (!rows.length) { game.msg("You don't know any spells."); after(); return; }
+  cancelWand(); cancelThrow();
+  pendingSpell = true;
+  ui.setPrompt("Cast which spell? " + rows.map((r, i) => `${String.fromCharCode(97 + i)}) ${r.id}`).join("  ") + "  (Esc to cancel)");
+}
+// A direction was chosen for the waiting wand, tool or spell.
+function aimWand(dir) { const w = pendingWand; cancelWand(); if (typeof w === "function") w(dir); else useCard(w, dir); }
 
 function throwCard(uid, dir) {
   cancelThrow();
@@ -344,6 +373,13 @@ addEventListener("keydown", (e) => {
     } else if (dirOf(k)) throwCard(pendingThrow, dirOf(k));
     return;
   }
+  if (pendingSpell) {
+    pendingSpell = false; ui.setPrompt("");
+    const row = /^[a-z]$/.test(k) ? game.spellRows()[k.charCodeAt(0) - 97] : null;
+    if (row) castSpell(row.id);
+    return;
+  }
+  if (e.key === "Z") { askSpell(); return; }
   if (k === "t") { startThrow(); return; }
   if (k === (viKeys ? "f" : "v")) { fire(); return; }
   if (k === "c") { if (game.act("close")) after(); else after(); return; }
@@ -356,9 +392,9 @@ addEventListener("keydown", (e) => {
   if (k === "g" || k === ",") { game.act("pickUp"); after(); return; }
   if (pendingWand) {
     if (k === "escape") { cancelWand(); return; }
-    if (dirOf(k)) { const uid = pendingWand; cancelWand(); useCard(uid, dirOf(k)); }
-    else if (k === ".") { const uid = pendingWand; cancelWand(); useCard(uid, [0, 0]); }
-    else if (k === ">") { const uid = pendingWand; cancelWand(); useCard(uid, [0, 0, 1]); }
+    if (dirOf(k)) aimWand(dirOf(k));
+    else if (k === ".") aimWand([0, 0]);
+    else if (k === ">") aimWand([0, 0, 1]);
     return;
   }
   if (dirOf(k)) { e.preventDefault(); game.act("move", ...dirOf(k)); after(); return; }
@@ -412,6 +448,7 @@ function botTick() {
     return 0.55;
   }
   if (a.kind === "move") game.act("move", a.dx, a.dy);
+  else if (a.kind === "cast") game.act("castSpell", a.id, a.dir);
   else if (a.kind === "descend") game.act("descend");
   else if (a.kind === "eatFloor") game.act("eatFloor");
   else if (a.kind === "openBox" || a.kind === "pay" || a.kind === "buy" || a.kind === "quaffFountain" || a.kind === "pray") game.act(a.kind);

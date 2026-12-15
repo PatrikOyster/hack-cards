@@ -352,6 +352,54 @@ export const ARTIFACTS = [
   { name: "Demonbane", base: "long sword", vs: "demon", hit: 5, dmg: 0, tint: 0xfff8e0, glow: 0xffe080,
     desc: "Double damage to demons." },
 ];
+// ---- spellbooks, after NetHack's objects.c: spell, level, school, read delay, odds, needs a direction ----
+export const SPELL_LIST = [
+  ["force bolt", 1, "attack", 2, 35, 1], ["magic missile", 2, "attack", 2, 45, 1], ["drain life", 2, "attack", 2, 10, 1], ["cone of cold", 4, "attack", 7, 10, 1],
+  ["fireball", 4, "attack", 4, 20, 1], ["finger of death", 7, "attack", 10, 5, 1],
+  ["healing", 1, "healing", 2, 40, 1], ["cure blindness", 2, "healing", 2, 25, 0], ["cure sickness", 3, "healing", 3, 32, 0], ["extra healing", 3, "healing", 5, 27, 1],
+  ["stone to flesh", 3, "healing", 1, 15, 1], ["restore ability", 4, "healing", 5, 25, 0],
+  ["detect monsters", 1, "divination", 1, 43, 0], ["light", 1, "divination", 1, 45, 0], ["detect food", 2, "divination", 3, 30, 0], ["clairvoyance", 3, "divination", 3, 15, 0],
+  ["detect unseen", 3, "divination", 4, 20, 0], ["identify", 3, "divination", 6, 20, 0], ["detect treasure", 4, "divination", 5, 20, 0], ["magic mapping", 5, "divination", 7, 18, 0],
+  ["sleep", 1, "enchantment", 1, 50, 1], ["confuse monster", 2, "enchantment", 2, 30, 0], ["slow monster", 2, "enchantment", 2, 30, 1], ["cause fear", 3, "enchantment", 3, 25, 0],
+  ["charm monster", 3, "enchantment", 3, 20, 0],
+  ["protection", 1, "clerical", 3, 18, 0], ["create monster", 2, "clerical", 3, 35, 0], ["remove curse", 3, "clerical", 5, 25, 0], ["create familiar", 6, "clerical", 7, 10, 0],
+  ["turn undead", 6, "clerical", 8, 16, 1],
+  ["jumping", 1, "escape", 3, 20, 1], ["haste self", 3, "escape", 4, 33, 0], ["invisibility", 4, "escape", 5, 25, 0], ["levitation", 4, "escape", 4, 20, 0], ["teleport away", 6, "escape", 6, 15, 1],
+  ["knock", 1, "matter", 1, 35, 1], ["wizard lock", 2, "matter", 3, 30, 1], ["dig", 5, "matter", 6, 20, 1], ["polymorph", 6, "matter", 8, 10, 1], ["cancellation", 7, "matter", 8, 15, 1],
+];
+export const SPELL_TEXT = {
+  "force bolt": "A blow of force: 2d12 to the first creature in the way.", "magic missile": "A ray of missiles that grows with your level.", "drain life": "Takes a level from the creature it hits.",
+  "cone of cold": "A ray of cold that grows with your level.", fireball: "A ray of fire that grows with your level.", "finger of death": "A death ray.",
+  healing: "Heals you (aim at yourself) or the creature you aim at.", "cure blindness": "Lets you see again.", "cure sickness": "Cures food poisoning and disease.", "extra healing": "Heals a lot and cures blindness.",
+  "stone to flesh": "Aimed at yourself it stops you turning to stone.", "restore ability": "Gives back lost attribute points.",
+  "detect monsters": "Shows the monsters on this level.", light: "Lights up the room.", "detect food": "Shows the food on this level.", clairvoyance: "Maps the cave around you.",
+  "detect unseen": "Shows hidden traps and lets you see the invisible for a while.", identify: "Identifies things you carry.", "detect treasure": "Shows the objects on this level.", "magic mapping": "Maps the whole level.",
+  sleep: "A ray that puts creatures to sleep.", "confuse monster": "Your next blow confuses the creature it hits.", "slow monster": "Slows the creature it hits.", "cause fear": "The monsters you see flee.",
+  "charm monster": "Tames the creatures next to you.",
+  protection: "A golden haze improves your AC for a while.", "create monster": "Makes a monster appear.", "remove curse": "Lifts curses from what you wear (everything, when Skilled).", "create familiar": "Summons a pet.",
+  "turn undead": "Hurts and scares the undead it hits.",
+  jumping: "Leap up to three squares.", "haste self": "Makes you fast for a while.", invisibility: "Makes you invisible for a while.", levitation: "Lifts you off the floor for a while.", "teleport away": "Sends the creature it hits elsewhere.",
+  knock: "Opens locked doors and boxes.", "wizard lock": "Shuts and locks a door.", dig: "Digs through rock, or down through the floor.", polymorph: "Turns the creature it hits into another.", cancellation: "Strips a creature of its special powers.",
+};
+for (const [spell, level, school, delay, prob, dir] of SPELL_LIST) ITEMS.push({ id: "spellbook of " + spell, cat: "spellbook", name: "spellbook of " + spell, prob, spell, level, school, delay, dir: dir ? "spell" : undefined, cost: 100 * level });
+ITEMS.push({ id: "spellbook of blank paper", cat: "spellbook", name: "spellbook of blank paper", prob: 18, fixedLook: true, cost: 60 });
+// Spellcasting by role (NetHack's role.c): base penalty, emergency-spell bonus, shield and metal-suit penalty, casting stat, special spell.
+export const SPELL_ROLE = {
+  archeologist: { base: 5, emerg: 0, shield: 2, suit: 10, stat: "int", special: "magic mapping" }, barbarian: { base: 14, emerg: 0, shield: 0, suit: 8, stat: "int", special: "haste self" },
+  healer: { base: 3, emerg: -3, shield: 2, suit: 10, stat: "wis", special: "cure sickness" }, priest: { base: 3, emerg: -2, shield: 2, suit: 10, stat: "wis", special: "remove curse" },
+  ranger: { base: 9, emerg: 2, shield: 1, suit: 10, stat: "int", special: "invisibility" }, rogue: { base: 8, emerg: 0, shield: 1, suit: 9, stat: "int", special: "detect treasure" },
+  samurai: { base: 10, emerg: 0, shield: 0, suit: 8, stat: "int", special: "clairvoyance" }, valkyrie: { base: 10, emerg: -2, shield: 0, suit: 9, stat: "wis", special: "cone of cold" },
+  wizard: { base: 1, emerg: 0, shield: 3, suit: 10, stat: "int", special: "magic missile" },
+};
+// Power (Pw): [start, start die, low-level fix, low-level die, high-level fix, high-level die, the level where "high" begins]
+export const ENERGY_ROLE = {
+  archeologist: [1, 0, 0, 1, 0, 1, 14], barbarian: [1, 0, 0, 1, 0, 1, 10], healer: [1, 4, 0, 1, 0, 2, 20], priest: [4, 3, 0, 2, 0, 2, 10], rogue: [1, 0, 0, 1, 0, 1, 11],
+  ranger: [1, 0, 0, 1, 0, 1, 12], samurai: [1, 0, 0, 1, 0, 1, 11], valkyrie: [1, 0, 0, 1, 0, 1, 10], wizard: [4, 3, 0, 2, 0, 3, 12],
+};
+export const ENERGY_RACE = { human: [1, 2, 2], elf: [2, 3, 3], dwarf: [0, 0, 0], gnome: [2, 2, 2], orc: [1, 1, 1] };
+const METAL = new Set(["ring mail", "scale mail", "chain mail", "splint mail", "plate mail", "orcish ring mail", "orcish chain mail", "banded mail", "bronze plate mail", "elven mithril-coat", "dwarvish mithril-coat",
+  "iron helm", "orcish helm", "dwarvish iron helm", "dented pot", "helm of telepathy", "gauntlets of power", "iron shoes", "kicking boots"]);
+
 // ---- weights, after NetHack's objects.c ----
 const WT_CAT = { weapon: 30, armor: 10, ring: 3, amulet: 20, potion: 20, scroll: 5, wand: 7, food: 2, tool: 5, box: 350, goal: 10, spellbook: 50 };
 const WT = {
@@ -385,6 +433,7 @@ for (const d of ITEMS) {
   d.wt = WT[d.id] ?? (/dragon scale mail/.test(d.id) ? 40 : WT_CAT[d.cat] ?? 5);
   if (SKILL_OF[d.id]) d.sk = SKILL_OF[d.id];
   if (TWO_HANDED.has(d.id)) d.two = true;
+  if (METAL.has(d.id)) d.metal = true;
 }
 for (const a of ARTIFACTS) {
   const base = ITEMS.find((i) => i.id === a.base);
@@ -394,14 +443,14 @@ for (const a of ARTIFACTS) {
 export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 
 // NetHack mkobj.c odds (without tools, gems and spellbooks, which this game has none of).
-export const CATEGORY_PROB = { weapon: 10, armor: 10, ring: 3, amulet: 1, potion: 16, scroll: 16, wand: 4, food: 20, tool: 8 };
+export const CATEGORY_PROB = { weapon: 10, armor: 10, ring: 3, amulet: 1, potion: 16, scroll: 16, wand: 4, food: 20, tool: 8, spellbook: 4 };
 // Categories whose look is shuffled each game, so you must find out what they do.
-export const UNIDENTIFIED = new Set(["ring", "amulet", "potion", "scroll", "wand"]);
+export const UNIDENTIFIED = new Set(["ring", "amulet", "potion", "scroll", "wand", "spellbook"]);
 export const STACKS = new Set(["potion", "scroll", "food"]);
 
 export const CATEGORY_LABEL = {
   weapon: "Weapon", armor: "Armor", ring: "Ring", amulet: "Amulet", potion: "Potion",
-  scroll: "Scroll", wand: "Wand", food: "Food", tool: "Tool", goal: "Relic",
+  scroll: "Scroll", wand: "Wand", food: "Food", tool: "Tool", goal: "Relic", spellbook: "Spellbook",
 };
 
 // Appearance pools: { name, hex } — names are what an unidentified card says.
@@ -439,6 +488,13 @@ function scrollLabel() {
   return (word() + " " + word()).toUpperCase();
 }
 
+const BOOK_LOOKS = [
+  ["parchment", 0xe0d0a0], ["vellum", 0xf0e8d0], ["ragged", 0x8a7a60], ["dog eared", 0xa08a60], ["mottled", 0x7a8a6a], ["stained", 0x6a5a40], ["cloth", 0x9a9aa8], ["leathery", 0x7a4a2a],
+  ["white", 0xf0f0f0], ["pink", 0xf090b8], ["red", 0xc02828], ["orange", 0xe88020], ["yellow", 0xe8d838], ["velvet", 0x7a1848], ["light green", 0x80d878], ["dark green", 0x1a6a30],
+  ["turquoise", 0x30c0b0], ["cyan", 0x30d8e8], ["light blue", 0x80b8f0], ["dark blue", 0x203890], ["indigo", 0x4030a0], ["magenta", 0xd030c0], ["purple", 0x8030b0], ["violet", 0xa070e0],
+  ["tan", 0xc8a878], ["plaid", 0xa04040], ["light brown", 0xb08858], ["dark brown", 0x5a3a20], ["gray", 0x8a8a90], ["wrinkled", 0xb0a890], ["dusty", 0xa8a090], ["bronze", 0xb07838],
+  ["copper", 0xc06838], ["silver", 0xd0d0d8], ["gold", 0xe8c040], ["glittering", 0xf0e0a0], ["shining", 0xf8f8e0], ["dull", 0x6a6a68], ["thin", 0xc0b8a0], ["thick", 0x8a6a48],
+];
 // Builds this game's shuffled appearances: id -> { name, hex }
 export function makeAppearances() {
   const looks = {};
@@ -451,6 +507,8 @@ export function makeAppearances() {
   assign("ring", RING_LOOKS);
   assign("amulet", AMULET_LOOKS);
   assign("wand", WAND_LOOKS);
+  assign("spellbook", BOOK_LOOKS);
+  looks["spellbook of blank paper"] = { name: "plain", hex: 0xe8e0d0 };
   looks["potion of water"] = { name: "clear", hex: 0xd8f0ff };
   const usedLabels = new Set();
   for (const i of ITEMS.filter((i) => i.cat === "scroll")) {
@@ -504,13 +562,13 @@ export const ROLES = [
     kit: [["short sword", { equip: true }], ["dagger", { qty: 8, ench: 1 }], ["leather armor", { equip: true }], ["potion of sickness", { qty: 2 }], ["lock pick", { buc: "u" }], ["food ration", {}]] },
   { id: "wizard", name: "Wizard", hp: 11, attr: [7, 7, 7, 10, 7, 7], dist: [10, 20, 20, 30, 10, 10], intr: [], color: 0x5a3aa0,
     desc: "Frail, but steeped in magic.", perk: "Starts with a wand, a ring and magic · teleport control at level 17",
-    kit: [["quarterstaff", { equip: true }], ["cloak of protection", { equip: true }], ["*attackwand", {}], ["*ring", { equip: true }], ["*potion", {}], ["*scroll", { qty: 2 }], ["apple", { qty: 2 }]] },
+    kit: [["quarterstaff", { equip: true }], ["cloak of protection", { equip: true }], ["*attackwand", {}], ["*ring", { equip: true }], ["*potion", {}], ["*scroll", { qty: 2 }], ["spellbook of force bolt", { buc: "b" }], ["*book", { buc: "b" }], ["apple", { qty: 2 }]] },
   { id: "priest", name: "Priest", fem: "Priestess", hp: 15, attr: [7, 7, 7, 7, 10, 7], dist: [15, 15, 20, 10, 30, 10], intr: ["bucsight"], color: 0xd0c8a0,
     desc: "A servant of the light who can sense blessings and curses.", perk: "Sees if items are blessed or cursed",
-    kit: [["mace", { equip: true, buc: "b" }], ["leather cloak", { equip: true }], ["potion of water", { qty: 4, buc: "b", name: "holy water" }], ["potion of healing", {}], ["carrot", { qty: 2 }], ["apple", {}]] },
+    kit: [["mace", { equip: true, buc: "b" }], ["leather cloak", { equip: true }], ["potion of water", { qty: 4, buc: "b", name: "holy water" }], ["potion of healing", {}], ["*book", { buc: "b" }], ["*book", { buc: "b" }], ["carrot", { qty: 2 }], ["apple", {}]] },
   { id: "healer", name: "Healer", hp: 12, attr: [7, 7, 11, 7, 13, 16], dist: [15, 15, 25, 20, 20, 5], intr: [], color: 0xf0f0f0, gold: 500,
     desc: "A physician with a bag full of potions.", perk: "Poison resistant · rich",
-    kit: [["dagger", { equip: true }], ["leather gloves", { equip: true, ench: 1 }], ["potion of healing", { qty: 4 }], ["potion of extra healing", { qty: 3 }], ["wand of sleep", {}], ["stethoscope", { buc: "u" }], ["apple", { qty: 3 }]] },
+    kit: [["dagger", { equip: true }], ["leather gloves", { equip: true, ench: 1 }], ["potion of healing", { qty: 4 }], ["potion of extra healing", { qty: 3 }], ["wand of sleep", {}], ["stethoscope", { buc: "u" }], ["spellbook of healing", { buc: "b" }], ["spellbook of extra healing", { buc: "b" }], ["spellbook of stone to flesh", { buc: "b" }], ["apple", { qty: 3 }]] },
   { id: "ranger", name: "Ranger", hp: 14, attr: [13, 9, 13, 13, 13, 7], dist: [30, 20, 20, 10, 10, 10], intr: ["archer", "keen"], color: 0x3a6a3a,
     desc: "A hunter of the wilds who strikes from afar.", perk: "Fires several arrows at once · keen eyes · searching",
     kit: [["dagger", { ench: 1 }], ["bow", { equip: true, ench: 1 }], ["arrow", { qty: 40, ench: 2 }], ["leather cloak", { equip: true }], ["cram ration", { qty: 4 }]] },

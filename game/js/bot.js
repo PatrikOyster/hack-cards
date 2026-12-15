@@ -74,6 +74,9 @@ export class Bot {
       const rc = find((i) => i.def.cat === "scroll" && (!game.isKnown(i) || i.def.id === "scroll of remove curse"));
       if (rc) return { kind: "use", uid: rc.uid };
     }
+    // spells: what we know well enough and have the power for
+    const spell = (id) => { const s = p.spells?.[id], d = s && game.spellDef(id); return s && s.know > 0 && !(p.stun > 0) && !(p.conf > 0) && p.pw >= d.level * 5 && p.nutrition > 60 && game.burden() < 4 && game.spellFail(id) <= 35 ? id : null; };
+    if (p.hp < p.maxhp * 0.5) { const h = spell("extra healing") || spell("healing"); if (h) return { kind: "cast", id: h, dir: [0, 0] }; }
     if (p.hp < p.maxhp * 0.4) {
       const heal = find((i) => game.isKnown(i) && /healing/.test(i.def.id)) || find((i) => i.def.cat === "potion" && !game.isKnown(i));
       if (heal) return { kind: "use", uid: heal.uid };
@@ -101,6 +104,8 @@ export class Bot {
     const targets = adjacent.filter((m) => !isEye(m) || p.blind);
     if (targets.length) {
       const m = targets.sort((a, b) => a.hp - b.hp)[0];
+      const bolt = m.hp > 3 && (spell("force bolt") || spell("drain life"));
+      if (bolt) return { kind: "cast", id: bolt, dir: [m.x - p.x, m.y - p.y] };
       // with a bow in hand, shoot point blank instead of bashing
       const bow = game.gear.weapon?.def.launcher, ar = bow && inv.find((i) => i.def.ammo === bow);
       if (ar) return { kind: "throw", uid: ar.uid, dir: [m.x - p.x, m.y - p.y] };
@@ -132,6 +137,11 @@ export class Bot {
       if (missile) return { kind: "throw", uid: missile.uid, dir };
     }
 
+    // study the spellbooks we carry when it is quiet
+    if (!visible.length && !p.blind && p.hp > p.maxhp * 0.7) {
+      const book = find((i) => i.def.cat === "spellbook" && i.def.spell && !(i.bucKnown && i.buc === "c") && !(game.isKnown(i) && (p.spells[i.def.spell]?.know > 2000 || i.def.level > 2 + Math.floor(p.lvl / 2))));
+      if (book) return { kind: "use", uid: book.uid };
+    }
     // gear up when nothing is next to us
     if (!adjacent.length) {
       const g = game.gear;

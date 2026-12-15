@@ -29,6 +29,24 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #040306; col
 .bars { flex: 1; display: flex; flex-direction: column; gap: 5px; }
 .bar { position: relative; height: 18px; background: #1a1010; border: 1px solid #4a3020; border-radius: 9px; overflow: hidden; }
 .bar.xp { height: 7px; border-color: #2a3a50; }
+.bar.pw { height: 13px; border-color: #2a2a5a; margin: 3px 0; }
+#pw-fill { height: 100%; background: linear-gradient(180deg, #7a6af0, #3a2a9a); transition: width .25s; }
+#pw-text { position: absolute; inset: 0; font-size: 10px; line-height: 12px; text-align: center; font-weight: 700; text-shadow: 0 1px 2px #000; }
+#spells { background: linear-gradient(180deg, rgba(24, 20, 40, .92), rgba(14, 12, 24, .88)); border: 2px solid #4a3e78; border-radius: 12px; padding: 8px; box-shadow: 0 4px 20px rgba(0, 0, 0, .6); max-height: 30vh; overflow-y: auto; }
+#spells:empty { display: none; }
+.sp-title { font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: #a89ad8; margin: 0 0 6px 4px; }
+.sp-title kbd { float: right; font-size: 10px; opacity: .7; letter-spacing: 0; }
+.sp-row { display: flex; align-items: center; gap: 7px; padding: 4px 7px; margin-top: 3px; border-radius: 7px; cursor: pointer; border: 1px solid #3a3266; background: linear-gradient(90deg, #2a2450, #15122a 90%); transition: transform .1s, border-color .15s; }
+.sp-row:hover { transform: translateX(2px); border-color: #9a8af8; }
+.sp-row.off { opacity: .5; }
+.sp-row.forgot .sp-name { text-decoration: line-through; }
+.sp-key { width: 17px; height: 17px; flex: none; border-radius: 4px; background: #0c0a18; border: 1px solid #5a4ea0; font-size: 11px; font-weight: 700; text-align: center; line-height: 16px; color: #c8beff; }
+.sp-text { flex: 1; min-width: 0; }
+.sp-name { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-transform: capitalize; }
+.sp-sub { font-size: 10.5px; opacity: .75; }
+.sp-fail { font-size: 11px; font-weight: 700; color: #9ad0a0; flex: none; }
+.sp-fail.mid { color: #e8c860; } .sp-fail.bad { color: #f07070; }
+.card[data-cat="spellbook"], .inv-row[data-cat="spellbook"] { --c1: #7a6af0; --c2: #1c1648; }
 #hp-fill { height: 100%; background: linear-gradient(180deg, #e04848, #8a1818); transition: width .25s; }
 #hp-fill.low { animation: lowhp 0.8s infinite alternate; }
 @keyframes lowhp { to { filter: brightness(1.6); } }

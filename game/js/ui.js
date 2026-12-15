@@ -1,10 +1,10 @@
 // DOM interface: the backpack list, equipment panel, HUD, messages, minimap, overlays.
 import { itemIcon } from "./view.js";
-import { CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH, RACES, ROLES, INTRINSICS, TRAPS, ITEMS, ATTRS, LEVEL_INTR } from "./data.js";
+import { SPELL_TEXT, CATEGORY_LABEL, XP_LEVELS, MAX_DEPTH, RACES, ROLES, INTRINSICS, TRAPS, ITEMS, ATTRS, LEVEL_INTR } from "./data.js";
 import { WALL, STAIRS, UPSTAIRS, DOOR, CORRIDOR } from "./dungeon.js";
 import { MAX_INV } from "./game.js";
 
-const CAT_ORDER = ["goal", "weapon", "armor", "ring", "amulet", "wand", "potion", "scroll", "tool", "food"];
+const CAT_ORDER = ["goal", "weapon", "armor", "ring", "amulet", "wand", "potion", "scroll", "spellbook", "tool", "food"];
 const $ = (id) => document.getElementById(id);
 
 // Equipment slots, laid out two by two like a paper doll.
@@ -68,7 +68,7 @@ function rowHTML(game, it, key) {
     ${key >= 0 ? `<div class="inv-key">${(key + 1) % 10}</div>` : ""}`;
 }
 
-const CAT_HEADINGS = { goal: "Relic", weapon: "Weapons", armor: "Armor", ring: "Rings", amulet: "Amulets", wand: "Wands", potion: "Potions", scroll: "Scrolls", tool: "Tools", food: "Food" };
+const CAT_HEADINGS = { goal: "Relic", weapon: "Weapons", armor: "Armor", ring: "Rings", amulet: "Amulets", wand: "Wands", potion: "Potions", scroll: "Scrolls", spellbook: "Spellbooks", tool: "Tools", food: "Food" };
 
 export class UI {
   constructor(handlers) {
@@ -441,6 +441,9 @@ export class UI {
     $("hp-fill").style.width = `${Math.max(0, (p.hp / p.maxhp) * 100)}%`;
     $("hp-fill").classList.toggle("low", p.hp < p.maxhp / 3);
     $("hp-text").textContent = `${Math.max(0, p.hp)} / ${p.maxhp}`;
+    $("pw-fill").style.width = `${p.maxpw > 0 ? Math.max(0, (p.pw / p.maxpw) * 100) : 0}%`;
+    $("pw-text").textContent = `${p.pw} / ${p.maxpw} Pw`;
+    this.renderSpells(game);
     $("xp-fill").style.width = `${Math.min(100, ((p.xp - lo) / (hi - lo)) * 100)}%`;
     $("lvl").textContent = p.lvl;
     $("stat-ac").textContent = ac;
@@ -469,6 +472,22 @@ export class UI {
     if (p.sick) chips.push([`Food poisoning ${p.sick}`, "bad"]);
     if (game.speed() > 12) chips.push(["Fast", "ok"]);
     $("chips").innerHTML = chips.map(([t, c]) => `<span class="chip ${c}">${t}</span>`).join("");
+  }
+
+  // The spells you know: click one (or Shift+Z, then its letter) to cast it.
+  renderSpells(game) {
+    const rows = game.spellRows(), el = $("spells");
+    const sig = JSON.stringify(rows) + (game.p.spellProt || 0);
+    if (el.dataset.sig === sig) return;
+    el.dataset.sig = sig;
+    if (!rows.length) { el.innerHTML = ""; return; }
+    el.innerHTML = `<div class="sp-title">Spells <kbd>Shift+Z</kbd></div>` + rows.map((r, i) => `
+      <div class="sp-row${r.can ? "" : " off"}${r.forgotten ? " forgot" : ""}" data-spell="${r.id}" title="${cap(r.id)}: ${SPELL_TEXT[r.id] || ""} Level ${r.level} ${r.school} spell, ${r.cost} Pw, ${r.fail}% chance to fail. ${r.forgotten ? "You have forgotten it: read the book again." : `Memory ${r.memory}%.`}">
+        <div class="sp-key">${String.fromCharCode(97 + i)}</div>
+        <div class="sp-text"><div class="sp-name">${r.id}</div><div class="sp-sub">Lv ${r.level} ${r.school} · ${r.cost} Pw${r.forgotten ? " · forgotten" : r.memory <= 10 ? " · fading" : ""}</div></div>
+        <div class="sp-fail ${r.fail >= 50 ? "bad" : r.fail >= 20 ? "mid" : ""}">${r.fail}%</div>
+      </div>`).join("");
+    for (const row of el.querySelectorAll(".sp-row")) row.onclick = () => this.h.cast(row.dataset.spell);
   }
 
   renderMessages(game) {
@@ -549,7 +568,7 @@ export class UI {
     for (const b of $("j-skills").querySelectorAll(".j-enhance")) b.onclick = () => this.h.enhance(b.dataset.skill);
     const traps = TRAPS.filter((t) => game.knownTraps.has(t.id));
     $("j-traps").innerHTML = traps.map((t) => `<div class="j-item"><span class="j-trap-dot" style="background:#${t.color.toString(16).padStart(6, "0")}"></span><div><b>${cap(t.id)}</b><small>${t.desc}</small></div></div>`).join("") || `<div class="j-empty">None found yet. Wait (Space) next to suspicious spots to search.</div>`;
-    const cats = [["potion", "Potions"], ["scroll", "Scrolls"], ["ring", "Rings"], ["wand", "Wands"], ["amulet", "Amulets"]];
+    const cats = [["potion", "Potions"], ["scroll", "Scrolls"], ["spellbook", "Spellbooks"], ["ring", "Rings"], ["wand", "Wands"], ["amulet", "Amulets"]];
     $("j-disc").innerHTML = cats.map(([cat, label]) => {
       const all = ITEMS.filter((i) => i.cat === cat);
       const known = all.filter((i) => game.known.has(i.id));
