@@ -64,7 +64,12 @@ Saves and bones live in the browser's own storage, on the computer you play on.
 - `game/js/ui.js`, `main.js`, `creator.js`: cards, panels, input.
 - `game/js/bot.js`: the autoplay bot.
 - `game/vendor/`: three.js (MIT licence, see `game/vendor/LICENSE`).
+- `game/fonts/`: the IBM VGA 8x16 font (CC BY-SA 4.0, see `game/fonts/LICENSE.txt`).
 
 ## Thanks
 
 To the NetHack DevTeam and the NetHack wiki, whose rules this game follows as closely as it can.
+
+The font is "WebPlus IBM VGA 8x16" from
+[The Ultimate Oldschool PC Font Pack](https://int10h.org/oldschool-pc-fonts/) by VileR, used
+unchanged under the [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) licence.

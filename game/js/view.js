@@ -755,7 +755,7 @@ function ensureIconRenderer() {
 function makeEngraving(text, type) {
   const c = document.createElement("canvas"); c.width = 256; c.height = 64;
   const ctx = c.getContext("2d");
-  ctx.font = `bold ${text.length > 12 ? 20 : 30}px Georgia, serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.font = `bold ${text.length > 12 ? 20 : 30}px "IBM VGA", Consolas, "Cascadia Mono", "Lucida Console", Menlo, "DejaVu Sans Mono", "Courier New", monospace`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
   ctx.fillStyle = type === "burn" ? "#ff9a40" : type === "engrave" ? "#c8c8d0" : "#e8d8a8";
   if (type === "burn") { ctx.shadowColor = "#ff4000"; ctx.shadowBlur = 8; }
   ctx.fillText(text.length > 22 ? text.slice(0, 21) + "…" : text, 128, 32, 248);
