@@ -74,7 +74,9 @@ export function installStatues(Game, { statueDef }) {
       const m = this.spawnMonster(def, spot[0], spot[1]);
       m.asleep = false; m.aware = true;
       if (!hostile && this.peaceMinded(def)) m.peaceful = true;
-      m.inv = [...(m.inv || []), ...(it.contents || [])];
+      // it has what was inside the statue, and nothing else
+      m.inv = [...(it.contents || [])];
+      this.monsterDresses(m);
       if (it.historic && this.char.role === "archeologist") { this.msg("You feel guilty about waking such a historic statue.", "bad"); this.adjAlign(-1); }
       this.emit({ t: "map" });
       return m;

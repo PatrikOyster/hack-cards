@@ -304,7 +304,7 @@ export function installKick(Game) {
       let hit = false;
       if (target) {
         const dex = this.stat("dex");
-        const tmp = -1 + this.Luck + target.def.ac + p.lvl + this.ringBonus("accuracy") + (dex < 4 ? -3 : dex < 6 ? -2 : dex < 8 ? -1 : dex >= 14 ? dex - 14 : 0) + (target.asleep || target.sleepT > 0 ? 2 : 0);
+        const tmp = -1 + this.Luck + this.mac(target) + p.lvl + this.ringBonus("accuracy") + (dex < 4 ? -3 : dex < 6 ? -2 : dex < 8 ? -1 : dex >= 14 ? dex - 14 : 0) + (target.asleep || target.sleepT > 0 ? 2 : 0);
         hit = tmp >= rnd(20);
         if (target.shk && target.peaceful && shop) hit = false;
       }

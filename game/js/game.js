@@ -12,6 +12,7 @@ import { installRealm } from "./realm.js";
 import { installKick } from "./kick.js";
 import { installWish } from "./wish.js";
 import { installStatues } from "./statue.js";
+import { installMuse } from "./muse.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, TREE, BARS, WATER, FLYING, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -595,6 +596,7 @@ export class Game {
     const hp = def.lv === 0 ? rnd(4) : dice(def.lv, 8);
     const m = { uid: uidCounter++, def, x, y, hp, maxhp: hp, energy: rn(12), asleep: false, sleepT: 0, slow: false, flee: 0, aware: false, faced: [0, 1] };
     if (def.b === "mimic") { m.mimic = true; m.asleep = true; } // looks just like a chest
+    this.outfitMonster(m);
     this.level.monsters.push(m);
     this.emit({ t: "spawn", who: m.uid });
     return m;
@@ -2407,7 +2409,7 @@ export class Game {
       if (m.peaceful && by === "P" && !["probe", "nothing", "haste", "invis"].includes(kind)) this.provoke(m);
       switch (kind) {
         case "nothing": break;
-        case "probe": this.identifyType("wand of probing"); this.msg(`The ${m.def.n} has ${m.hp} of ${m.maxhp} hit points${m.carries ? ` and carries ${this.itemName(m.carries, true)}` : ""}.`); break;
+        case "probe": this.identifyType("wand of probing"); this.msg(`The ${m.def.n} has ${m.hp} of ${m.maxhp} hit points${m.carries ? ` and carries ${this.itemName(m.carries, true)}` : ""}.`); { const kit = this.monsterKit(m); if (kit) this.msg(`It has ${kit}.`); } break;
         case "undead":
           if (this.mfx(m).undead || /zombie|mummy|lich|ghost|wraith|vampire|Hollow/.test(m.def.n)) { this.msg(`The ${m.def.n} shudders in dread!`); m.flee = 20; this.hurtMonster(m, dice(3, 6) + boost, "killed"); }
           break;
@@ -2419,6 +2421,7 @@ export class Game {
           if (m.def.fx?.unique || m.shk || !pool.length) { this.msg(`The ${m.def.n} resists!`); break; }
           const old = m.def.n; m.def = pick(pool); const r = m.hp / m.maxhp; m.maxhp = m.def.lv === 0 ? rnd(4) : dice(m.def.lv, 8); m.hp = Math.max(1, Math.round(m.maxhp * r));
           this.msg(`The ${old} turns into ${/^[aeiou]/.test(m.def.n) ? "an" : "a"} ${m.def.n}!`); this.emit({ t: "poly", who: m.uid });
+          if (m.inv) this.monsterDresses(m);
           break;
         }
         case "death":
@@ -2528,7 +2531,7 @@ export class Game {
     if (target) {
       const m = target;
       const w = d.cat === "weapon";
-      const tmp = 3 + this.Luck + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown && !d.ammo ? 3 : 0) + (potion ? 4 : 0) + (w && (fired || !d.ammo) ? this.weaponBonus(it)[0] : 0) + this.burdenHit() + (fired ? 4 + bow.ench + (bow.def.bonus || 0) : d.ammo ? -4 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
+      const tmp = 3 + this.Luck + this.ringBonus("accuracy") + this.hitBonus() + this.mac(m) + p.lvl + (w ? it.ench : 0) + (d.thrown && !d.ammo ? 3 : 0) + (potion ? 4 : 0) + (w && (fired || !d.ammo) ? this.weaponBonus(it)[0] : 0) + this.burdenHit() + (fired ? 4 + bow.ench + (bow.def.bonus || 0) : d.ammo ? -4 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
       hit = tmp > rnd(20);
       m.aware = true; m.asleep = false;
     }
@@ -2587,7 +2590,7 @@ export class Game {
   }
 
   // A flask breaks at `at`, splashing monster m (if it hit one); vapours reach the hero nearby.
-  shatter(it, at, m) {
+  shatter(it, at, m, onYou = false) {
     const p = this.p, id = it.def.id, b = it.buc === "b" ? 1 : it.buc === "c" ? -1 : 0;
     const [x, y] = at;
     this.emit({ t: "shatter", at, id, look: this.looks[id] });
@@ -2616,6 +2619,14 @@ export class Game {
           case "potion of invisibility": m.invis = true; this.msg(`The ${n} vanishes!`); break;
           default: this.msg(`The ${n} looks unharmed.`); seen = false;
         }
+      }
+    } else if (onYou) {
+      // NetHack's potionhit() on you: the flask itself, acid if that is what it held, then the fumes
+      this.msg("The flask crashes on your head and breaks into shards.", "bad");
+      this.hurtPlayer(rnd(2), "a thrown potion");
+      if (id === "potion of acid" && p.hp > 0) {
+        if (this.has("acidres")) this.msg("This burns a little.");
+        else { this.msg("This burns!", "bad"); this.hurtPlayer(dice(b < 0 ? 2 : 1, b > 0 ? 4 : 8), "a potion of acid"); seen = true; }
       }
     } else {
       this.msg("The flask shatters.");
@@ -3234,7 +3245,7 @@ export class Game {
     const x = p.x + dir[0], y = p.y + dir[1], m = this.level.monsters.find((o) => o.hp > 0 && o.x === x && o.y === y);
     if (!m) { this.msg(this.level.tile(x, y) === WALL ? "You hear nothing special." : "You hear your heart beat."); return !free; }
     if (m.mimic) { m.mimic = false; this.msg(`It's a ${m.def.n}!`); }
-    this.msg(`Status of the ${m.def.n} (${m.tame ? "tame" : m.peaceful ? "peaceful" : "hostile"}): level ${m.def.lv}, HP ${m.hp}(${m.maxhp}), AC ${m.def.ac}${m.asleep ? ", asleep" : ""}.`);
+    this.msg(`Status of the ${m.def.n} (${m.tame ? "tame" : m.peaceful ? "peaceful" : "hostile"}): level ${this.monLevel(m)}, HP ${m.hp}(${m.maxhp}), AC ${this.mac(m)}${m.asleep ? ", asleep" : ""}.`);
     return !free;
   }
 
@@ -4001,7 +4012,7 @@ export class Game {
     const artOn = this.artifactApplies(w, m), art = artOn ? w.def.art : null;
     const off = this.twoWeapon() ? this.gear.shield : null;
     const [skHit, skDmg] = off ? this.twoWeaponBonus(w) : this.weaponBonus(w), [rideHit, rideDmg] = this.rideBonus();
-    const tmp = 3 + this.Luck + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0) + (art?.hit ? rnd(art.hit) : 0)
+    const tmp = 3 + this.Luck + this.ringBonus("accuracy") + this.hitBonus() + this.mac(m) + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0) + (art?.hit ? rnd(art.hit) : 0)
       + skHit + rideHit + this.burdenHit() + (p.trapped ? -3 : 0);
     this.attacked?.();
     if (m.mimic) {
@@ -4043,7 +4054,7 @@ export class Game {
     // the second weapon strikes if the foe still stands next to you
     if (off && m.hp > 0 && !this.over && cheb(m.x, m.y, p.x, p.y) <= 1) {
       const [h2, d2] = this.twoWeaponBonus(off);
-      const tmp2 = 3 + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + off.ench + h2 + rideHit + this.burdenHit();
+      const tmp2 = 3 + this.ringBonus("accuracy") + this.hitBonus() + this.mac(m) + p.lvl + off.ench + h2 + rideHit + this.burdenHit();
       if (tmp2 > rnd(20)) {
         const rolled = dice(...off.def.dmg) + (off.def.dmgBonus || 0);
         const dmg = Math.max(1, rolled + off.ench + this.ringBonus("damage") + this.dmgBonus() + Math.floor(p.lvl / 4) + d2);
@@ -4082,6 +4093,7 @@ export class Game {
     if (m.hp <= 0) return;
     m.hp -= dmg;
     this.emit({ t: "hurt", who: m.uid, amount: dmg, n: m.def.n });
+    if (m.hp <= 0 && this.monLifesaved(m)) return;
     if (m.hp <= 0) this.killMonster(m, verb);
     else if (m.hp < m.maxhp / 4 && rand() < 0.3 && !m.def.fx?.unique) m.flee = 5 + rn(10);
   }
@@ -4126,14 +4138,15 @@ export class Game {
       return this.makeItem(ITEM[id]);
     };
     if (table) {
-      for (const [id, chance] of table.items) if (rand() < chance) dropped.push(make(id));
+      // one made before monsters carried their own things gets them now
+      if (!m.kit) for (const [id, chance] of table.items || []) if (rand() < chance) dropped.push(make(id));
       if (table.gold && rand() < (table.goldP ?? 1)) {
         const amount = dice(...table.gold);
         const g = L.gold.find((o) => o.x === m.x && o.y === m.y);
         if (g) g.amount += amount; else L.gold.push({ x: m.x, y: m.y, amount });
         if (this.sees(m.x, m.y)) this.msg(`The ${d.n} drops ${amount} gold pieces.`, "gold");
       }
-    } else if (d.b === "humanoid" && rand() < 0.1 + d.lv * 0.01) dropped.push(this.randomItem());
+    } else if (!m.kit && d.b === "humanoid" && rand() < 0.1 + d.lv * 0.01) dropped.push(this.randomItem());
     if (d.lv >= 10 && (d.b === "humanoid" || d.fx?.weapon) && rand() < 1 / 25) { const a = this.randomArtifact(); if (a) dropped.push(a); }
     for (const it of dropped) L.items.push({ x: m.x, y: m.y, item: it, dropped: true });
     if (dropped.length && this.sees(m.x, m.y)) this.msg(`The ${d.n} drops ${dropped.map((it) => this.itemName(it, true)).join(" and ")}.`, "gold");
@@ -4211,12 +4224,15 @@ export class Game {
     this.emit({ t: "attack", who: m.uid, to: [p.x, p.y], n: m.def.n });
     let ac = this.ac();
     const acv = ac >= 0 ? ac : -rnd(-ac);
-    let tmp = acv + 10 + d.lv;
+    // a weapon in hand adds its enchantment to the blow, and its own damage (hitval, dmgval)
+    const mw = this.mweapon(m);
+    let tmp = acv + 10 + this.monLevel(m) + (mw ? mw.ench : 0);
     if (this.has("displace")) tmp -= 3;
     if (this.has("invis") && !this.mfx(m).seeinv) tmp -= 2;   // NetHack: -2 against what it cannot see
     if (p.para > 0) tmp += 4;
     if (tmp <= rnd(20)) { this.msg(`The ${d.n} misses.`); this.emit({ t: "miss", who: "P" }); return; }
     let dmg = d.at[0] ? dice(...d.at) : 0;
+    if (mw && dmg) dmg = Math.max(1, dmg + dice(...mw.def.dmg) + mw.ench);
     if (ac < 0 && dmg) dmg = Math.max(1, dmg - rnd(-ac));
     if (fx.sticky) { p.held = m.uid; this.msg(`The ${d.n} touches you! You are stuck.`, "bad"); return; }
     if (fx.steal && p.gold > 0) {
@@ -4243,7 +4259,7 @@ export class Game {
       const metal = SLOTS_ARMOR.map((sl) => this.gear[sl]).filter((a) => a && /iron|mail|plate|helm|shoes|gauntlet|shield/.test(a.def.id) && !/mithril|leather|crystal|dragon|elven/.test(a.def.id));
       if (metal.length) { const a = pick(metal); if (a.ench > -3) a.ench--; a.enchKnown = true; this.msg(`The ${d.n} touches you! Your ${a.def.name} rusts!`, "bad"); this.emit({ t: "gear" }); return; }
     }
-    this.msg(`The ${d.n} ${fx.weapon ? "swings at" : d.b === "humanoid" ? "hits" : fx.stone ? "touches" : "bites"} you!`, "bad");
+    this.msg(mw ? `The ${d.n} ${/spear|dagger|knife|javelin|trident|lance|athame/.test(mw.def.id) ? "thrusts" : "swings"} its ${mw.def.name} and hits you!` : `The ${d.n} ${fx.weapon ? "swings at" : d.b === "humanoid" ? "hits" : fx.stone ? "touches" : "bites"} you!`, "bad");
     if (fx.el) {
       const res = { fire: "fireres", cold: "coldres", shock: "shockres" }[fx.el];
       if (res && this.has(res)) this.msg(`You are not harmed by the ${fx.el}.`);
@@ -4369,12 +4385,15 @@ export class Game {
       if (!f || cheb(f.x, f.y, m.x, m.y) > 3) m.foe = null;
     }
     if (m.peaceful) {
+      if (m.inv?.length && !m.shk && this.museDefend(m)) return;
       if (m.shk) this.shopkeeperTurn(m, distMap);
       else if (m.stay) { /* sits still */ }
       else if (rand() < 0.5) this.stepMonster(m, (nx, ny) => (m.priest && L.roomOf[L.idx(nx, ny)] !== L.temple?.room ? -99 : rand()));
       return;
     }
     if (sees) m.aware = true;
+    // hurt, it reaches for what will save it; otherwise for what makes it stronger
+    if (m.inv?.length && (this.museDefend(m) || this.museMisc(m))) return;
     if (fx.gaze && this.gazeAttack(m)) return;
     if (fx.teleport && rand() < 0.08) {
       const [tx, ty] = L.randomFloor((x2, y2) => !this.occupied(x2, y2));
@@ -4427,6 +4446,8 @@ export class Game {
       }
       return;
     }
+    // a wand, a flask or an arrow, if it has one and a clear line to you
+    if (found && m.inv?.length && this.museAttack(m, dist)) return;
     const adjacent = found && dist === 1 && (!(m.blindT > 0) || rand() < 0.5) && L.canStep(m.x, m.y, Math.sign(p.x - m.x), Math.sign(p.y - m.y), false, FLYING);
     if (adjacent && (d.at[0] || fx.sticky)) {
       if (fx.erratic && rand() < 0.3) { this.stepMonster(m, () => rand()); return; }
@@ -4496,6 +4517,7 @@ export class Game {
     if (m.tame && this.cursedAt(m.x, m.y) && this.sees(m.x, m.y)) this.msg(`${cap(this.petName(m))} moves only reluctantly.`);
     const t = this.trapAt(m.x, m.y);
     if (t) this.monsterTrap(m, t);
+    if (m.hp > 0 && L.itemsAt(m.x, m.y).length) this.monsterPickup(m);
   }
 
   // ------------------------------------------------------------- turns ----
@@ -4664,3 +4686,4 @@ installRealm(Game);
 installKick(Game);
 installWish(Game);
 installStatues(Game, { statueDef });
+installMuse(Game);
