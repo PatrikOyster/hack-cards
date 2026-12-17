@@ -304,6 +304,13 @@ export const ITEMS = [
   { id: "saddle", cat: "tool", name: "saddle", shape: "saddle", prob: 5, cost: 150, dir: true },
   { id: "luckstone", cat: "tool", name: "luckstone", shape: "stone", prob: 0, cost: 60 },
   { id: "unicorn horn", cat: "tool", name: "unicorn horn", shape: "horn", prob: 0, cost: 100 },
+  // ---- gems (NetHack's objects.c): a unicorn's delight. Glass looks just the same until you know it. ----
+  ...[["diamond", "white", 0xf4f8ff, 4000, 6], ["ruby", "red", 0xe02838, 3500, 8], ["sapphire", "blue", 0x2858e0, 3000, 8], ["emerald", "green", 0x20b858, 2500, 10],
+    ["citrine", "yellow", 0xf0d030, 1500, 12], ["amethyst", "violet", 0xa050e0, 600, 14], ["jet", "black", 0x1c1c24, 850, 14], ["agate", "orange", 0xf08020, 200, 16],
+  ].flatMap(([name, hue, hex, cost, prob]) => [
+    { id: name, cat: "tool", name, look: hue + " gem", hex, shape: "gem", gem: true, prob, cost, stack: true, wt: 1 },
+    { id: `worthless piece of ${hue} glass`, cat: "tool", name: `worthless piece of ${hue} glass`, look: hue + " gem", hex, shape: "gem", gem: true, glass: true, prob: 20, cost: 6, stack: true, wt: 1 },
+  ]),
   // ---- the things of the rite (see realm.js): never random loot ----
   { id: "wax candle", cat: "tool", name: "wax candle", shape: "candle", prob: 0, cost: 20, stack: true, wt: 2 },
   { id: "silver bell", cat: "tool", name: "the Silver Bell", shape: "bell", prob: 0, cost: 5000, relic: true, wt: 10 },
@@ -453,8 +460,8 @@ for (const a of ARTIFACTS) {
 }
 export const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 
-// NetHack mkobj.c odds (without tools, gems and spellbooks, which this game has none of).
-export const CATEGORY_PROB = { weapon: 10, armor: 10, ring: 3, amulet: 1, potion: 16, scroll: 16, wand: 4, food: 20, tool: 8, spellbook: 4 };
+// NetHack mkobj.c odds. Gems ride with the tools, so that share is a little larger.
+export const CATEGORY_PROB = { weapon: 10, armor: 10, ring: 3, amulet: 1, potion: 16, scroll: 16, wand: 4, food: 20, tool: 11, spellbook: 4 };
 // Categories whose look is shuffled each game, so you must find out what they do.
 export const UNIDENTIFIED = new Set(["ring", "amulet", "potion", "scroll", "wand", "spellbook"]);
 export const STACKS = new Set(["potion", "scroll", "food"]);
@@ -529,7 +536,7 @@ export function makeAppearances() {
   }
   looks["scroll of blank paper"] = { name: "unlabeled", hex: 0xf0ece0 };
   const TOOL_LOOKS = { bag: 0x8a6a40, lamp: 0xc8a040, whistle: 0xb8bcc8 };
-  for (const i of ITEMS.filter((i) => i.cat === "tool" && i.look)) looks[i.id] = { name: i.look, hex: TOOL_LOOKS[i.look] };
+  for (const i of ITEMS.filter((i) => i.cat === "tool" && i.look)) looks[i.id] = { name: i.look, hex: i.hex ?? TOOL_LOOKS[i.look] };
   return looks;
 }
 
