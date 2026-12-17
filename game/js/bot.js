@@ -1,6 +1,6 @@
 // Autoplay bot: explores, fights, plays its cards and takes the stairs.
 import { CORPSE_FX } from "./data.js";
-import { DIR8, STAIRS } from "./dungeon.js";
+import { DIR8, STAIRS, WALL, CORRIDOR } from "./dungeon.js";
 import { rand, pick } from "./data.js";
 
 const cheb = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
@@ -96,6 +96,12 @@ export class Bot {
     }
 
     const visible = L.monsters.filter((m) => m.hp > 0 && game.sees(m.x, m.y) && !m.peaceful && !m.mimic);
+    // caught in the vault: do as the guard says, leave the gold and keep at his heels
+    if (L.guard?.phase === "lead" && !visible.length) {
+      const gd = game.vaultGuard();
+      if (p.gold > 0) return { kind: "dropGold" };
+      if (gd) { const s = Math.max(Math.abs(gd.x - p.x), Math.abs(gd.y - p.y)) > 1 && this.stepToward(game, [[gd.x, gd.y]], true); return s ? { kind: "move", dx: s[0], dy: s[1] } : { kind: "rest" }; }
+    }
     // what would weigh us down is left where it lies; skills are advanced as soon as they can be
     const tooHeavy = (item) => !item.def.container && !item.def.corpse && game.burdenAt(game.invWeight() + game.itemWeight(item)) > game.burden();
     for (const name of Object.keys(p.skills || {})) if (game.canEnhance(name)) game.enhance(name);
@@ -231,7 +237,9 @@ export class Bot {
 
     // stairs
     const onStairs = L.tile(p.x, p.y) === STAIRS && !(L.branch && L.branch.x === p.x && L.branch.y === p.y); // the bot keeps to the main dungeon
-    const explored = this.frontier(game).length === 0;
+    // what can be walked to from here (doors open or not): the rest is no goal
+    const reach = this.reachMap(game), can = ([x, y]) => reach[L.idx(x, y)] >= 0;
+    const explored = this.frontier(game).filter(can).length === 0;
     if (onStairs && !game.has("levitation") && (explored || this.levelTurns > 350 || p.hp > p.maxhp * 0.7 && this.levelTurns > 200)) return { kind: "descend" };
 
     // where to go
@@ -239,15 +247,21 @@ export class Bot {
     const hunt = visible.filter((m) => !isEye(m) && cheb(m.x, m.y, p.x, p.y) <= (this.calm > 0 ? 1 : 8));
     if (hunt.length) goals.push(...hunt.map((m) => [m.x, m.y]));
     else {
-      for (const it of L.items) if (L.seen[L.idx(it.x, it.y)] && !it.dropped && !it.price && it.item.def.id !== "scroll of scare monster" && !tooHeavy(it.item) && !(it.item.def.container && (it.item.opened || (it.item.forceTries || 0) >= 8))) goals.push([it.x, it.y]);
-      for (const g of L.gold) if (L.seen[L.idx(g.x, g.y)]) goals.push([g.x, g.y]);
+      for (const it of L.items) if (L.seen[L.idx(it.x, it.y)] && can([it.x, it.y]) && !it.dropped && !it.price && it.item.def.id !== "scroll of scare monster" && !tooHeavy(it.item) && !(it.item.def.container && (it.item.opened || (it.item.forceTries || 0) >= 8))) goals.push([it.x, it.y]);
+      for (const g of L.gold) if (L.seen[L.idx(g.x, g.y)] && can([g.x, g.y])) goals.push([g.x, g.y]);
       if (!goals.length) {
-        const fr = this.frontier(game);
+        const fr = this.frontier(game).filter(can);
         // off the main road (a fort, a plane): the portal is the way on
         if (L.portal && game.branch !== "D" && L.seen[L.idx(L.portal.x, L.portal.y)] && (!fr.length || this.levelTurns > 150)) goals.push([L.portal.x, L.portal.y]);
         else if (fr.length && this.levelTurns < 350) goals.push(...fr);
-        else if (L.seen[L.idx(...L.stairs)] && L.tile(...L.stairs) === STAIRS) goals.push(L.stairs);
-        else goals.push(...fr);
+        else if (L.seen[L.idx(...L.stairs)] && L.tile(...L.stairs) === STAIRS && can(L.stairs)) goals.push(L.stairs);
+        else if (fr.length) goals.push(...fr);
+        else {
+          // nowhere left to go: the way on is hidden. Search the dead ends, then the walls.
+          const s = this.searchSpot(game, reach);
+          if (s === "here") return { kind: "rest" };
+          if (s) goals.push(s);
+        }
       }
     }
     // known traps are walked around, unless there is no other way
@@ -256,6 +270,49 @@ export class Bot {
     const free = DIR8.filter(([dx, dy]) => L.canStep(p.x, p.y, dx, dy) && !L.monsterAt(p.x + dx, p.y + dy));
     if (free.length) { const [dx, dy] = pick(free); return { kind: "move", dx, dy }; }
     return { kind: "rest" };
+  }
+
+  // How far each square is from the hero on foot, through doors (-1: no way there).
+  reachMap(game) {
+    const L = game.level, p = game.p, dist = new Int32Array(L.w * L.h).fill(-1), q = [[p.x, p.y]];
+    dist[L.idx(p.x, p.y)] = 0;
+    for (let h = 0; h < q.length; h++) {
+      const [cx, cy] = q[h];
+      for (const [dx, dy] of DIR8) {
+        const nx = cx + dx, ny = cy + dy;
+        if (!L.canStep(cx, cy, dx, dy, true)) continue;
+        const k = L.idx(nx, ny);
+        if (dist[k] < 0) { dist[k] = dist[L.idx(cx, cy)] + 1; q.push([nx, ny]); }
+      }
+    }
+    return dist;
+  }
+  // Where to look for a hidden door or corridor: the end of a blind corridor first, then along
+  // the walls of the rooms. "here" when this is the place (search by resting), null when the
+  // whole level has been gone over.
+  searchSpot(game, reach) {
+    const L = game.level, p = game.p, key = game.levelKey();
+    if (this.searchKey !== key) { this.searchKey = key; this.searched = {}; this.swept = {}; }
+    const here = L.idx(p.x, p.y);
+    let best = null, bs = -Infinity;
+    for (let y = 1; y < L.h - 1; y++) for (let x = 1; x < L.w - 1; x++) {
+      const k = L.idx(x, y);
+      if (reach[k] < 0 || (this.searched[k] || 0) >= 15) continue;
+      let walls = 0, open = 0;
+      for (const [dx, dy] of DIR8) {
+        const nk = L.idx(x + dx, y + dy);
+        if (L.tiles[nk] === WALL) { if (!this.swept[nk]) walls++; } else if (!dx || !dy) open++;
+      }
+      if (!walls) continue;
+      const corr = L.tiles[k] === CORRIDOR;
+      const score = (corr && open <= 1 ? 1000 : corr ? 0 : 300) + walls * 10 - reach[k] * 2;
+      if (score > bs) { bs = score; best = [x, y, k]; }
+    }
+    if (!best) { this.searched = {}; this.swept = {}; return null; }
+    if (best[2] !== here) return [best[0], best[1]];
+    this.searched[here] = (this.searched[here] || 0) + 1;
+    if (this.searched[here] >= 15) for (const [dx, dy] of DIR8) this.swept[L.idx(p.x + dx, p.y + dy)] = true;
+    return "here";
   }
 
   // Seen floor tiles that touch unseen ones.

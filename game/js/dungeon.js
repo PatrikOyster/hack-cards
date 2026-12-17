@@ -10,7 +10,7 @@ export const WATER = 6, LAVA = 7, TREE = 8, BARS = 9, ICE = 10, BRIDGE = 11;
 export const ON_FOOT = 0, FLYING = 1, SWIMMING = 2, IN_WATER = 3;
 // Builders of special levels, by kind: special.js fills this in.
 export const BUILDERS = {};
-export const W = 56, H = 34;
+export const W = 80, H = 21;
 // Door states (for DOOR tiles): an empty doorway, an open door, closed, locked, or smashed.
 export const D_NONE = 0, D_OPEN = 1, D_CLOSED = 2, D_LOCKED = 3, D_BROKEN = 4;
 
@@ -37,13 +37,15 @@ export class Level {
     this.gold = [];                      // { x, y, amount }
     this.doors = new Uint8Array(W * H);  // door state per doorway
     this.boulders = [];                  // { x, y }
+    this.secret = {};                    // hidden doors and corridors, by square: they look like wall
+    this.doorTraps = [];                 // squares of doors rigged to blow up
     if (BUILDERS[kind]) BUILDERS[kind](this);
     else if (kind === "mines" || kind === "minesend") cave(this, kind);
     else if (kind === "minetown") minetown(this);
     else if (kind === "bigroom") bigroom(this);
     else generate(this, kind);
     for (let k = 0; k < this.tiles.length; k++) {
-      if (this.tiles[k] !== DOOR || this.doors[k] || this.doorless?.has(k)) continue;
+      if (this.doorsSet || this.tiles[k] !== DOOR || this.doors[k] || this.doorless?.has(k)) continue;
       const r = rand();
       this.doors[k] = r < 0.22 ? D_NONE : r < 0.5 ? D_OPEN : r < 0.88 ? D_CLOSED : D_LOCKED;
     }
@@ -110,70 +112,160 @@ export class Level {
   }
 }
 
+// ---- rooms and corridors ----
+// An ordinary level: a handful of rooms laid out across the map and numbered from left to right,
+// stairs up and down in two of them, and corridors dug through the rock between their doors.
+// Every room is joined to its neighbour, then to the one after that, and a few more corridors
+// are thrown in, some of which lead nowhere. One door in eight is hidden in the wall and an odd
+// stretch of corridor too; closets lie walled up behind the top walls of rooms; and now and
+// then four squares of gold are shut in solid rock with no way in at all.
+// What the game has to add afterwards (traps, things, gold) is noted in L.plan.
+const DOOR_ODDS = [[D_NONE, 60], [D_CLOSED, 20], [D_OPEN, 6], [D_LOCKED, 4]];
+const bareRock = (L, x, y) => { const k = L.idx(x, y); return L.in(x, y) && L.tiles[k] === WALL && L.wallOf[k] < 0 && L.roomOf[k] < 0 && !L.secret[k]; };
+const hasDoor = (L, x, y) => L.in(x, y) && (L.tiles[L.idx(x, y)] === DOOR || L.secret[L.idx(x, y)]?.t === "door");
+
+function paintRoom(L, r) {
+  for (let yy = r.y - 1; yy <= r.y + r.h; yy++) for (let xx = r.x - 1; xx <= r.x + r.w; xx++) {
+    const k = L.idx(xx, yy);
+    if (xx >= r.x && xx < r.x + r.w && yy >= r.y && yy < r.y + r.h) { L.tiles[k] = FLOOR; L.roomOf[k] = r.id; }
+    else L.wallOf[k] = r.id;
+  }
+}
+
 function generate(L, kind = "") {
-  for (let attempt = 0; attempt < 200; attempt++) {
-    L.tiles.fill(WALL); L.roomOf.fill(-1); L.wallOf.fill(-1); L.rooms = [];
+  const deep = L.depth;
+  for (let attempt = 0; attempt < 400; attempt++) {
+    L.tiles.fill(WALL); L.roomOf.fill(-1); L.wallOf.fill(-1); L.doors.fill(0);
+    L.rooms = []; L.boulders = []; L.secret = {}; L.doorTraps = []; L.vault = null; L.doorsSet = true;
+    L.plan = { traps: [], items: [], mimics: [] };
     // rooms
-    const want = 7 + rn(4);
-    if (kind === "oracle") {
-      // Delphi stands in the middle of the level; the other rooms lie around it
-      const w = 21, h = 9, x = (L.w - w) >> 1, y = (L.h - h) >> 1;
-      L.rooms.push({ x, y, w, h, lit: true, id: 0, special: "delphi" });
-      for (let yy = y - 1; yy <= y + h; yy++) for (let xx = x - 1; xx <= x + w; xx++) {
-        const k = L.idx(xx, yy);
-        if (xx >= x && xx < x + w && yy >= y && yy < y + h) { L.tiles[k] = FLOOR; L.roomOf[k] = 0; } else L.wallOf[k] = 0;
-      }
+    const rooms = [], want = 6 + rn(4);
+    if (kind === "oracle") { const w = 21, h = 9; rooms.push({ x: (L.w - w) >> 1, y: (L.h - h) >> 1, w, h, lit: true, special: "delphi" }); }
+    for (let tries = 0; tries < 600 && rooms.length < want; tries++) {
+      const w = 3 + rn(11), h = 2 + rn(4);
+      const x = 3 + rn(L.w - w - 6), y = 2 + rn(L.h - h - 4);
+      // their walls never touch: there is rock for a corridor between any two rooms
+      if (rooms.some((r) => x - 3 < r.x + r.w && x + w + 3 > r.x && y - 3 < r.y + r.h && y + h + 3 > r.y)) continue;
+      // the deeper, the darker: all but lit down to level 9, less and less so below
+      rooms.push({ x, y, w, h, lit: rn(77) > 0 && rn(deep + 1) < 10 });
     }
-    for (let tries = 0; tries < 400 && L.rooms.length < want; tries++) {
-      const w = 4 + rn(7), h = 3 + rn(4);
-      const x = 2 + rn(L.w - w - 4), y = 2 + rn(L.h - h - 4);
-      // keep two tiles of rock between rooms (walls plus a gap)
-      if (L.rooms.some((r) => x - 3 < r.x + r.w && x + w + 3 > r.x && y - 3 < r.y + r.h && y + h + 3 > r.y)) continue;
-      const lit = rand() < (L.depth <= 3 ? 0.9 : Math.max(0.45, 0.85 - L.depth * 0.03));
-      const id = L.rooms.length;
-      L.rooms.push({ x, y, w, h, lit, id });
-      for (let yy = y - 1; yy <= y + h; yy++) for (let xx = x - 1; xx <= x + w; xx++) {
-        const k = L.idx(xx, yy);
-        if (xx >= x && xx < x + w && yy >= y && yy < y + h) { L.tiles[k] = FLOOR; L.roomOf[k] = id; }
-        else L.wallOf[k] = id;
-      }
-    }
-    if (L.rooms.length < (kind === "oracle" ? 5 : 6)) continue;
+    if (rooms.length < 5) continue;
+    rooms.sort((a, b) => a.x - b.x);
+    rooms.forEach((r, i) => { r.id = i; r.doors = []; L.rooms.push(r); paintRoom(L, r); });
+    // stairs: down in one room, up in another
+    const plain = shuffle(rooms.filter((r) => !r.special));
+    const [dn, up] = plain;
+    L.stairs = [dn.x + rn(dn.w), dn.y + rn(dn.h)];
+    L.upstairs = [up.x + rn(up.w), up.y + rn(up.h)];
+    L.start = [...L.upstairs];
 
-    // corridors: join rooms left to right, then a few extra loops
-    const order = L.rooms.slice().sort((a, b) => a.x + a.w / 2 - (b.x + b.w / 2));
-    const links = [];
-    for (let i = 1; i < order.length; i++) links.push([order[i - 1], order[i]]);
-    for (let i = 0; i < 2 + rn(3); i++) { const a = order[rn(order.length)], b = order[rn(order.length)]; if (a !== b) links.push([a, b]); }
-    for (const [a, b] of links) connect(L, a, b);
+    // corridors
+    const group = rooms.map((_, i) => i), find = (i) => (group[i] === i ? i : (group[i] = find(group[i])));
+    const link = (a, b, extra = false) => { if (a !== b && connect(L, rooms[a], rooms[b], extra)) group[find(a)] = find(b); };
+    const n = rooms.length;
+    for (let i = 0; i + 1 < n; i++) { link(i, i + 1); if (!rn(50)) break; }          // now and then the chain breaks off
+    for (let i = 0; i + 2 < n; i++) if (find(i) !== find(i + 2)) link(i, i + 2);
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) if (find(i) !== find(j)) link(i, j);
+    for (let i = rn(n) + 4; i > 0; i--) { const a = rn(n), b = rn(n - 2); link(a, b >= a ? b + 2 : b, true); }
 
-    // everything reachable?
-    const r0 = L.rooms[0];
-    const d = L.distances(r0.x, r0.y);
-    if (L.rooms.some((r) => d[L.idx(r.x, r.y)] < 0)) continue;
-
-    // start in one room, stairs in the room farthest away
-    const plain = L.rooms.filter((r) => !r.special);
-    const startRoom = plain[rn(plain.length)];
-    L.start = [startRoom.x + rn(startRoom.w), startRoom.y + rn(startRoom.h)];
-    const ds = L.distances(...L.start);
-    let far = null, fd = -1;
-    for (const r of plain) { const v = ds[L.idx(r.x + (r.w >> 1), r.y + (r.h >> 1))]; if (r !== startRoom && v > fd) { fd = v; far = r; } }
-    if (!far) continue;
-    L.stairs = [far.x + rn(far.w), far.y + rn(far.h)];
     L.tiles[L.idx(...L.stairs)] = STAIRS;
-    // you arrive on the stairs up, as in NetHack
-    L.upstairs = [...L.start];
     L.tiles[L.idx(...L.upstairs)] = UPSTAIRS;
+    closets(L, plain);
+    if (kind !== "oracle" && rn(5) < 2) vault(L, plain);
+    // with everything hidden found, can you walk to every room? (The vault is meant to be shut.)
+    const reach = new Uint8Array(L.w * L.h), q = [L.idx(...L.upstairs)];
+    reach[q[0]] = 1;
+    for (let h = 0; h < q.length; h++) for (const [dx, dy] of DIR4) {
+      const k = q[h] + dx + dy * L.w;
+      if (!reach[k] && (L.tiles[k] !== WALL || L.secret[k])) { reach[k] = 1; q.push(k); }
+    }
+    if (rooms.some((r) => r.special !== "vault" && !reach[L.idx(r.x, r.y)])) continue;
     if (kind === "oracle") delphi(L);
     return;
   }
 }
 
-// The Oracle's centre: an inner chamber inside the big room, open to the west and east,
-// with a fountain in each corner. L.centre is where the Oracle sits.
+// A door for room r at (x, y), in its wall. One in eight is hidden; of the rest two in three are
+// empty doorways. On deeper levels a shut door may be rigged to blow up, or be no door at all
+// but a mimic waiting in the doorway.
+function setDoor(L, r, x, y) {
+  const k = L.idx(x, y);
+  if (hasDoor(L, x, y)) return;
+  r.doors.push([x, y]);
+  if (!rn(8)) { L.secret[k] = { t: "door", state: rn(5) ? D_CLOSED : D_LOCKED, trapped: L.depth >= 4 && !rn(20) }; return; }
+  L.tiles[k] = DOOR;
+  let roll = rn(90), state = D_NONE;
+  for (const [s, w] of DOOR_ODDS) { if (roll < w) { state = s; break; } roll -= w; }
+  if ((state === D_CLOSED || state === D_LOCKED) && L.depth >= 5 && !rn(25)) {
+    if (L.depth >= 9 && !rn(5)) { state = D_NONE; L.plan.mimics.push([x, y]); } else L.doorTraps.push(k);
+  }
+  L.doors[k] = state;
+}
+// What was hidden at square k becomes what it is: a door in its wall, or a stretch of corridor.
+export function openSecret(L, k) {
+  const s = L.secret?.[k];
+  if (!s) return null;
+  delete L.secret[k];
+  if (s.t === "door") { L.tiles[k] = DOOR; L.doors[k] = s.state; if (s.trapped) (L.doorTraps ||= []).push(k); }
+  else L.tiles[k] = CORRIDOR;
+  return s;
+}
+
+// Closets: one square dug out of the rock behind the top wall of a room. Most are walled up for
+// good, with a scroll to get out by for whoever digs or blinks in; a few have a door, usually a
+// hidden one. A rare one holds a trap door, or deep down a level teleporter, with a word of
+// warning scratched in the dust on the room's side of the wall.
+function closet(L, rooms, trap = null) {
+  for (let tries = 0; tries < 40; tries++) {
+    const r = rooms[rn(rooms.length)], x = r.x + rn(r.w), wy = r.y - 1, cy = r.y - 2;
+    if (cy < 2 || L.tiles[L.idx(x, wy)] !== WALL || L.secret[L.idx(x, wy)] || L.tiles[L.idx(x, r.y)] !== FLOOR) continue;
+    if ([-1, 0, 1].some((d) => hasDoor(L, x + d, wy))) continue;
+    // the square itself and all around it but the wall below: untouched rock
+    let free = true;
+    for (let dy = -1; dy <= 0 && free; dy++) for (let dx = -1; dx <= 1; dx++) if (!bareRock(L, x + dx, cy + dy)) { free = false; break; }
+    if (!free) continue;
+    L.tiles[L.idx(x, cy)] = CORRIDOR;
+    const door = () => { r.doors.push([x, wy]); if (rn(5)) L.secret[L.idx(x, wy)] = { t: "door", state: rn(5) ? D_CLOSED : D_LOCKED, trapped: false }; else { L.tiles[L.idx(x, wy)] = DOOR; L.doors[L.idx(x, wy)] = rn(4) ? D_CLOSED : D_LOCKED; } };
+    if (trap) {
+      L.plan.traps.push({ x, y: cy, kind: trap, mark: [x, r.y] });
+      door();
+    } else if (!rn(7)) door();
+    else {
+      if (!rn(5)) { L.tiles[L.idx(x, wy)] = BARS; if (rn(3)) L.plan.items.push({ x, y: cy, what: "prisoner" }); }
+      L.plan.items.push({ x, y: cy, what: "scroll of teleportation" });
+      if (!rn(3)) L.plan.items.push({ x, y: cy, what: "random" });
+    }
+    return true;
+  }
+  return false;
+}
+function closets(L, rooms) {
+  let faller = L.depth > 5 && L.depth < 25, shifter = L.depth > 15;
+  for (let n = 1 + rn((L.rooms.length >> 1) + 1); n > 0; n--) {
+    if (shifter && !rn(6)) { shifter = false; closet(L, rooms, "level teleporter"); }
+    else if (faller && !rn(6)) { faller = false; closet(L, rooms, "trap door"); }
+    else closet(L, rooms);
+  }
+}
+// The vault: two by two, walled in, with a square of rock all round that no corridor touches.
+// One vault in three can be reached by a magic trap hidden in a closet somewhere.
+function vault(L, rooms) {
+  for (let tries = 0; tries < 60; tries++) {
+    const x = 3 + rn(L.w - 7), y = 3 + rn(L.h - 7);
+    let free = true;
+    for (let yy = y - 2; yy <= y + 3 && free; yy++) for (let xx = x - 2; xx <= x + 3; xx++) if (!bareRock(L, xx, yy)) { free = false; break; }
+    if (!free) continue;
+    const r = { x, y, w: 2, h: 2, lit: true, id: L.rooms.length, special: "vault", doors: [] };
+    L.rooms.push(r); paintRoom(L, r);
+    L.vault = { room: r.id };
+    if (!rn(3)) closet(L, rooms, "teleport trap");
+    return true;
+  }
+  return false;
+}
+
 function delphi(L) {
-  const R = L.rooms[0], id = L.rooms.length;
+  const R = L.rooms.find((r) => r.special === "delphi"), id = L.rooms.length;
   const w = 9, h = 3, x = R.x + ((R.w - w) >> 1), y = R.y + ((R.h - h) >> 1);
   L.rooms.push({ x, y, w, h, lit: true, id, special: "centre" });
   for (let yy = y - 1; yy <= y + h; yy++) for (let xx = x - 1; xx <= x + w; xx++) {
@@ -273,7 +365,7 @@ function cave(L, kind) {
   for (let attempt = 0; attempt < 200; attempt++) {
     carveCave(L); joinCave(L);
     const regs = regions(L);
-    if (!regs.length || regs[0].length < 420) continue;
+    if (!regs.length || regs[0].length < Math.round(L.w * L.h * 0.2)) continue;
     // NetHack: the mines are lit above Minetown and dark below it (the level decides: see Game)
     caveRoom(L, kind !== "minesend");
     if (caveStairs(L, kind !== "minesend")) return;
@@ -284,15 +376,16 @@ function cave(L, kind) {
 function minetown(L) {
   for (let attempt = 0; attempt < 200; attempt++) {
     carveCave(L);
-    const tw = 34, th = 16, tx = (L.w - tw) >> 1, ty = (L.h - th) >> 1;
+    const tw = 46, th = 15, tx = (L.w - tw) >> 1, ty = (L.h - th) >> 1;
     for (let y = ty; y < ty + th; y++) for (let x = tx; x < tx + tw; x++) L.tiles[L.idx(x, y)] = FLOOR;
     joinCave(L);
-    if (regions(L)[0].length < 700) continue;
+    if (regions(L)[0].length < tw * th + 160) continue;
     caveRoom(L, true);
     L.town = { x: tx, y: ty, w: tw, h: th };
     // buildings: a street's width apart, each with one door on the street
     const taken = (x, y, w, h) => L.rooms.some((r) => !r.cave && x - 3 < r.x + r.w && x + w + 3 > r.x && y - 3 < r.y + r.h && y + h + 3 > r.y);
-    const sizes = [[7, 5, "temple"], [5, 3], [5, 3], [4, 3], [4, 2], [3, 3], [4, 2], [3, 2], [3, 2]];
+    // the temple, four houses big enough to keep shop in, and smaller ones
+    const sizes = [[7, 5, "temple"], [5, 3], [5, 3], [4, 3], [3, 3], [4, 2], [3, 3], [4, 2], [3, 2], [3, 2]];
     for (const [w, h, special] of sizes) {
       for (let tries = 0; tries < 80; tries++) {
         const x = tx + 2 + rn(tw - w - 3), y = ty + 2 + rn(th - h - 3);
@@ -316,7 +409,7 @@ function minetown(L) {
         break;
       }
     }
-    if (L.rooms.length < 6 || L.rooms[1].special !== "temple") continue;
+    if (L.rooms.length < 8 || L.rooms[1].special !== "temple" || L.rooms.filter((r) => r.special === "house" && r.w >= 3 && r.h >= 3).length < 4) continue;
     // stairs up to the west of the town, down to the east
     const d = L.distances(tx + (tw >> 1), ty + (th >> 1));
     const side = (west) => { const c = []; for (let k = 0; k < L.tiles.length; k++) { const x = k % L.w; if (L.tiles[k] === FLOOR && L.roomOf[k] === 0 && d[k] >= 0 && (west ? x < tx - 1 : x > tx + tw)) c.push(k); } return c; };
@@ -333,7 +426,7 @@ function minetown(L) {
 // The Big Room: one great lit hall.
 function bigroom(L) {
   L.tiles.fill(WALL); L.roomOf.fill(-1); L.wallOf.fill(-1);
-  const w = 46, h = 22, x = (L.w - w) >> 1, y = (L.h - h) >> 1;
+  const w = L.w - 8, h = L.h - 6, x = (L.w - w) >> 1, y = (L.h - h) >> 1;
   L.rooms = [{ x, y, w, h, lit: true, id: 0, special: "bigroom" }];
   for (let yy = y - 1; yy <= y + h; yy++) for (let xx = x - 1; xx <= x + w; xx++) {
     const k = L.idx(xx, yy);
@@ -345,18 +438,24 @@ function bigroom(L) {
 }
 
 // Carve a corridor between two rooms, from a doorway in each.
-function connect(L, a, b) {
+// A corridor from room a to room b, with a door at each end. It runs through rock, joins up with
+// corridors already there, and likes to go straight. `extra`: one of the spare corridors, which
+// may give up halfway and may have a boulder lying in it.
+function connect(L, a, b, extra = false) {
   const da = doorway(L, a, b), db = doorway(L, b, a);
   if (!da || !db) return false;
-  // breadth-first search through rock (corridors may be reused, rooms avoided)
   const [sx, sy] = da.out, [tx, ty] = db.out;
+  // a spare corridor sets out from a fresh spot on the wall, or not at all
+  if (extra && (L.tiles[L.idx(sx, sy)] === CORRIDOR || L.secret[L.idx(sx, sy)])) return false;
   const prev = new Int32Array(L.w * L.h).fill(-2);
   const start = L.idx(sx, sy), goal = L.idx(tx, ty);
   const q = [start]; prev[start] = -1;
   for (let h = 0; h < q.length && prev[goal] === -2; h++) {
     const k = q[h], cx = k % L.w, cy = (k / L.w) | 0;
-    // a little randomness so corridors wiggle instead of hugging one axis
-    for (const [dx, dy] of shuffle(DIR4.slice())) {
+    // straight on first, then the turns in either order
+    const from = prev[k] >= 0 ? k - prev[k] : 0;
+    const dirs = shuffle(DIR4.slice()).sort((p, q2) => (q2[0] + q2[1] * L.w === from) - (p[0] + p[1] * L.w === from));
+    for (const [dx, dy] of dirs) {
       const nx = cx + dx, ny = cy + dy;
       if (nx < 1 || ny < 1 || nx >= L.w - 1 || ny >= L.h - 1) continue;
       const nk = L.idx(nx, ny);
@@ -365,9 +464,19 @@ function connect(L, a, b) {
     }
   }
   if (prev[goal] === -2) return false;
-  for (let k = goal; k !== -1; k = prev[k]) L.tiles[k] = CORRIDOR;
-  for (const dw of [da, db]) L.tiles[L.idx(...dw.door)] = DOOR;
-  return true;
+  const path = [];
+  for (let k = goal; k !== -1; k = prev[k]) path.push(k);
+  path.reverse();
+  const blind = extra && !rn(50), upto = blind ? 1 + rn(path.length) : path.length;
+  for (const k of path.slice(0, upto)) {
+    if (L.tiles[k] === CORRIDOR || L.secret[k]) continue;
+    if (!rn(100)) { L.secret[k] = { t: "corr" }; continue; }   // a stretch you have to search for
+    L.tiles[k] = CORRIDOR;
+    if (extra && !rn(50)) L.boulders.push({ x: k % L.w, y: (k / L.w) | 0 });
+  }
+  setDoor(L, a, ...da.door);
+  if (!blind) setDoor(L, b, ...db.door);
+  return !blind;
 }
 
 // A doorway on the side of room r facing room o, with the rock tile outside it.
@@ -388,7 +497,7 @@ function doorway(L, r, o) {
       const [ox2, oy2] = out;
       if (ox2 < 1 || oy2 < 1 || ox2 >= L.w - 1 || oy2 >= L.h - 1) continue;
       // no doors side by side in a wall (an existing door itself may be reused)
-      const crowded = L.tile(...door) !== DOOR && DIR8.some(([dx, dy]) => L.tile(door[0] + dx, door[1] + dy) === DOOR);
+      const crowded = !hasDoor(L, ...door) && DIR8.some(([dx, dy]) => hasDoor(L, door[0] + dx, door[1] + dy));
       const ok = !crowded && L.wallOf[L.idx(ox2, oy2)] < 0 && L.roomOf[L.idx(ox2, oy2)] < 0;
       // reuse an existing doorway on that wall if one is right there
       if (ok) return { door, out };

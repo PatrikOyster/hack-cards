@@ -18,6 +18,7 @@ import { installPoly } from "./poly.js";
 import { installMigrate } from "./migrate.js";
 import { installPolyObj } from "./polyobj.js";
 import { installForm } from "./form.js";
+import { installSecrets } from "./secrets.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, TREE, BARS, WATER, FLYING, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -289,6 +290,7 @@ export class Game {
     L.traps = []; L.altars = []; L.fountains = []; L.sinks = []; L.graves = []; L.engravings = []; L.thrones = [];
     // side stairs (the Mines, the Boulder Halls, Vlad's tower) and magic portals
     this.addWays(L);
+    this.applyPlan();
     settle(L);
     if (depth > 1) this.msg(this.arrivalText(how, from, fromBranch));
     // the special levels have their own people and things
@@ -1104,7 +1106,7 @@ export class Game {
     const L = this.level, p = this.p, k = L.idx(x, y);
     if (p.trapped > 0) { p.trapped--; this.msg("You are still stuck."); return true; }
     if (L.doors[k] === D_CLOSED) {
-      if (this.rnl(20) < Math.floor((this.stat("str") + this.stat("dex") + this.stat("con")) / 3) && !(this.has("fumble") && rn(2))) { L.doors[k] = D_OPEN; this.msg("The door opens."); this.emit({ t: "door", x, y, kind: "open" }); }
+      if (this.rnl(20) < Math.floor((this.stat("str") + this.stat("dex") + this.stat("con")) / 3) && !(this.has("fumble") && rn(2))) { this.msg("The door opens."); if (this.doorTrapped(x, y)) this.doorBoom(x, y); else { L.doors[k] = D_OPEN; this.emit({ t: "door", x, y, kind: "open" }); } }
       else { this.msg("The door resists!"); this.emit({ t: "door", x, y, kind: "stuck" }); }
       this.updateFOV();
       return true;
@@ -1118,6 +1120,7 @@ export class Game {
     const martial = this.has("kick") || this.skillMax("martial") > 0;
     const avg = Math.floor((this.stat("str") + this.stat("dex") + this.stat("con")) / 3) + (martial ? this.stat("dex") : 0);
     if (this.has("levitation")) { this.msg("You flail in the air but can't kick with any force."); return true; }
+    if (this.rnl(35) < avg && this.doorTrapped(x, y)) { this.msg("You kick the door."); p.kickAt = -1; this.doorBoom(x, y); return true; }
     if (this.rnl(35) < avg) {
       L.doors[k] = rand() < 0.5 ? D_BROKEN : D_OPEN;
       this.msg(L.doors[k] === D_BROKEN ? "WHAMM! The door crashes open!" : "WHAMM! The lock breaks and the door swings open!");
@@ -1625,6 +1628,7 @@ export class Game {
           else for (let k = 0; k < L.seen.length; k++) if (rand() < 0.5) L.seen[k] = 1;
           this.emit({ t: "map" }); break;
         }
+        this.mapSecretCorridors();
         L.seen.fill(1); for (let k = 0; k < L.seen.length; k++) if (L.tiles[k] === WALL) L.seen[k] = 1;
         this.msg("A map coalesces in your mind!", "good"); this.emit({ t: "map" });
         break;
@@ -1982,9 +1986,10 @@ export class Game {
         break;
       case "detect": {
         let n = 0;
-        for (const t of L.traps) if (!t.seen && cheb(t.x, t.y, p.x, p.y) <= 10) { this.discoverTrap(t); n++; }
-        if (n) this.identifyType(it.def.id);
-        this.msg(n ? "You sense hidden traps around you!" : "You feel nothing in particular.");
+        for (const t of L.traps) if (!t.seen && cheb(t.x, t.y, p.x, p.y) <= 10 && L.tile(t.x, t.y) !== WALL) { this.discoverTrap(t); n++; }
+        const found = this.findHidden();
+        if (n || found) this.identifyType(it.def.id);
+        this.msg(found ? "What the walls were hiding stands plain around you!" : n ? "You sense hidden traps around you!" : "You feel nothing in particular.", found || n ? "good" : "");
         break;
       }
       case "wish":
@@ -2391,6 +2396,12 @@ export class Game {
         continue;
       }
       if (!L.in(x, y) || x <= 0 || y <= 0 || x >= L.w - 1 || y >= L.h - 1) break;
+      if ((kind === "open" || kind === "force") && L.tile(x, y) === WALL && L.secret?.[L.idx(x, y)]?.t === "door") {
+        // opening magic shows a hidden door for what it is; force goes on to smash it
+        this.revealSecret(L.idx(x, y), "wand");
+        if (kind === "force") { this.disarmDoor(x, y); L.doors[L.idx(x, y)] = D_BROKEN; if (L.seen[L.idx(x, y)]) this.msg("The door bursts from its hinges!"); this.emit({ t: "door", x, y, kind: "break" }); this.updateFOV(); }
+        break;
+      }
       if (L.tile(x, y) === WALL || L.tile(x, y) === TREE) {
         if (L.bridge && this.rayOver(x, y, kind)) reshaped = true;
         if (kind === "dig" && L.tile(x, y) === WALL && !this.hardRock(x, y)) { L.tiles[L.idx(x, y)] = CORRIDOR; L.seen[L.idx(x, y)] = 1; path.push([x, y]); continue; }
@@ -2866,6 +2877,8 @@ export class Game {
       // a statue trap is found by setting it off
       if (t.kind === "statue trap") this.wakeStatue(t); else this.discoverTrap(t);
     }
+    // hidden doors and corridors: only when you search, or with the gift of searching
+    if (hard || this.has("searching")) this.findSecrets();
   }
 
   // The hero steps onto a trap.
@@ -2904,7 +2917,10 @@ export class Game {
         if (this.has("sleepres") || this.has("freeaction")) this.msg("You are enveloped in a cloud of gas! You don't feel sleepy.");
         else { this.msg("A cloud of gas puts you to sleep!", "bad"); p.para += 4 + rnd(8); }
         break;
-      case "teleport trap": this.teleportPlayer(); break;
+      case "teleport trap":
+        // the one in a closet works once, and knows only one place to send you
+        if (t.once) { this.level.traps = this.level.traps.filter((o) => o !== t); if (!this.has("magicres") && this.vaultTele()) break; }
+        this.teleportPlayer(); break;
       case "level teleporter":
         if (this.has("magicres")) { this.msg("You feel a wrenching sensation."); break; }
         this.msg("You activate a level teleporter!", "bad"); this.levelTeleport(); break;
@@ -4223,6 +4239,7 @@ export class Game {
   killMonster(m, verb = "killed") {
     const p = this.p, L = this.level, mine = !this.notMine;
     m.hp = 0;
+    if (m.def.fx?.unique && this.dungeon) (this.dungeon.fallen ||= {})[m.def.n] = true;   // whoever did it
     if (mine) {
       p.kills++;
       (p.vanq ||= {})[m.def.n] = (p.vanq[m.def.n] || 0) + 1;   // told when the game is over
@@ -4494,6 +4511,7 @@ export class Game {
     distMap = this.distFor(m, distMap); // flyers and swimmers find their own way to you
     if (fx.regen && m.hp < m.maxhp) m.hp++;
     if (m.sleepT > 0) { m.sleepT--; return; }
+    if (m.guard) return;                 // the vault guard on duty: see secrets.js
     if (p.engulfed) {
       // you are inside one of them: it works on you, and the rest cannot get at you
       const e = this.engulfer();
@@ -4678,6 +4696,7 @@ export class Game {
     if (L.closedDoor(m.x + dx, m.y + dy)) {
       // opening (or smashing) the door takes its move
       const k = L.idx(m.x + dx, m.y + dy), seen = L.lit[k];
+      if (this.doorTrapped(m.x + dx, m.y + dy)) { this.doorBoomMonster(m, m.x + dx, m.y + dy); return; }
       if (L.doors[k] === D_LOCKED) { L.doors[k] = D_BROKEN; if (seen) this.msg(`The ${m.def.n} smashes down a door!`); this.emit({ t: "door", x: m.x + dx, y: m.y + dy, kind: "break" }); }
       else { L.doors[k] = D_OPEN; if (seen) this.msg(`The ${m.def.n} opens a door.`); this.emit({ t: "door", x: m.x + dx, y: m.y + dy, kind: "open" }); }
       this.updateFOV();
@@ -4779,6 +4798,7 @@ export class Game {
     }
     if (this.has("searching")) this.search(0.25);
     else this.search(0.04);
+    this.vaultTick();
     // corpses on the floor rot away
     if (this.turn % 10 === 0) L.items = L.items.filter((fi) => !fi.item.def.corpse || CORPSE_FX[fi.item.def.corpse.n]?.fresh || this.corpseAge(fi.item) < 260);
     this.realmTurn();
@@ -4872,3 +4892,4 @@ installPoly(Game);
 installMigrate(Game);
 installPolyObj(Game);
 installForm(Game);
+installSecrets(Game, { corpseDef });

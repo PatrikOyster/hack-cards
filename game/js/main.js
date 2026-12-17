@@ -246,6 +246,7 @@ function showCommands() {
     ["s", "Sit", "Sit down: on a throne, if you dare", () => { game.act("sit"); after(); }],
     ["u", "Untrap", "Disarm a trap next to you, or a box at your feet", () => askDir("Untrap", (d) => { game.act("untrap", d); after(); })],
     ["t", "Turn undead", "A priest's chant against the undead", () => { game.act("turnUndead"); after(); }],
+    ["g", "Drop gold", "Put down all the gold you carry", () => { game.act("dropGold"); after(); }],
     ["i", "Invoke", "Call on the power of an artifact", () => invokeArtifact()],
     ["r", "Ride", game.p.steed ? "Get off your steed" : "Mount the saddled steed next to you", () => { game.act("ride"); after(); }],
     ["z", "Cast", "Cast a spell you know (Shift+Z)", () => askSpell()],
@@ -395,8 +396,21 @@ function showAsk() {
   if (!game.pendingAsk) { el.classList.remove("show"); return; }
   if (autoplay) { game.answerAsk(false); return; }
   document.getElementById("ask-title").textContent = game.pendingAsk.q;
+  // a question that wants words for an answer (the vault guard asks your name)
+  const words = !!game.pendingAsk.text, box = document.getElementById("ask-text");
+  document.getElementById("ask-yn").hidden = words; document.getElementById("ask-say").hidden = !words;
+  if (words && !el.classList.contains("show")) { box.value = ""; setTimeout(() => box.focus(), 0); }
   el.classList.add("show");
 }
+function sayAsk() {
+  if (!game.pendingAsk?.text) return;
+  const box = document.getElementById("ask-text");
+  game.answerGuard(box.value);
+  box.blur();
+  document.getElementById("ask").classList.remove("show");
+  after();
+}
+document.getElementById("ask-ok").addEventListener("click", sayAsk);
 function answerAsk(yes) {
   if (!game.pendingAsk) return;
   game.answerAsk(yes);
@@ -497,6 +511,7 @@ addEventListener("keydown", (e) => {
   startSound();
   // typing in a text box is not playing
   if (e.target?.id === "wish-text") { if (e.key === "Enter") { e.preventDefault(); submitWish(); } return; }
+  if (game.pendingAsk?.text) { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); sayAsk(); } else if (e.target?.id !== "ask-text") document.getElementById("ask-text").focus(); return; }
   if (e.target?.id === "engrave-text") { if (e.key === "Escape") closeEngrave(); else if (e.key === "Enter") { e.preventDefault(); submitEngrave(); } return; }
   const k = e.key.toLowerCase();
   if (!started) { if (k === "enter") { e.preventDefault(); begin(); } return; }
@@ -650,7 +665,7 @@ function botTick() {
   else if (a.kind === "kick") game.act("kick", a.dir);
   else if (a.kind === "descend") game.act("descend");
   else if (a.kind === "eatFloor") game.act("eatFloor");
-  else if (a.kind === "openBox" || a.kind === "pay" || a.kind === "buy" || a.kind === "quaffFountain" || a.kind === "pray") game.act(a.kind);
+  else if (a.kind === "openBox" || a.kind === "pay" || a.kind === "buy" || a.kind === "quaffFountain" || a.kind === "pray" || a.kind === "dropGold") game.act(a.kind);
   else game.act("rest");
   after();
   const busy = game.level.monsters.some((m) => game.sees(m.x, m.y) && !m.tame);

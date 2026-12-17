@@ -57,6 +57,8 @@ export function installKick(Game) {
         return this.kickOuch("something heavy");
       }
       if (L.closedDoor(x, y)) return lev ? this.kickOuch("a door") : this.kickDoor(x, y);
+      // a good kick at the right piece of wall lays bare what it hides
+      if (L.in(x, y) && L.tile(x, y) === WALL && L.secret?.[L.idx(x, y)] && !lev && rn(30) < Math.floor((this.stat("str") + this.stat("dex") + this.stat("con")) / 3)) { this.revealSecret(L.idx(x, y), "kick"); return true; }
       const sink = this.sinkAt(x, y);
       if (sink) return lev ? this.kickDumb() : this.kickSink(sink);
       const throne = this.throneAt(x, y);

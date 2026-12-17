@@ -7,6 +7,8 @@ import {
   stamp, finishRooms, carveMaze, stampInMaze, deadEnds, farStairs, carveCave, joinCave, caveRoom, regions,
 } from "./dungeon.js";
 
+// The least a cave may be to count as a level: a fifth of the map.
+const CAVE_MIN = (L) => Math.round(L.w * L.h * 0.2);
 const clearAll = (L) => { L.tiles.fill(WALL); L.roomOf.fill(-1); L.wallOf.fill(-1); L.rooms = []; L.boulders = []; };
 const widen = (rows, pre, post) => rows.map((r) => pre + r + post);
 const band = (n, c) => c.repeat(n);
@@ -205,7 +207,7 @@ BUILDERS.valley = (L) => {
     clearAll(L); carveCave(L);
     L.marks = stampInMaze(L, TEMPLE, L.w - 16, ((L.h - TEMPLE.length) >> 1) + rn(7) - 3);
     joinCave(L);
-    if (sealOff(L).length < 420) continue;
+    if (sealOff(L).length < CAVE_MIN(L)) continue;
     finishRooms(L, { lit: false });
     const floor = [];
     for (let k = 0; k < L.tiles.length; k++) if (L.tiles[k] === FLOOR && L.roomOf[k] === 0) floor.push(k);
@@ -459,7 +461,7 @@ BUILDERS.qhome = (L) => { clearAll(L); L.marks = stamp(L, HOME); L.start = [...L
 const questCave = (L, down) => {
   for (let attempt = 0; attempt < 200; attempt++) {
     clearAll(L); carveCave(L); joinCave(L);
-    if (sealOff(L).length < 420) continue;
+    if (sealOff(L).length < CAVE_MIN(L)) continue;
     caveRoom(L, rn(3) > 0);
     L.marks = {};
     farStairs(L, { down, ok: (x, y) => L.roomOf[L.idx(x, y)] === 0 });
@@ -476,7 +478,7 @@ const plane = (L, { rock = WALL, lit = true, open = 0.43 } = {}) => {
     clearAll(L); carveCave(L);
     if (open > 0.5) for (let y = 3; y < L.h - 3; y++) for (let x = 3; x < L.w - 3; x++) if (rand() < open) L.tiles[L.idx(x, y)] = FLOOR;
     joinCave(L);
-    if (sealOff(L).length < 420) continue;
+    if (sealOff(L).length < CAVE_MIN(L)) continue;
     if (rock !== WALL) for (let y = 1; y < L.h - 1; y++) for (let x = 1; x < L.w - 1; x++) if (L.tiles[L.idx(x, y)] === WALL) L.tiles[L.idx(x, y)] = rock;
     caveRoom(L, lit);
     for (let k = 0; k < L.tiles.length; k++) if (L.tiles[k] === rock && rock !== WALL) L.roomOf[k] = 0;
@@ -507,7 +509,7 @@ const ASTRAL = (() => {
     "#....a....',,,,,,,,,#....b....#,,,,,,,,,'....c....#",
     side, side, side,
     "###########,,,,,,,,,#####'#####,,,,,,,,,###########",
-    open, open, put(put(put(open, 15, "r"), 25, "r"), 35, "r"), open, open, open, open, open, open, put(open, 25, "z"), open,
+    open, put(put(put(open, 15, "r"), 25, "r"), 35, "r"), open, open, open, open, put(open, 25, "z"), open,
     band(51, "#"),
   ];
 })();

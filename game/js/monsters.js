@@ -381,6 +381,7 @@ export const MONSTER_LIST = [
   { n: "watchman", b: "humanoid", c: 0x40a040, s: 0.85, lv: 8, sp: 10, ac: 10, at: [1, 8], fx: { weapon: true, helm: true, group: 2 }, drops: { items: [["halberd", 0.2], ["ring mail", 0.2], ["iron helm", 0.3]], gold: [2, 20], goldP: 0.5 } },
   { n: "lieutenant", b: "humanoid", c: 0x40c040, s: 0.88, lv: 8, sp: 10, ac: 10, at: [3, 4], fx: { weapon: true, helm: true }, drops: { items: [["broadsword", 0.3], ["chain mail", 0.25], ["iron helm", 0.3], ["*potion", 0.15]], gold: [3, 20] } },
   { n: "captain", b: "humanoid", c: 0x4060ff, s: 0.9, lv: 9, sp: 10, ac: 10, at: [4, 4], fx: { weapon: true, helm: true, cape: 0x2a3a8a }, drops: { items: [["long sword", 0.3], ["splint mail", 0.25], ["large shield", 0.2], ["*any", 0.2]], gold: [5, 25] } },
+  { n: "guard", b: "humanoid", c: 0x4060c0, s: 0.95, lv: 12, sp: 12, ac: 10, at: [4, 10], nogen: true, fx: { weapon: true, helm: true, cape: 0xc8a030 }, drops: { items: [["long sword", 0.5], ["plate mail", 0.15]] } },
   { n: "watch captain", b: "humanoid", c: 0x60e040, s: 0.9, lv: 9, sp: 10, ac: 10, at: [3, 4], fx: { weapon: true, helm: true, cape: 0x206020 }, drops: { items: [["long sword", 0.3], ["chain mail", 0.25], ["iron helm", 0.3]], gold: [4, 25] } },
   // The were-creatures as they walk among men (S_HUMAN, AT_WEAP 2d4). Their beast shapes stand
   // with the beasts above, are never met by chance and leave no corpse; the two share a name.

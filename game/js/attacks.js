@@ -272,6 +272,7 @@ export const ATTACKS = {
   "lieutenant": "WEAP PHYS 3 4; WEAP PHYS 3 4",
   "captain": "WEAP PHYS 4 4; WEAP PHYS 4 4",
   "watch captain": "WEAP PHYS 3 4; WEAP PHYS 3 4",
+  "guard": "WEAP PHYS 4 10",
   "human wererat": "WEAP PHYS 2 4",
   "human werejackal": "WEAP PHYS 2 4",
   "human werewolf": "WEAP PHYS 2 4",

@@ -301,6 +301,7 @@ export function installPoly(Game) {
     // The answer to a yes-or-no question (paranoid_query).
     answerAsk(yes) {
       const ask = this.pendingAsk, p = this.p;
+      if (ask?.kind === "vault") { this.answerGuard(""); return; }   // no words: you say nothing
       this.pendingAsk = null;
       if (!ask) return;
       if (ask.kind === "were" && yes) { const def = MONSTERS.find((d) => d.n === p.were); if (def && !p.poly) this.polymon(def); }
