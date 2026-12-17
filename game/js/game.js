@@ -17,6 +17,7 @@ import { installEngulf } from "./engulf.js";
 import { installPoly } from "./poly.js";
 import { installMigrate } from "./migrate.js";
 import { installPolyObj } from "./polyobj.js";
+import { installForm } from "./form.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, TREE, BARS, WATER, FLYING, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -1018,6 +1019,8 @@ export class Game {
       const e = this.engulfer();
       if (e) { this.msg(`You can't do that from inside the ${e.def.n}.`); return false; }
     }
+    // what you hold in a monster's grip is let go when you turn elsewhere
+    if (this.p.grab) this.checkGrab(kind, args);
     // a body without hands, or without a voice (never the bot's concern: it is told no, too)
     if (this.p.poly) { const no = this.formBlocks(kind, args); if (no) { this.msg(no); return false; } }
     const took = this[kind](...args);
@@ -4081,13 +4084,11 @@ export class Game {
 
   // ------------------------------------------------------------ combat ----
   attack(m) {
-    const p = this.p, w = this.gear.weapon;
+    const p = this.p;
     if (m.flee && m.asleep) m.asleep = false;
-    const artOn = this.artifactApplies(w, m), art = artOn ? w.def.art : null;
     const off = this.twoWeapon() ? this.gear.shield : null;
-    const [skHit, skDmg] = off ? this.twoWeaponBonus(w) : this.weaponBonus(w), [rideHit, rideDmg] = this.rideBonus();
-    const tmp = (p.engulfed === m.uid ? 100 : 0) + 3 + this.Luck + this.ringBonus("accuracy") + this.hitBonus() + this.mac(m) + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0) + (art?.hit ? rnd(art.hit) : 0)
-      + skHit + rideHit + this.burdenHit() + (p.trapped ? -3 : 0);
+    const [rideHit] = this.rideBonus();
+    const asleep = !!(m.asleep || m.sleepT);
     this.attacked?.();
     if (m.mimic) {
       m.mimic = false; m.asleep = false; m.aware = true;
@@ -4099,11 +4100,37 @@ export class Game {
     this.emit({ t: "attack", who: "P", to: [m.x, m.y] });
     m.asleep = false; m.aware = true;
     if (m.peaceful) this.provoke(m);
+    // in a monster's shape you fight as it does: every attack it has (hmonas)
+    if (p.poly && this.formAttacks()) { this.formAttack(m, asleep); return; }
+    if (this.strike(m, { asleep }) === 3) return;
+    // the second weapon strikes if the foe still stands next to you
+    if (off && m.hp > 0 && !this.over && cheb(m.x, m.y, p.x, p.y) <= 1) {
+      const [h2, d2] = this.twoWeaponBonus(off);
+      const tmp2 = 3 + this.ringBonus("accuracy") + this.hitBonus() + this.mac(m) + p.lvl + off.ench + h2 + rideHit + this.burdenHit();
+      if (tmp2 > rnd(20)) {
+        const rolled = dice(...off.def.dmg) + (off.def.dmgBonus || 0);
+        const dmg = Math.max(1, rolled + off.ench + this.ringBonus("damage") + this.dmgBonus() + Math.floor(p.lvl / 4) + d2);
+        if (rolled > 1) this.trainSkill("twoweapon");
+        this.msg(`You hit the ${m.def.n} with your ${this.baseName(off)}.`);
+        this.hurtMonster(m, dmg, "killed");
+      } else this.msg(`Your ${this.baseName(off)} misses the ${m.def.n}.`);
+    }
+    this.passive(m);
+  }
+  // One blow with what you hold, or with the bare hand (known_hitum, hmon). 0: a miss, 1: a
+  // hit, 2: it is dead, 3: the blow ended the matter itself.
+  strike(m, o = {}) {
+    const p = this.p, w = this.gear.weapon;
+    const artOn = this.artifactApplies(w, m), art = artOn ? w.def.art : null;
+    const off = this.twoWeapon() ? this.gear.shield : null;
+    const [skHit, skDmg] = off ? this.twoWeaponBonus(w) : this.weaponBonus(w), [rideHit, rideDmg] = this.rideBonus();
+    const tmp = (p.engulfed === m.uid ? 100 : 0) + 3 + this.Luck + this.ringBonus("accuracy") + this.hitBonus() + this.mac(m) + (o.lvl ?? p.lvl) + (w ? w.ench : 0) + (o.asleep ? 2 : 0) + (this.has("dunce") ? -2 : 0) + (art?.hit ? rnd(art.hit) : 0)
+      + skHit + rideHit + this.burdenHit() + (p.trapped ? -3 : 0);
     if (tmp > rnd(20)) {
       if (w) this.breakConduct("weaponless");
       const martial = !w && !!p.skills?.martial;
       // in a monster's shape, and with nothing in hand, you strike as it does
-      const form = !w && p.poly ? p.poly.def : null;
+      const form = !w && p.poly && !this.formAttacks() ? p.poly.def : null;
       const rolled = w ? dice(...w.def.dmg) + (w.def.dmgBonus || 0) : form ? (form.at[0] ? dice(...form.at) : 0) : martial ? rnd(4) + rn(Math.floor(this.stat("dex") / 3) + 1) : rnd(2);
       let dmg = rolled + (w ? w.ench : 0);
       dmg += this.ringBonus("damage") + this.dmgBonus() + Math.floor(p.lvl / 4) + skDmg + rideDmg;
@@ -4121,32 +4148,29 @@ export class Game {
       dmg = Math.max(1, dmg);
       if (this.nutritionState() === "Weak") dmg = Math.max(1, dmg - 1);
       this.msg(`You hit the ${m.def.n}.`);
-      if (art && this.artifactHit(w, m, dmg)) return;
-      if (form) { dmg += this.formHit(m); if (m.hp <= 0) return; }
+      if (art && this.artifactHit(w, m, dmg)) return 3;
+      if (form) { dmg += this.formHit(m); if (m.hp <= 0) return 3; }
       this.hurtMonster(m, dmg, "killed");
-    } else {
-      this.msg(`You miss the ${m.def.n}.`);
-      this.emit({ t: "miss", who: m.uid, n: m.def.n });
+      return m.hp <= 0 ? 2 : 1;
     }
-    // the second weapon strikes if the foe still stands next to you
-    if (off && m.hp > 0 && !this.over && cheb(m.x, m.y, p.x, p.y) <= 1) {
-      const [h2, d2] = this.twoWeaponBonus(off);
-      const tmp2 = 3 + this.ringBonus("accuracy") + this.hitBonus() + this.mac(m) + p.lvl + off.ench + h2 + rideHit + this.burdenHit();
-      if (tmp2 > rnd(20)) {
-        const rolled = dice(...off.def.dmg) + (off.def.dmgBonus || 0);
-        const dmg = Math.max(1, rolled + off.ench + this.ringBonus("damage") + this.dmgBonus() + Math.floor(p.lvl / 4) + d2);
-        if (rolled > 1) this.trainSkill("twoweapon");
-        this.msg(`You hit the ${m.def.n} with your ${this.baseName(off)}.`);
-        this.hurtMonster(m, dmg, "killed");
-      } else this.msg(`Your ${this.baseName(off)} misses the ${m.def.n}.`);
-    }
-    this.passive(m);
+    this.msg(`You miss the ${m.def.n}.`);
+    this.emit({ t: "miss", who: m.uid, n: m.def.n });
+    return 0;
   }
 
-  passive(m) {
+  // What it does to the one who struck it. at: the kind of attack made in a monster's shape
+  // (a bite has nothing between it and the cockatrice; a kick has your boots).
+  passive(m, at = null, hit = true) {
     const p = this.p, pas = this.mfx(m).passive;
     if (!pas) return;
     const n = m.def.n;
+    if (at && pas === "stone") {
+      if (!hit) return;
+      const g = this.gear, bare = ["BITE", "STNG", "TENT", "ENGL"].includes(at) || (at === "KICK" ? !g.boots : at === "BUTT" ? !g.head : at === "HUGS" ? !g.cloak || !g.gloves : !g.gloves && !g.weapon);
+      if (bare) this.startStoning(`touching a ${n}`);
+      return;
+    }
+    if (at && m.hp <= 0 && pas !== "acid") return;
     if (pas === "fire" && rand() < 0.5) { this.msg(`You are suddenly very hot!`, "bad"); this.hurtPlayer(this.has("fireres") ? 0 : rnd(6), `a ${n}`); return; }
     if (pas === "cold" && rand() < 0.5) { this.msg(`You are suddenly very cold!`, "bad"); this.hurtPlayer(this.has("coldres") ? 0 : rnd(6), `a ${n}`); return; }
     if (pas === "shock" && rand() < 0.5) { this.msg(`You get zapped!`, "bad"); this.hurtPlayer(this.has("shockres") ? 0 : rnd(6), `a ${n}`); return; }
@@ -4615,6 +4639,7 @@ export class Game {
   }
 
   stepMonster(m, score) {
+    if (this.p.grab === m.uid) return false;      // held fast in your grip
     const L = this.level, over = this.overOf(m);
     let best = null, bestS = -Infinity;
     const cur = score(m.x, m.y);
@@ -4830,3 +4855,4 @@ installEngulf(Game);
 installPoly(Game);
 installMigrate(Game);
 installPolyObj(Game);
+installForm(Game);

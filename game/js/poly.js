@@ -101,9 +101,12 @@ export function installPoly(Game) {
       this.msg(`You turn into ${an(def.n)}!`, was?.def === def ? undefined : "good");
       let t = 500 + rn(500);
       if (def.lv > p.lvl) t = Math.floor((t * p.lvl) / def.lv);
-      const hp = def.lv === 0 ? rnd(4) : dice(def.lv, 8);
-      p.poly = { def, t: Math.max(1, t), ...own, skin: o.skin || null };
+      const hp = this.formHp(def);
+      p.poly = { def, t: Math.max(1, t), ...own, ownStr: was ? was.ownStr : p.attr.str, skin: o.skin || null };
       p.hp = p.maxhp = hp;
+      p.grab = null;
+      // strongmonst(): a giant's body has a giant's strength (18/100)
+      if (this.formStrong(def)) p.attr.str = 25;
       // what has no stone in it cannot stay half turned to it; what is stone already does not mind
       if (p.stoned && this.stoneProof()) { p.stoned = 0; this.msg("You no longer seem to be petrifying."); }
       if (p.steed && (noHands(def) || msize(def) !== 2)) { this.msg("You can no longer ride your steed."); this.dismount?.(false); }
@@ -113,6 +116,7 @@ export function installPoly(Game) {
       this.emit({ t: "gear" });
       this.emit({ t: "glow", color: 0x60e0a0 });
       this.updateFOV();
+      if (this.interactive) this.formHints(def);
       return true;
     },
 
@@ -225,6 +229,8 @@ export function installPoly(Game) {
       const p = this.p, was = p.poly;
       if (!was) return;
       p.poly = null;
+      p.grab = null;
+      if (was.ownStr != null) p.attr.str = was.ownStr;
       if (!silent) this.msg(`You return to ${this.char.race === "human" ? "human" : this.raceAdj()} form!`);
       p.maxhp = was.ownMax + Math.max(0, p.lvl - was.lvl0) * rnd(8);
       p.hp = Math.max(1, Math.min(p.maxhp, was.ownHp));
@@ -393,11 +399,12 @@ export function installPoly(Game) {
       return extra;
     },
 
-    // #monster: breathe, or call your kin.
+    // #monster (domonability): breathe, spit, gaze, call your kin, and the rest, in NetHack's order.
     monsterPower(dir) {
       const p = this.p, def = this.heroForm();
       if (!def) { this.msg("You don't have a special ability in your normal form!"); return false; }
-      const fx = def.fx || {};
+      const fx = def.fx || {}, list = this.formAttacks() || [];
+      const spit = list.find((a) => a.at === "SPIT"), gaze = list.find((a) => a.at === "GAZE");
       if (fx.breath) {
         if (!dir) return false;
         if ((p.pw ?? 0) < 15) { this.msg("You don't have enough energy to breathe!"); return false; }
@@ -407,6 +414,8 @@ export function installPoly(Game) {
         this.ray(p, dir, fx.breath, "P");
         return true;
       }
+      if (spit) return dir ? this.formSpit(dir, spit) : false;
+      if (gaze) return this.formGaze(gaze);
       if (WERE_HELP[def.n]) {
         if ((p.pw ?? 0) < 10) { this.msg("You lack the energy to send forth a call for help!"); return false; }
         p.pw -= 10;
@@ -414,9 +423,18 @@ export function installPoly(Game) {
         if (!this.wereSummon(def.n, true).total) this.msg("But none arrive.");
         return true;
       }
+      if (/mind flayer/.test(def.n)) return this.formMindBlast();
+      if (def.n === "gremlin") return this.formMultiply();
+      if (/unicorn/.test(def.n)) { this.unicornHorn({ buc: "u", def: { id: "unicorn horn", name: "unicorn horn" } }); return true; }
+      if (def.n === "shrieker") {
+        this.msg("You shriek.");
+        for (const m of this.level.monsters) if (!m.tame) { m.asleep = false; m.sleepT = 0; m.aware = true; }
+        return true;
+      }
+      if (/^vampire/.test(def.n) || def.n === "Vlad the Impaler") return this.formShift();
       this.msg("Any special ability you may have is purely reflexive.");
       return false;
     },
-    needsDirPower() { return !!this.heroForm()?.fx?.breath; },
+    needsDirPower() { const d = this.heroForm(); return !!d?.fx?.breath || !!(this.formAttacks() || []).some((a) => a.at === "SPIT"); },
   });
 }

@@ -33,7 +33,15 @@ export function installSkills(Game) {
     // 25 x (Str + Con) + 50, at most 1000; floating or riding you carry all you can
     capacity() {
       if (this.has("levitation") || this.p.steed) return 1000;
-      return Math.max(1, Math.min(1000, 25 * (this.stat("str") + this.stat("con")) + 50));
+      let cap = 25 * (this.stat("str") + this.stat("con")) + 50;
+      // weight_cap() in a monster's shape: a nymph carries anything, the rest by their build
+      const form = this.p.poly?.def;
+      if (form) {
+        if (/nymph/.test(form.n)) return 1000;
+        const size = this.heroSize();
+        if (!(this.formStrong(form) && size <= 2)) cap = Math.floor(cap * [0.1, 0.4, 1, 1.5, 2.5, 4][size]);
+      }
+      return Math.max(1, Math.min(1000, cap));
     },
     // 0 unencumbered, 1 Burdened ... 5 Overloaded
     burdenAt(weight) {

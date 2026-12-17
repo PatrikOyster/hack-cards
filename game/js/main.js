@@ -241,7 +241,7 @@ function showCommands() {
   showMenu("What do you want to do?", [
     ["c", "Chat", "Talk to the creature next to you", () => askDir("Chat", (d) => { game.act("chat", d); after(); }, false)],
     ["k", "Kick", "Kick a monster, a thing on the floor, a door or the furniture", () => askKick()],
-    ["m", "Monster power", "In a monster's shape: breathe as a dragon does, or call your kin as a were-beast", () => monsterPower()],
+    ["m", "Monster power", "In a monster's shape: breathe, spit, gaze, call your kin, or whatever else the shape can do", () => monsterPower()],
     ["e", "Engrave", "Write on the floor. Elbereth scares monsters", () => openEngrave()],
     ["s", "Sit", "Sit down: on a throne, if you dare", () => { game.act("sit"); after(); }],
     ["u", "Untrap", "Disarm a trap next to you, or a box at your feet", () => askDir("Untrap", (d) => { game.act("untrap", d); after(); })],
@@ -631,6 +631,7 @@ function botTick() {
   if (a.kind === "move") game.act("move", a.dx, a.dy);
   else if (a.kind === "cast") game.act("castSpell", a.id, a.dir);
   else if (a.kind === "engrave") game.act("engrave", "Elbereth");
+  else if (a.kind === "kick") game.act("kick", a.dir);
   else if (a.kind === "descend") game.act("descend");
   else if (a.kind === "eatFloor") game.act("eatFloor");
   else if (a.kind === "openBox" || a.kind === "pay" || a.kind === "buy" || a.kind === "quaffFountain" || a.kind === "pray") game.act(a.kind);

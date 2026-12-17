@@ -18,6 +18,16 @@ export class Bot {
     // swallowed: there is nothing to do but hit the thing from inside
     if (game.p.engulfed) return { kind: "move", dx: 1, dy: 0 };
     let a = this.think(game);
+    // in a monster's shape some things cannot be done: fight on with what the shape has
+    // (a thing the body cannot use is left out, and the bot thinks again)
+    this.skip = null;
+    for (let i = 0; i < 8 && game.p.poly; i++) {
+      const b = this.inShape(game, a);
+      if (b) { a = b; break; }
+      (this.skip ||= new Set()).add(a.uid);
+      a = this.think(game);
+    }
+    this.skip = null;
     if (a.kind === "use") {
       // the same use, giving the same message, again and again: it is not working
       const said = String(game.log.at(-1)?.text ?? game.log.at(-1) ?? "");
@@ -30,12 +40,42 @@ export class Bot {
       const free = DIR8.filter(([dx, dy]) => L.canStep(p.x, p.y, dx, dy) && !L.monsterAt(p.x + dx, p.y + dy));
       if (free.length) { const [dx, dy] = pick(free); a = { kind: "move", dx, dy }; } else a = { kind: "rest" };
     }
+    // nothing has come of the last few tries: let time pass
+    if (game.turn === this.seenTurn) { if (++this.idle > 3) { this.idle = 0; a = { kind: "rest" }; } } else { this.idle = 0; this.seenTurn = game.turn; }
     // whatever made it want to move: never into a magic portal off the main road
     if (a.kind === "move" && game.branch === "D") { const L = game.level, p = game.p; if (L.portal && L.portal.x === p.x + a.dx && L.portal.y === p.y + a.dy) a = { kind: "rest" }; }
     return a;
   }
+  // What a body without hands, limbs or voice refuses is not tried: a shut door is kicked
+  // in, and a foe that would have been shot at is closed with instead.
+  inShape(game, a) {
+    const L = game.level, p = game.p, f = game.formBody();
+    if (!f) return a;
+    if (a.kind === "move") {
+      const nx = p.x + a.dx, ny = p.y + a.dy;
+      if (L.closedDoor(nx, ny) && !L.monsterAt(nx, ny) && (f.nohands || f.tiny) && !(f.amorphous && !game.inv.length && !p.gold)) return f.nolimbs || f.tiny ? { kind: "rest" } : { kind: "kick", dir: [a.dx, a.dy] };
+      return a;
+    }
+    const kind = a.kind === "cast" ? "castSpell" : a.kind;
+    const it = a.uid != null ? game.inv.find((i) => i.uid === a.uid) : null;
+    const worn = a.kind === "use" && it && ["weapon", "armor", "ring"].includes(it.def.cat) && !it.worn && game.formRefuses(it, it.def.cat === "weapon" ? "weapon" : it.def.slot || it.def.cat);
+    if (!worn && !game.formBlocks(kind, [a.uid, a.dir])) return a;
+    if (it && !this.skip?.has(a.uid)) return null;             // think again without it
+    const foes = L.monsters.filter((m) => m.hp > 0 && !m.tame && !m.peaceful && game.sees(m.x, m.y));
+    const near = foes.sort((x, y) => Math.max(Math.abs(x.x - p.x), Math.abs(x.y - p.y)) - Math.max(Math.abs(y.x - p.x), Math.abs(y.y - p.y)))[0];
+    const free = DIR8.filter(([dx, dy]) => L.canStep(p.x, p.y, dx, dy) && !L.closedDoor(p.x + dx, p.y + dy));
+    if (near) {
+      const d = (x, y) => Math.max(Math.abs(near.x - x), Math.abs(near.y - y));
+      if (d(p.x, p.y) === 1) return { kind: "move", dx: near.x - p.x, dy: near.y - p.y };
+      const step = free.filter(([dx, dy]) => !L.monsterAt(p.x + dx, p.y + dy)).sort((s, t) => d(p.x + s[0], p.y + s[1]) - d(p.x + t[0], p.y + t[1]))[0];
+      if (step && d(p.x + step[0], p.y + step[1]) < d(p.x, p.y)) return { kind: "move", dx: step[0], dy: step[1] };
+    }
+    const open = free.filter(([dx, dy]) => !L.monsterAt(p.x + dx, p.y + dy));
+    if (open.length) { const [dx, dy] = pick(open); return { kind: "move", dx, dy }; }
+    return { kind: "rest" };
+  }
   think(game) {
-    const p = game.p, L = game.level, inv = game.inv;
+    const p = game.p, L = game.level, inv = this.skip || this.banned?.size ? game.inv.filter((i) => !this.skip?.has(i.uid) && !this.banned?.has(i.uid)) : game.inv;
     if (game.levelKey() !== this.lastDepth) { this.lastDepth = game.levelKey(); this.levelTurns = 0; }
     this.levelTurns++;
     this.experimentCooldown--;
