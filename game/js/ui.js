@@ -551,7 +551,7 @@ export class UI {
   // The journal: what you are (abilities), what you have learned (discoveries, traps).
   renderJournal(game) {
     const p = game.p, race = RACES.find((r) => r.id === game.char.race), role = ROLES.find((r) => r.id === game.char.role);
-    $("j-title").textContent = `${game.title()} · ${game.char.align}, follower of ${game.godName()} · level ${p.lvl} · ${game.where()} · ${p.kills} slain`;
+    $("j-title").textContent = `${game.title()}${p.crowned ? ", " + game.crownTitle() : ""} · ${game.char.align}, follower of ${game.godName()} · level ${p.lvl} · ${game.where()} · ${p.kills} slain`;
     const base = new Set([...race.intr, ...role.intr]);
     const intr = [...new Set(p.intr)];
     const rows = intr.map((id) => { const [name, desc] = INTRINSICS[id] || [id, ""]; const src = p.lvIntr?.[id] ? `${p.lvIntr[id] > 1 ? "level " + p.lvIntr[id] : (LEVEL_INTR[race.id] || []).some(([, i]) => i === id) ? race.name : (game.char.gender === "f" && role.fem ? role.fem : role.name)}` : race.intr.includes(id) ? race.name : role.intr.includes(id) ? (game.char.gender === "f" && role.fem ? role.fem : role.name) : "eaten"; return `<div class="j-item"><div><b>${name}</b><small>${desc}</small></div><span class="src">${src}</span></div>`; });
@@ -564,6 +564,9 @@ export class UI {
       const eff = k === "str" ? `To-hit ${bonus(game.hitBonus())} (with Dx), damage ${bonus(game.dmgBonus())}.` : k === "con" ? `${bonus(game.conHp())} HP each level.` : k === "cha" ? `Prices ×${({ 0.5: "½", 0.67: "⅔", 0.75: "¾", 1: "1", 1.33: "1⅓", 1.5: "1½", 2: "2" })[v > 18 ? 0.5 : v === 18 ? 0.67 : v >= 16 ? 0.75 : v <= 5 ? 2 : v <= 7 ? 1.5 : v <= 10 ? 1.33 : 1]}.` : k === "int" ? `Wands ${bonus(Math.max(0, game.intBonus()))} damage.` : k === "wis" ? (v >= 15 ? "Bad spells wear off sooner." : v <= 6 ? "Bad spells last longer." : "No effect at this level.") : what;
       return `<div class="j-item j-attr"><span class="j-attr-v">${v}</span><div><b>${name}</b><small>${eff}</small></div>${p.attr[k] < p.attrMax[k] ? `<span class="src down">lost ${p.attrMax[k] - p.attr[k]}</span>` : ""}</div>`;
     }));
+    // what enlightenment last showed of fortune and faith
+    if (p.insight) rows.unshift(`<div class="j-item"><div><b>Fortune and faith</b><small>${p.insight.lines.join(" ")}</small></div><span class="src">turn ${p.insight.turn}</span></div>`);
+    if (p.crowned) rows.unshift(`<div class="j-item"><div><b>${cap(game.crownTitle())}</b><small>Crowned by ${game.godName()}: you resist fire, cold, shock, sleep and poison, and see the invisible. Your god hears your prayers less often.</small></div><span class="src">crowned</span></div>`);
     if (p.natAC) rows.push(`<div class="j-item"><div><b>Thick skin</b><small>Your armor class is ${p.natAC} better.</small></div><span class="src">${race.name}</span></div>`);
     $("j-intr").innerHTML = rows.join("") || `<div class="j-empty">No special abilities yet. Some monsters grant them when eaten…</div>`;
     // skills: how good you are, how far you can get, and what is ready to be advanced

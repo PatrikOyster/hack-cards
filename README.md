@@ -47,7 +47,8 @@ Add `?autoplay=1` to the address to watch a bot play.
   and everything below them: see "The dungeon".
 - Water, lava, ice, trees, iron bars, drawbridges and boulders you can push.
 - Shops and shopkeepers, temples and priests, altars, fountains, sinks, thrones and graves.
-- Prayer, luck, sacrifice, artifacts, wishes, genocide.
+- Prayer, luck, alignment, sacrifice, crowning, artifacts, wishes, genocide: see "Luck and the gods".
+- Gems and worthless glass, and unicorns that want them.
 - Weight and encumbrance, weapon skills, two-weapon combat and volleys.
 - Forty spells with spellbooks, power and spell memory.
 - Engraving and Elbereth, riding, traps and how to disarm them.
@@ -57,6 +58,32 @@ Add `?autoplay=1` to the address to watch a bot play.
 - Conducts: the journal keeps track of what you have gone without.
 
 Saves and bones live in the browser's own storage, on the computer you play on.
+
+## Luck and the gods
+
+Both are hidden, as in NetHack. A potion or wand of enlightenment shows where you stand,
+and the journal keeps what it told you.
+
+- **Luck** runs from -10 to +10 and drifts back to its base every 600 turns. A luckstone in
+  the pack stops the drift and adds three. Luck counts in every blow and throw, in searching,
+  in opening and kicking doors, at fountains and thrones, and in what a prayer brings.
+- Killing the peaceful, praying too soon, breaking a mirror and eating your own kind cost
+  luck. Sacrifices bring it, and so does a gem thrown to a unicorn of your own alignment.
+  Killing such a unicorn costs five.
+- The game reads the real calendar: a full moon gives one point of luck for the night, and
+  Friday the 13th takes one away (so prayer fails until you have mended it).
+- **Alignment** is how well you have served your god. It rises when you kill what is hostile
+  to your side and falls when you anger or kill the peaceful, rob graves or kill your pet.
+  It can go no higher than 10 plus one for every 200 turns played.
+- A prayer is heard only if your luck and your alignment are not below zero, and the higher
+  they are the more gets mended. The quest elder asks for an alignment of 20.
+- A hero who has strayed can be absolved by sacrifice at an altar of their own god. The same
+  sacrifice at another god's altar converts them, once, and for good.
+- Pray with luck at its highest, an alignment of 20 and nothing wrong with you, and your god
+  may **crown** you: six resistances, a sword (Excalibur for a lawful hero with a long sword
+  in hand, Vorpal Blade for a neutral one, Stormbringer for a chaotic one), and prayers
+  that are heard less often from then on.
+- Those who share your alignment are often peaceful, less so the further you have strayed.
 
 ## The dungeon
 

@@ -181,6 +181,7 @@ export function installSave(Game, { corpseDef, getUid, setUid }) {
       const text = this.persist ? store.get(SAVE) : null;
       if (!text) return false;
       if (!this.loadState(text)) { Game.forgetSave(); return false; }
+      this.afterLoad?.();
       return true;
     },
     // Death and victory are final: the save goes, and the dead may leave their bones.

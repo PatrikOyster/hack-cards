@@ -478,3 +478,40 @@ for (const m of MONSTER_LIST) {
   if (SEA.includes(m.n)) (m.fx ||= {}).sea = true;
   if (SWIM.includes(m.n)) (m.fx ||= {}).swim = true;
 }
+
+// ---- alignment (NetHack's maligntyp: law above zero, chaos below) ----
+// Your god counts what you kill: slaying the other side pleases, slaying the peaceful does not.
+const AL = {
+  jackal: -7, werejackal: -7, werewolf: -7, wererat: -7, wolf: -5, warg: -5, "winter wolf cub": -5, "winter wolf": -5, "hell hound pup": -5, "hell hound": -5,
+  "white unicorn": 7, "gray unicorn": 0, "black unicorn": -7, "ki-rin": 15, couatl: 7, aleax: 7, angel: 12, archon: 15,
+  gremlin: -9, gargoyle: -9, "winged gargoyle": -12, hobbit: 6, dwarf: 4, "dwarf lord": 5, "dwarf king": 6, bugbear: -6, "mind flayer": -8, "master mind flayer": -8,
+  kobold: -2, "large kobold": -3, "kobold lord": -4, "kobold shaman": -4, "forest centaur": -1, "mountain centaur": -3,
+  "keystone kop": 9, "kop sergeant": 10, "kop lieutenant": 11, "kop kaptain": 12, sasquatch: 2,
+  "woodland-elf": -5, "green-elf": -6, "grey-elf": -7, "elf-lord": -9, elvenking: -10,
+  soldier: -2, sergeant: -3, lieutenant: -4, captain: -5, watchman: -2, "watch captain": -4, "gorgon Medusa": -15,
+  manes: -7, homunculus: -7, imp: -7, lemure: -7, quasit: -7, tengu: 7, djinni: 0, "horned devil": 11, succubus: -9, incubus: -9, erinys: 10, marilith: -12,
+  "water demon": -7, "barbed devil": 8, vrock: -9, hezrou: -10, "bone devil": -9, "ice devil": -12, nalfeshnee: -11, "pit fiend": -13, sandestin: -5, balrog: -14,
+  "demon prince Orcus": -20, "fly lord Baalzebub": 20, "archdevil Asmodeus": 20,
+  goblin: -3, hobgoblin: -4, orc: -3, "hill orc": -4, "mordor orc": -5, "uruk-hai": -3, "orc shaman": -5, "orc-captain": -5,
+  "red naga": -4, "black naga": 4, "golden naga": 5, "guardian naga": 7,
+  "gray dragon": 4, "silver dragon": 4, "red dragon": -4, "white dragon": -5, "orange dragon": 5, "black dragon": -6, "blue dragon": -7, "green dragon": 6, "yellow dragon": 7,
+  giant: 2, "stone giant": 2, "hill giant": -2, "fire giant": 2, "frost giant": -3, "storm giant": -3, titan: 9,
+  lich: -9, demilich: -12, "master lich": -15, "arch-lich": -15, "kobold mummy": -2, "gnome mummy": -3, "orc mummy": -4, "dwarf mummy": -4, mummy: -5, "elf mummy": -5,
+  "human mummy": -5, "ettin mummy": -6, "giant mummy": -7, vampire: -8, "vampire lord": -9, Impaler: -10, "barrow wight": -3, wraith: -6, nazgul: -17,
+  "kobold zombie": -2, "gnome zombie": -2, "orc zombie": -2, "dwarf zombie": -2, zombie: -3, "elf zombie": -3, ghoul: -2, "human zombie": -3, "ettin zombie": -2, "giant zombie": -3, ghost: -5,
+  ogre: -3, "ogre lord": -5, "ogre king": -7, troll: -3, "ice troll": -3, "rock troll": -3, "water troll": -3, "olog-hai": -7,
+  mumak: -2, disenchanter: -3, kraken: -3, salamander: -9,
+};
+// NetHack's monsters without M2_HOSTILE: these may be friendly to their own side.
+const SOMETIMES = /unicorn|ki-rin|couatl|^aleax$|^angel$|^archon$|^hobbit$|^dwarf( lord| king)?$|^gnom(e|e lord|e king|ish wizard)$|centaur|-elf$|^elf-lord$|^elvenking$| naga( hatchling)?$|giant$|^titan$|^tengu$|^djinni$|^sasquatch$|^(kitten|housecat|large cat|little dog|dog|large dog|pony|horse|warhorse|monkey|ape|quantum mechanic)$/i;
+// Folk of the human kind: to kill one in peace is murder.
+const HUMAN = /^(soldier|sergeant|lieutenant|captain|watchman|watch captain|priest|high priest|shopkeeper|Oracle|doppelganger)$/;
+for (const m of MONSTER_LIST) {
+  m.al = AL[m.n] ?? 0;
+  m.hostile = !(SOMETIMES.test(m.n) || m.cls === "orc");
+  if (HUMAN.test(m.n)) m.human = true;
+  if (/unicorn/.test(m.n)) m.unicorn = true;
+  if (/^(aleax|angel|archon|ki-rin|couatl)$/i.test(m.n)) m.minion = true;
+}
+// the people of each quest home are the hero's own kind
+for (const q of Object.values(QUESTS)) for (const n of [q.leader, q.guard]) { const m = MONSTER_LIST.find((d) => d.n === n); if (m) m.human = true; }

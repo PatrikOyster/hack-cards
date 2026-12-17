@@ -111,6 +111,9 @@ const DESCRIPTIONS = {
   "candelabrum": "Vlad's seven-armed candlestick. Fill it with seven candles and light it where the ground trembles.",
   "book of the dead": "The Hollow King's book. Read it where the ground trembles, with the Bell rung and the Candelabrum burning, to open the way to the Sanctum.",
 };
+// NetHack's alignment signs, and the record each role starts with (u.ualign.record).
+const ALIGN_SIGN = { lawful: 1, neutral: 0, chaotic: -1 };
+const ALIGN_START = { valkyrie: 0, wizard: 0, priest: 0 };
 const UNKNOWN_HINT = {
   tool: "Some kind of tool. Use it to find out more.",
   potion: "An unknown potion. Drink it to find out what it does.",
@@ -184,7 +187,9 @@ export class Game {
     const okAlign = Game.alignsFor(this.char);
     if (!okAlign.includes(this.char.align)) this.char.align = pick(okAlign);
     this.p.pantheon = this.char.role === "priest" ? pick(Object.keys(GODS)) : this.char.role;
-    this.p.luck = 0; this.p.anger = 0; this.p.prayTimeout = 300; this.p.gifts = 0; this.p.face = null;
+    this.readSky();
+    this.p.luck = this.baseLuck(); this.p.alignRec = ALIGN_START[role.id] ?? 10; this.p.crowned = 0;
+    this.p.anger = 0; this.p.prayTimeout = 300; this.p.gifts = 0; this.p.face = null;
     this.openBag = null; this.pendingWrite = null;
     // everyone starts with a pet: a kitten or a little dog (Samurai: a dog, Wizard: a kitten)
     const petName = role.id === "samurai" ? "little dog" : role.id === "wizard" ? "kitten" : pick(["kitten", "little dog"]);
@@ -208,6 +213,7 @@ export class Game {
     this.p.burdenWas = this.burden();
     this.fx = this.fx.filter((e) => e.t !== "equip" && e.t !== "pickup" && e.t !== "identify");
     this.msg(`Welcome, ${this.title()}! You enter the dungeon in search of the Ember Crown.`, "good");
+    this.skyOmens();
     this.updateFOV();
   }
 
@@ -593,8 +599,9 @@ export class Game {
       pos = L.randomFloor((x, y) => !this.occupied(x, y) && cheb(x, y, this.p.x, this.p.y) > (atStart ? 7 : 9) && !L.lit[L.idx(x, y)]);
     }
     const m = this.spawnMonster(def, ...pos);
-    if (atStart && rand() < 0.35) m.asleep = true;
     if (this.peaceMinded(def)) m.peaceful = true;
+    // the peaceful are up and about: one asleep in a corridor would bar the way for good
+    else if (atStart && rand() < 0.35) m.asleep = true;
     const group = def.fx?.group;
     if (group && !near) {
       for (let i = 1; i < rnd(group); i++) {
@@ -606,19 +613,24 @@ export class Game {
   }
 
   // ---- the Gnomish Mines, Minetown, the Oracle and the Big Room ----
-  // NetHack's alignment of the folk of the Mines: gnomes neutral, dwarves and hobbits lawful, orcs chaotic.
-  static MALIGN = { gnome: 0, "gnome lord": 0, "gnome king": 0, "gnomish wizard": 0, dwarf: 4, "dwarf lord": 5, "dwarf king": 6, hobbit: 6, "hill orc": -4, "Mordor orc": -5, "Uruk-hai": -3 };
-  // NetHack's peace_minded(): your own kind is friendly, your race's foes never are, and those
-  // who share your alignment usually leave you be.
+  // NetHack's peace_minded(): the always hostile never are, your own kind is friendly, your race's
+  // foes never are, and those who share your alignment (see monsters.js) usually leave you be.
   peaceMinded(def) {
-    const al = Game.MALIGN[def.n], race = this.char.race;
-    if (al === undefined) return false;
-    const smallFolk = /^gnom|^dwarf/.test(def.n), orc = def.cls === "orc";
-    if ((race === "dwarf" || race === "gnome") && smallFolk) return true;
-    if (orc && (race === "elf" || race === "dwarf")) return false;
-    if (race === "orc" && /^dwarf/.test(def.n)) return false;
-    if (Math.sign(al) !== { lawful: 1, neutral: 0, chaotic: -1 }[this.char.align]) return false;
-    return rn(16) !== 0 && rn(2 + Math.abs(al)) !== 0;
+    const al = def.al || 0, race = this.char.race, rec = this.p.alignRec ?? 0;
+    if (def.hostile) return false;
+    const dwarf = /^dwarf/.test(def.n), gnome = /^gnom/.test(def.n), elf = /elf|elvenking/.test(def.n), orc = def.cls === "orc";
+    // your own kind is friendly, your race's old foes never are
+    if ((race === "dwarf" || race === "gnome") && (dwarf || gnome)) return true;
+    if (race === "elf" && elf) return true;
+    if (orc && (race === "human" || race === "elf" || race === "dwarf")) return false;
+    if (gnome && race === "human") return false;
+    if (race === "orc" && (dwarf || elf)) return false;
+    if (Math.sign(al) !== ALIGN_SIGN[this.char.align]) return false;
+    if (al < 0 && this.hasCrown?.()) return false;
+    // the servants of the gods turn on those who have strayed at all
+    if (def.minion) return rec >= 0;
+    // the rest of your side: the more you have strayed, the less they trust you
+    return rn(Math.max(1, 16 + (rec < -15 ? -5 : rec))) !== 0 && rn(2 + Math.abs(al)) !== 0;
   }
   // A free spot in the cave (or in the big room).
   caveSpot(pred = () => true) {
@@ -706,7 +718,14 @@ export class Game {
       this.msg('"Thou hast been rewarded for thy devotion."', "good");
       p.ublessed = p.ublessed ? p.ublessed + 1 : 2 + rn(3);
       this.msg("You feel more protected.", "good");
-    } else this.msg('"Thy selfless generosity is deeply appreciated."');
+    } else {
+      this.msg('"Thy selfless generosity is deeply appreciated."');
+      // NetHack: a gift that leaves you poor mends your standing, in this god's own temple
+      if (p.gold < offer * 2 && t.align === this.char.align) {
+        if (p.alignRec < 0 && this.turn - (p.cleansed ?? -5000) > 5000) { p.alignRec = 0; p.cleansed = this.turn; this.msg("You feel cleansed.", "good"); }
+        else this.adjAlign(2);
+      }
+    }
     return true;
   }
   // ---- the Oracle (NetHack's doconsult) ----
@@ -839,6 +858,11 @@ export class Game {
       const f = this.freshness(it);
       stat = { fresh: "Fresh", stale: "Stale", rotten: "Rotten" }[f];
       desc = `The corpse of a ${d.corpse.n}, worth ${d.nutrition}. ` + (f === "fresh" ? "Eat it while it is fresh." : f === "stale" ? "It smells a bit off…" : "It reeks. Eating it could kill you!");
+    }
+    if (d.gem) {
+      action = ""; stat = known && !d.glass ? `${d.cost}g` : "";
+      desc = !known ? "A gem, or only a piece of coloured glass. A unicorn does not mind which: throw it one."
+        : d.glass ? "Coloured glass, worth nothing." : `A precious stone, worth ${d.cost} gold. Thrown to a unicorn of your own alignment, it brings luck.`;
     }
     if (d.ammo) action = this.gear.weapon?.def.launcher === d.ammo ? "Fire" : "Wield";
     if (it.worn) action = it.worn === "weapon" ? "Wielded" : "Worn";
@@ -1023,8 +1047,8 @@ export class Game {
     const L = this.level, p = this.p, k = L.idx(x, y);
     if (p.trapped > 0) { p.trapped--; this.msg("You are still stuck."); return true; }
     if (L.doors[k] === D_CLOSED) {
-      if (rand() < (this.has("fumble") ? 0.4 : 0.85)) { L.doors[k] = D_OPEN; this.msg("The door opens."); this.emit({ t: "door", x, y, kind: "open" }); }
-      else { this.msg("The door is stuck."); this.emit({ t: "door", x, y, kind: "stuck" }); }
+      if (this.rnl(20) < Math.floor((this.stat("str") + this.stat("dex") + this.stat("con")) / 3) && !(this.has("fumble") && rn(2))) { L.doors[k] = D_OPEN; this.msg("The door opens."); this.emit({ t: "door", x, y, kind: "open" }); }
+      else { this.msg("The door resists!"); this.emit({ t: "door", x, y, kind: "stuck" }); }
       this.updateFOV();
       return true;
     }
@@ -1033,9 +1057,11 @@ export class Game {
   }
   kickDoor(x, y) {
     const L = this.level, p = this.p, k = L.idx(x, y);
-    const chance = 0.12 + this.dmgBonus() * 0.07 + (this.stat("dex") - 10) * 0.01 + (this.has("kick") ? 0.45 : 0);
+    // NetHack's dokick(): rnl(35) against the mean of St, Dx and Co (and Dx again for trained feet)
+    const martial = this.has("kick") || this.skillMax("martial") > 0;
+    const avg = Math.floor((this.stat("str") + this.stat("dex") + this.stat("con")) / 3) + (martial ? this.stat("dex") : 0);
     if (this.has("levitation")) { this.msg("You flail in the air but can't kick with any force."); return true; }
-    if (rand() < chance) {
+    if (this.rnl(35) < avg) {
       L.doors[k] = rand() < 0.5 ? D_BROKEN : D_OPEN;
       this.msg(L.doors[k] === D_BROKEN ? "WHAMM! The door crashes open!" : "WHAMM! The lock breaks and the door swings open!");
       this.emit({ t: "door", x, y, kind: "break" });
@@ -1100,7 +1126,7 @@ export class Game {
   }
 
   // Waiting a turn also searches the squares around you.
-  rest() { this.search(0.3); return true; }
+  rest() { this.search(0.3, true); return true; }
 
   // Stairs up: back to the level above (where that is, is in realm.js). On level 1 they lead
   // out of the dungeon: with the Ember Crown, to the planes.
@@ -1447,7 +1473,7 @@ export class Game {
       case "potion of enlightenment":
         if (b < 0) { this.msg("You have an uneasy feeling..."); break; }
         if (b > 0) this.changeAttr("wis", 1);
-        this.msg("You feel self-knowledgeable...", "good"); this.emit({ t: "journal" }); break;
+        this.msg("You feel self-knowledgeable...", "good"); this.enlighten(); break;
     }
     if (nothing) { ident = false; this.msg("You have a peculiar feeling for a moment, then it passes."); }
     if (ident && this.identifyType(id)) this.msg(`(That was ${this.itemName({ ...it, qty: 1 }, true)}.)`, "ident");
@@ -1882,7 +1908,7 @@ export class Game {
         break;
       case "enlighten":
         this.identifyType(it.def.id);
-        this.msg("You feel self-knowledgeable...", "good"); this.emit({ t: "journal" });
+        this.msg("You feel self-knowledgeable...", "good"); this.enlighten();
         break;
       case "detect": {
         let n = 0;
@@ -2467,6 +2493,14 @@ export class Game {
       this.emit({ t: "drop", uid: it.uid });
       return true;
     }
+    // a gem thrown to a unicorn is caught, and may bring luck
+    if (target && target.def.unicorn && d.gem && !fired && !target.asleep && !(target.sleepT > 0)) {
+      this.emit({ t: "throw", uid: it.uid, item: it, from: [p.x, p.y], path, hit: true, shatter: false, fired: false, target: true });
+      if (target.tame) { this.msg(`The ${target.def.n} catches and drops ${this.itemName(it, true)}.`); L.items.push({ x: target.x, y: target.y, item: it, dropped: true }); return true; }
+      this.msg(`The ${target.def.n} catches ${this.itemName(it, true)}.`);
+      this.gemAccept(target, it);
+      return true;
+    }
     // tossing something to a shopkeeper offers it for sale
     if (target && target.shk && target.peaceful && !fired && this.shopAt(target.x, target.y) && !this.level.shop.dead) {
       this.msg(`${target.shkName} catches ${this.itemName(it, true)}.`);
@@ -2482,7 +2516,7 @@ export class Game {
     if (target) {
       const m = target;
       const w = d.cat === "weapon";
-      const tmp = 3 + (p.luck || 0) + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown && !d.ammo ? 3 : 0) + (potion ? 4 : 0) + (w && (fired || !d.ammo) ? this.weaponBonus(it)[0] : 0) + this.burdenHit() + (fired ? 4 + bow.ench + (bow.def.bonus || 0) : d.ammo ? -4 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
+      const tmp = 3 + this.Luck + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? it.ench : 0) + (d.thrown && !d.ammo ? 3 : 0) + (potion ? 4 : 0) + (w && (fired || !d.ammo) ? this.weaponBonus(it)[0] : 0) + this.burdenHit() + (fired ? 4 + bow.ench + (bow.def.bonus || 0) : d.ammo ? -4 : 0) + (m.asleep || m.sleepT ? 2 : 0) - Math.floor(path.length / 3);
       hit = tmp > rnd(20);
       m.aware = true; m.asleep = false;
     }
@@ -2503,10 +2537,41 @@ export class Game {
       this.msg(`The ${this.baseName(it)} misses the ${target.def.n}.`);
       this.emit({ t: "miss", who: target.uid });
     }
+    // glass breaks where it lands, and a broken mirror is bad luck
+    if (d.id === "mirror") {
+      this.msg(this.sees(end[0], end[1]) ? "The mirror shatters into a thousand pieces!" : "You hear something shatter!", "bad");
+      this.changeLuck(-2);
+      this.emit({ t: "drop", uid: it.uid });
+      return { fired, target, dir: [dx, dy] };
+    }
     // arrows that hit often break
     if (L.liquid(end[0], end[1]) && !d.relic) { if (this.sees(end[0], end[1]) || L.lit[L.idx(end[0], end[1])]) this.msg(L.tile(end[0], end[1]) === WATER ? "It sinks without a trace." : "It burns up in the lava."); this.emit({ t: "drop", uid: it.uid }); }
     else if (!(d.ammo && hit && rand() < 0.35)) L.items.push({ x: end[0], y: end[1], item: it, dropped: true });
     return { fired, target, dir: [dx, dy] };
+  }
+
+  // NetHack's gem_accept(): a unicorn takes the stone and is gone. What it thinks of the gift
+  // depends on whose side it is on, and on whether you knew what you were giving.
+  gemAccept(m, it) {
+    const p = this.p, n = m.def.n, buddy = Math.sign(m.def.al || 0) === ALIGN_SIGN[this.char.align], real = !it.def.glass;
+    let how = "", keep = true;
+    if (this.isKnown(it)) {
+      if (!real) keep = false;
+      else if (buddy) { how = " gratefully"; this.changeLuck(5); }
+      else { how = " hesitatingly"; this.changeLuck(rn(7) - 3); }
+    } else if (!real) how = " graciously";
+    else if (buddy) { how = " gratefully"; this.changeLuck(1); }
+    else { how = " hesitatingly"; this.changeLuck(rn(3) - 1); }
+    if (keep) { this.msg(`The ${n}${how} accepts your gift.`, real && buddy ? "good" : ""); this.emit({ t: "drop", uid: it.uid }); }
+    else { this.msg(`The ${n} is not interested in your junk.`); this.level.items.push({ x: m.x, y: m.y, item: it, dropped: true }); }
+    // and away it goes
+    const s = this.level.randomFloor((x, y) => !this.occupied(x, y) && cheb(x, y, p.x, p.y) > 6);
+    if (s) { [m.x, m.y] = s; this.emit({ t: "teleport", who: m.uid }); }
+  }
+  // Enlightenment: you see how you stand with fortune and with your god. The journal keeps it.
+  enlighten() {
+    this.p.insight = { turn: this.turn, lines: this.insight() };
+    this.emit({ t: "journal" });
   }
 
   // A flask breaks at `at`, splashing monster m (if it hit one); vapours reach the hero nearby.
@@ -2641,8 +2706,12 @@ export class Game {
     }
     p.nutrition += it.def.nutrition;
     const race = this.char.race;
-    if ((race === "dwarf" && /dwarf/.test(n)) || (race === "gnome" && /gnome/.test(n)) || (race === "orc" && /orc/.test(n))) {
-      this.msg("You cannibal! You will regret this!", "bad"); this.changeAttr("cha", -2, false); this.changeAttr("wis", -1);
+    // NetHack's maybe_cannibal(): your own kind (orcs do not mind)
+    const kin = race === "dwarf" ? /dwarf/.test(n) : race === "gnome" ? /gnom/.test(n) : race === "elf" ? /elf|elvenking/.test(n) : race === "human" ? !!MONSTERS.find((d) => d.n === n)?.human : false;
+    if (kin) {
+      this.msg("You cannibal! You will regret this!", "bad");
+      if (!p.intr.includes("aggravate")) p.intr.push("aggravate");
+      this.changeLuck(-(2 + rn(4)));
     } else this.msg(fx.poison ? `This ${n} corpse tastes terrible!` : `This ${n} corpse tastes ${rand() < 0.5 ? "okay" : "like chicken"}.`);
     if (fx.acid) { this.msg("You have a very bad case of stomach acid.", "bad"); this.hurtPlayer(rnd(10), `an acidic ${n} corpse`, true); this.cureStoning("Your stomach burns."); }
     if (/lizard|newt|gecko/.test(n) && this.p.stoned) this.cureStoning("You feel the stiffness leave you.");
@@ -2692,9 +2761,11 @@ export class Game {
   }
 
   // Look for hidden traps next to you. chance per trap.
-  search(chance) {
+  // Looking for what is hidden next to you. A deliberate search (hard) finds as NetHack's
+  // dosearch0() does, with rnl(7): luck helps. The glance you give in passing is much weaker.
+  search(chance, hard = false) {
     const p = this.p;
-    for (const t of this.level.traps) if (!t.seen && cheb(t.x, t.y, p.x, p.y) <= 1 && rand() < chance) this.discoverTrap(t);
+    for (const t of this.level.traps) if (!t.seen && cheb(t.x, t.y, p.x, p.y) <= 1 && (hard ? this.rnl(7) < 2 : rand() < chance && this.rnl(7) < 6)) this.discoverTrap(t);
   }
 
   // The hero steps onto a trap.
@@ -2865,6 +2936,7 @@ export class Game {
 
   apply(it, dir) {
     const d = it.def, p = this.p;
+    if (d.gem) { this.msg("A stone to sell, or to throw to a unicorn."); return false; }
     if (d.bag) { if (this.openBag === it) { this.openBag = null; return false; } return this.openBagFor(it); }
     if (d.tricks) return this.bagOfTricks(it);
     if (d.unlock) return this.pickLock(it);
@@ -3171,6 +3243,97 @@ export class Game {
   altarAt(x, y) { return (this.level.altars || []).find((a) => a.x === x && a.y === y); }
   godName(align = this.char.align) { return align === "none" ? "Moloch" : (GODS[this.p.pantheon] || GODS.valkyrie)[ALIGNS.indexOf(align)]; }
   changeLuck(n) { this.p.luck = Math.max(-10, Math.min(10, (this.p.luck || 0) + n)); }
+
+  // ---- luck and your standing with your god (NetHack's Luck, rnl() and u.ualign.record) ----
+  // Luck as the dice see it: your own, and three more for a luckstone in the pack (three less
+  // for a cursed one).
+  get Luck() { const s = this.inv.find((i) => i.def.id === "luckstone"); return (this.p.luck || 0) + (s ? (s.buc === "c" ? -3 : 3) : 0); }
+  // NetHack's rnl(): 0..x-1, pushed toward 0 by good luck and toward x-1 by bad.
+  rnl(x) {
+    let adj = this.Luck;
+    if (x <= 15) adj = Math.trunc((Math.abs(adj) + 1) / 3) * Math.sign(adj);
+    let i = rn(x);
+    if (adj && rn(37 + Math.abs(adj))) i = Math.max(0, Math.min(x - 1, i - adj));
+    return i;
+  }
+  // The real night sky and calendar, as in NetHack: a full moon is lucky, Friday the 13th is not.
+  static clock = () => new Date();
+  readSky() {
+    const now = Game.clock(), diy = Math.floor((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - Date.UTC(now.getFullYear(), 0, 1)) / 864e5);
+    const goldn = ((now.getFullYear() - 1900) % 19) + 1;
+    let epact = (11 * goldn + 18) % 30;
+    if ((epact === 25 && goldn > 11) || epact === 24) epact++;
+    // 0 is the new moon, 4 the full
+    this.sky = { moon: Math.floor((((diy + epact) * 6 + 11) % 177) / 22) & 7, friday13: now.getDay() === 5 && now.getDate() === 13 };
+  }
+  baseLuck() { return (this.sky?.moon === 4 ? 1 : 0) - (this.sky?.friday13 ? 1 : 0); }
+  skyOmens() {
+    if (this.sky?.moon === 4) this.msg("You are lucky! Full moon tonight.", "good");
+    else if (this.sky?.moon === 0) this.msg("Be careful! New moon tonight.");
+    if (this.sky?.friday13) this.msg("Watch out! Bad things can happen on Friday the 13th.", "bad");
+  }
+  // A saved game wakes under tonight's sky, and older saves get what they lack.
+  afterLoad() {
+    const p = this.p, was = this.baseLuck();
+    p.alignRec ??= ALIGN_START[this.char.role] ?? 10; p.crowned ??= 0;
+    this.readSky();
+    p.luck = Math.max(-10, Math.min(10, (p.luck || 0) + this.baseLuck() - was));
+    this.skyOmens();
+  }
+  // Your standing can rise no higher than this: it grows with the length of the game.
+  alignLimit() { return 10 + Math.floor(this.turn / 200); }
+  adjAlign(n) { const p = this.p; p.alignRec = n < 0 ? p.alignRec + n : Math.max(p.alignRec, Math.min(this.alignLimit(), p.alignRec + n)); }
+  // How you stand with your god, in the words of NetHack's enlightenment.
+  alignWord() {
+    const r = this.p.alignRec;
+    return r >= 20 ? "are piously aligned" : r > 13 ? "are devoutly aligned" : r > 8 ? "are fervently aligned" : r > 3 ? "are stridently aligned" : r === 3 ? "are aligned" : r > 0 ? "are haltingly aligned"
+      : r === 0 ? "are nominally aligned" : r >= -3 ? "have strayed" : r >= -8 ? "have sinned" : "have transgressed";
+  }
+  crownTitle() { return ["", "the Hand of Elbereth", "the Envoy of Balance", "the Glory of Arioch"][this.p.crowned || 0]; }
+  // What enlightenment shows you about fortune and faith (NetHack's enlightenment()).
+  insight() {
+    const p = this.p, g = this.godName(), L = this.Luck, out = [];
+    out.push(`You ${this.alignWord()}${p.alignRec < 0 ? ` against ${g}` : ` with ${g}`}.`);
+    if (p.crowned) out.push(`You are ${this.crownTitle()}.`);
+    if (L) out.push(`You are ${Math.abs(L) >= 10 ? "extremely " : Math.abs(L) >= 5 ? "very " : ""}${L < 0 ? "unlucky" : "lucky"}.`);
+    const stone = this.inv.find((i) => i.def.id === "luckstone");
+    if (p.luck !== this.baseLuck() || stone) {
+      const holds = stone && (p.luck > this.baseLuck() ? stone.buc !== "c" : p.luck < this.baseLuck() ? stone.buc !== "b" : stone.buc === "u");
+      out.push(`Your ${p.luck < this.baseLuck() ? "bad" : "good"} luck ${holds ? "does not time out" : "times out"}.`);
+    }
+    if (p.anger) out.push(`${g} is ${p.anger > 6 ? "extremely" : p.anger > 3 ? "very" : ""} angry with you.`.replace("  ", " "));
+    else {
+      const tr = this.troubles(), soon = tr.major.length ? p.prayTimeout > 200 : tr.minor.length ? p.prayTimeout > 100 : p.prayTimeout > 0;
+      out.push(`You can${soon || L < 0 || p.alignRec < 0 ? " not" : ""} safely pray.`);
+    }
+    return out;
+  }
+  // NetHack's xkilled(): what your god, and your luck, make of this death.
+  judgeKill(m) {
+    const p = this.p, d = m.def, mine = ALIGN_SIGN[this.char.align], abs = Math.abs(d.al || 0), co = Math.sign(d.al || 0) === mine;
+    if (d.unicorn && co) { this.changeLuck(-5); this.msg("You feel guilty...", "bad"); }
+    if (m.tame || m.wasTame) { this.adjAlign(-15); this.changeLuck(-1); this.msg("You hear the shrieks of anguish!", "bad"); return; }
+    if (m.leader || m.nemesis) return; // their own reckoning: see onKill()
+    const meek = !!(m.shk || m.watch || m.oracle || m.priest); // born peaceful
+    const peaceful = !!(m.wasPeaceful || m.peaceful || ((m.shk || m.watch || m.oracle) && !m.moloch));
+    if (m.priest && !m.moloch) { const own = this.level.temple?.align === this.char.align; this.adjAlign(own ? -2 : 2); if (own) p.ublessed = 0; }
+    else if (m.peaceful) this.adjAlign(meek ? -15 : -5); // struck down without a word of warning
+    let malign;
+    if (m.moloch) malign = peaceful ? 0 : 20;
+    else if (meek) malign = (peaceful ? -3 : 3) * Math.max(5, abs);
+    else if (d.hostile) malign = co ? 0 : Math.max(5, abs);
+    else if (co) malign = peaceful ? -3 * Math.max(3, abs) : Math.max(3, abs);
+    else malign = abs;
+    this.adjAlign(malign);
+    if (!peaceful) return;
+    this.msg("You murderer!", "bad");
+    this.changeLuck(-5);
+    // to slay one of the human kind in peace costs the law-abiding their mind's eye as well
+    if (d.human && this.char.align !== "chaotic" && (this.char.race === "human" || this.char.race === "elf")) {
+      if (p.intr.includes("telepathy")) p.intr = p.intr.filter((i) => i !== "telepathy");
+      this.changeLuck(-2);
+    }
+  }
   // NetHack's rnz: a random number around i with a long tail
   rnz(i) {
     let x = i, tmp = 1000 + rn(1000), e = 1;
@@ -3216,78 +3379,182 @@ export class Game {
       case "halluc": p.tmp.halluc = 0; this.msg("Looks like you are back in Kansas."); break;
     }
   }
+  // NetHack's can_pray() and prayer_done().
   pray() {
     const p = this.p, here = !this.has("levitation") && this.altarAt(p.x, p.y);
-    const align = here ? here.align : this.char.align, g = this.godName(align);
+    const mine = this.char.align, align = here ? here.align : mine, cross = align !== mine, g = this.godName(align);
     this.msg(`You begin praying to ${g}.`);
     this.breakConduct("atheist");
     const tr = this.troubles();
+    // how that god sees you: your own as you are, the opposite one as your mirror image
+    const alignment = !cross ? p.alignRec : ALIGN_SIGN[mine] && ALIGN_SIGN[align] === -ALIGN_SIGN[mine] ? -p.alignRec : Math.trunc(p.alignRec / 2);
+    const hell = ["G", "V", "W"].includes(this.branch);
     let type;
-    if (align !== this.char.align) type = -2;
+    if (align === "none") type = -2;
     else if (p.anger) type = -1;
     else if (tr.major.length ? p.prayTimeout > 200 : tr.minor.length ? p.prayTimeout > 100 : p.prayTimeout > 0) type = 0;
-    else if (p.luck < 0) type = 1;
-    else type = 2;
-    if (type === 2) this.msg("You are surrounded by a shimmering light.", "good");
+    else if (this.Luck < 0 || alignment < 0) type = 1;
+    else type = cross ? 2 : 3;
+    // true to your god, you cannot come to harm while you pray
+    if (type === 3 && !hell) this.msg("You are surrounded by a shimmering light.", "good");
+    else p.para = Math.max(p.para, 3);
     this.msg("You finish your prayer.");
-    if (type === -2) { this.waterPrayer(here, false); this.msg(`You feel that ${g} is displeased.`, "bad"); this.changeLuck(-3); p.prayTimeout += 250; p.para = Math.max(p.para, 3); return true; }
-    if (type === 2) { this.waterPrayer(here, true); this.pleased(here, tr); return true; }
-    p.para = Math.max(p.para, 3);
-    if (type === 0) { this.changeLuck(-3); p.anger++; }
-    this.angryGods();
+    // prayed too soon, or to the wrong god over water: the wait grows and your luck sours
+    const kick = () => { p.prayTimeout += 250 * (p.crowned ? 2 : 1); this.changeLuck(-3); this.godsUpset(); };
+    if (type === -2) { this.waterPrayer(here, false); this.msg(`You feel that ${g} is displeased.`, "bad"); this.changeLuck(-3); p.prayTimeout += 250; return true; }
+    if (type === -1) { this.angryGods(); return true; }
+    if (hell) {
+      this.msg(`Since you are in the underworld, ${this.godName()} can't help you.`);
+      if (p.alignRec <= 0 || this.rnl(p.alignRec)) this.angryGods();
+      return true;
+    }
+    if (type === 0) { if (here && cross) this.waterPrayer(here, false); kick(); }
+    else if (type === 1) { if (here && cross) this.waterPrayer(here, false); this.angryGods(); }
+    else if (type === 2) { if (this.waterPrayer(here, false)) kick(); else this.pleased(here, tr, align); }
+    else { if (here) this.waterPrayer(here, true); this.pleased(here, tr, align); }
     return true;
   }
+  // Water on the altar is blessed or cursed by the prayer. True if there was any.
   waterPrayer(altar, bless) {
-    if (!altar) return;
+    if (!altar) return false;
     const pots = this.level.itemsAt(altar.x, altar.y).filter((f) => f.item.def.id === "potion of water");
-    if (!pots.length) return;
+    if (!pots.length) return false;
     for (const f of pots) { f.item.buc = bless ? "b" : "c"; f.item.bucKnown = true; }
     this.msg(`The potion${pots.length > 1 || pots[0].item.qty > 1 ? "s" : ""} on the altar glow${pots.length > 1 || pots[0].item.qty > 1 ? "" : "s"} ${bless ? "light blue" : "black"} for a moment.`, bless ? "good" : "bad");
+    return true;
   }
-  pleased(altar, tr) {
-    const p = this.p, g = this.godName();
-    this.msg(`You feel that ${g} is well-pleased.`, "good");
-    // NetHack: how much gets fixed depends on luck (and the altar)
-    let action = 1 + rn(Math.max(1, p.luck + (altar ? 3 : 2)));
-    if (!altar) action = Math.min(action, 3);
-    const all = [...tr.major, ...tr.minor];
-    if (action >= 1 && tr.major[0]) this.fixTrouble(tr.major[0]);
-    if (action >= 2) for (const t of tr.major.slice(1)) this.fixTrouble(t);
-    if (action >= 3 && tr.minor[0]) this.fixTrouble(tr.minor[0]);
-    if (action >= 4) for (const t of tr.minor.slice(1)) this.fixTrouble(t);
-    if (action >= 5 || (!all.length && action >= 3)) this.patOnHead();
+  // NetHack's pleased(): how much your god does for you depends on your luck and your standing.
+  pleased(altar, tr, align = this.char.align) {
+    const p = this.p, g = this.godName(align);
+    this.msg(`You feel that ${g} is ${p.alignRec >= 14 ? "well-pleased" : p.alignRec >= 4 ? "pleased" : "satisfied"}.`, "good");
+    // not your own god: the altar's god hears you out, and yours takes note
+    if (altar && align !== this.char.align) { this.adjAlign(-1); return; }
+    if (p.alignRec < 2 && !tr.major.length) this.adjAlign(1);
+    let pat = false;
+    const fixAll = (majorOnly) => { for (let n = 0; n < 12; n++) { const now = this.troubles(), t = now.major[0] || (majorOnly ? null : now.minor[0]); if (!t) break; this.fixTrouble(t); } };
+    if (!tr.major.length && !tr.minor.length && p.alignRec >= 14) pat = true;
+    else {
+      let action = 1 + rn(Math.max(1, this.Luck + (altar ? 3 : 2)));
+      if (!altar) action = Math.min(action, 3);
+      if (p.alignRec < 4) action = p.alignRec > 0 || !this.rnl(2) ? 1 : 0;
+      switch (Math.min(action, 5)) {
+        case 5: pat = true; // fall through
+        case 4: fixAll(false); break;
+        case 3: { const t = tr.major[0] || tr.minor[0]; if (t) this.fixTrouble(t); } // fall through
+        case 2: fixAll(true); break;
+        case 1: if (tr.major[0]) this.fixTrouble(tr.major[0]); break;
+      }
+    }
+    if (pat) this.patOnHead();
     p.prayTimeout = this.rnz(350);
+    // the crowned are heard less often
+    if (p.crowned) p.prayTimeout += this.rnz(1000);
     this.emit({ t: "glow", color: 0xfff0a0 });
   }
+  // A boon, the better the luckier you are (NetHack's pat_on_head).
   patOnHead() {
     const p = this.p, g = this.godName(), w = this.gear.weapon;
-    switch (rn(Math.max(1, (p.luck + 6) >> 1))) {
+    const voice = (s) => this.msg(`The voice of ${g} booms out: "${s}"`, "good");
+    let boon = rn(Math.max(1, (this.Luck + 6) >> 1));
+    // the crown is for the pious, once
+    if (boon >= 7 && (p.alignRec < 20 || p.crowned)) boon = 6;
+    switch (boon) {
       case 0: break;
       case 1:
-        if (w && w.buc === "c") { w.buc = "u"; w.bucKnown = true; this.msg(`Your ${this.baseName(w)} softly glows amber.`, "good"); }
-        else if (w && w.buc !== "b") { w.buc = "b"; w.bucKnown = true; this.msg(`Your ${this.baseName(w)} softly glows light blue.`, "good"); }
+        if (w?.def.cat !== "weapon") break;
+        if (w.buc === "c") { w.buc = "u"; w.bucKnown = true; this.msg(`Your ${this.baseName(w)} softly glows amber.`, "good"); }
+        else if (w.buc !== "b") { w.buc = "b"; w.bucKnown = true; this.msg(`Your ${this.baseName(w)} softly glows with a light blue aura.`, "good"); }
+        this.emit({ t: "gear" });
         break;
-      case 2: case 6:
-        this.msg("You feel much better. A golden glow surrounds you.", "good");
-        p.maxhp += 5; p.hp = p.maxhp; for (const [k] of ATTRS) if (p.attr[k] < p.attrMax[k]) p.attr[k] = p.attrMax[k];
+      case 3: this.msg("You hear a divine music...", "good"); // fall through
+      case 2:
+        this.msg("You are surrounded by a golden glow.", "good");
+        p.maxhp += 5; p.hp = p.maxhp;
+        if (p.attr.str < p.attrMax.str) p.attr.str = p.attrMax.str;
         if (p.nutrition < 900) p.nutrition = 900;
+        if (p.luck < 0) p.luck = 0;
+        if (p.blind > 0) { p.blind = 0; this.updateFOV(); }
         break;
-      case 3: this.msg("You hear a divine music...", "good"); break;
-      case 4: case 7: case 8:
+      case 4:
         for (const i of this.inv) if (i.buc === "c") { i.buc = "u"; i.bucKnown = true; }
         this.msg("You are surrounded by a light blue aura.", "good"); this.emit({ t: "gear" }); break;
+      case 5: {
+        const gift = ["telepathy", "speed", "stealth"].find((e) => !p.intr.includes(e));
+        if (gift) p.intr.push(gift);
+        else p.ublessed = p.ublessed ? p.ublessed + 1 : 2 + rn(3);
+        voice(`Thou hast pleased me with thy progress, and thus I grant thee the gift of ${{ telepathy: "Telepathy", speed: "Speed", stealth: "Stealth" }[gift] || "Protection"}! Use it wisely in my name!`);
+        break;
+      }
+      case 7: case 8: this.crown(); break;
       default: {
-        const gift = ["seeinv", "telepathy", "speed", "stealth"].find((e) => !p.intr.includes(e));
-        if (!gift) { this.msg("You have a feeling of hopefulness.", "good"); break; }
-        p.intr.push(gift);
-        this.msg(`"Thou hast pleased me with thy progress, and thus I grant thee the gift of ${{ seeinv: "See Invisible", telepathy: "Telepathy", speed: "Speed", stealth: "Stealth" }[gift]}!"`, "good");
+        // a spellbook you have not learned
+        const books = ITEMS.filter((i) => i.cat === "spellbook" && i.spell && !p.spells?.[i.spell]);
+        if (!books.length) { this.msg("You have a feeling of hopefulness.", "good"); break; }
+        const book = this.makeItem(weighted(books), { buc: "b" }); book.bucKnown = true;
+        this.level.items.push({ x: p.x, y: p.y, item: book });
+        this.msg("A spellbook appears at your feet!", "good");
       }
     }
   }
-  // NetHack's angrygods: the angrier the god (and the worse your luck), the worse it gets
-  angryGods() {
-    const p = this.p, g = this.godName();
-    const maxanger = Math.max(1, Math.min(15, 3 * p.anger + (p.luck > 0 ? -Math.floor(p.luck / 3) : -p.luck)));
+  // NetHack's gcrownu(): your god crowns you. Resistances, a title, a sword, and a skill to learn.
+  crown() {
+    const p = this.p, mine = this.char.align, g = this.godName();
+    const voice = (s) => this.msg(`The voice of ${g} booms out: "${s}"`, "good");
+    for (const i of ["seeinv", "fireres", "coldres", "shockres", "sleepres", "poisonres"]) if (!p.intr.includes(i)) p.intr.push(i);
+    p.crowned = { lawful: 1, neutral: 2, chaotic: 3 }[mine];
+    let w = this.gear.weapon;
+    if (w && w.def.cat !== "weapon") w = null;
+    const made = (n) => this.artifactsMade.has(n), held = (n) => w?.def.name === n;
+    const atFeet = (it, what) => { it.bucKnown = true; this.level.items.push({ x: p.x, y: p.y, item: it }); this.msg(`${what} appears at your feet!`, "good"); p.gifts++; };
+    if (mine === "lawful") voice("I crown thee... The Hand of Elbereth!");
+    else if (mine === "neutral") voice("Thou shalt be my Envoy of Balance!");
+    else voice(`Thou art chosen to ${made("Stormbringer") && !held("Stormbringer") ? "take lives" : "steal souls"} for My Glory!`);
+    // what gets blessed and made keen: the gift, or else the weapon in your hand
+    let target = w, book = false;
+    const fod = ITEM["spellbook of finger of death"];
+    if (this.char.role === "wizard" && fod && !held("Vorpal Blade") && !held("Stormbringer") && !this.inv.some((i) => i.def === fod)) {
+      book = true;
+      atFeet(this.makeItem(fod, { buc: "b" }), "A spellbook");
+      if (!p.spells?.["finger of death"]) target = null;
+    } else if (mine === "lawful") {
+      if (w && w.def.id === "long sword" && !made("Excalibur")) {
+        this.msg("Your sword shines brightly for a moment.", "good");
+        w.def = ITEM["Excalibur"]; this.artifactsMade.add("Excalibur"); p.gifts++;
+      }
+    } else {
+      const name = mine === "neutral" ? "Vorpal Blade" : "Stormbringer";
+      if (held(name)) this.msg(mine === "neutral" ? `Your ${this.baseName(w)} goes snicker-snack!` : "Your black sword hums ominously!", "good");
+      else if (!made(name)) { target = this.makeItem(ITEM[name], { buc: "b", ench: 1 }); atFeet(target, mine === "neutral" ? "A sword" : "A black sword"); }
+    }
+    // the sword's skill is yours to learn, whatever you carry
+    this.unrestrictSkill(this.skillOf({ def: ITEM[mine === "chaotic" ? "broadsword" : "long sword"] }));
+    if (target) {
+      target.buc = "b"; target.bucKnown = true; target.enchKnown = true;
+      if (target.ench < 1) target.ench = 1;
+      this.unrestrictSkill(this.skillOf(target));
+    } else if (!book) this.msg("You feel unworthy.");
+    p.skillSlots = (p.skillSlots || 0) + 1;
+    this.emit({ t: "gear" }); this.emit({ t: "glow", color: 0xffe080 });
+  }
+  unrestrictSkill(name) {
+    if (!name) return;
+    const p = this.p;
+    (p.unrestricted ||= {})[name] = Math.max(1, p.unrestricted?.[name] || 0);
+    p.skills[name] ||= { lvl: 0, use: 0 };
+  }
+  // NetHack's gods_upset(): your own god grows angrier; another god's wrath cools yours a little.
+  godsUpset(align = this.char.align) {
+    const p = this.p;
+    if (align === this.char.align) p.anger++;
+    else if (p.anger) p.anger--;
+    this.angryGods(align);
+  }
+  angryGods(align = this.char.align) {
+    const p = this.p, g = this.godName(align), L = this.Luck;
+    // the protection your god's priests sold you is gone
+    p.ublessed = 0;
+    const own = align === this.char.align, mild = -Math.trunc(L / 3);
+    const maxanger = Math.max(1, Math.min(15, own ? 3 * p.anger + (L > 0 || p.alignRec >= 4 ? mild : -L) : Math.trunc(p.alignRec / 2) + (L > 0 ? mild : -L)));
     const voice = (s) => this.msg(`The voice of ${g} booms out: "${s}"`, "bad");
     switch (rn(maxanger)) {
       case 0: case 1: this.msg(`You feel that ${g} is displeased.`, "bad"); break;
@@ -3311,7 +3578,7 @@ export class Game {
         if (this.has("reflect") || this.has("disintres")) this.msg("You bask in its black glow for a minute...");
         else { this.die(`disintegrated by ${g}`); return; }
     }
-    p.prayTimeout = this.rnz(350);
+    p.prayTimeout = this.rnz(300);
   }
   // NetHack's sacrifice: fresh corpses on an altar
   offer(uid) {
@@ -3327,8 +3594,36 @@ export class Game {
     this.breakConduct("atheist");
     this.emit({ t: "drop", uid });
     this.msg(`Your sacrifice is consumed in a ${A.align === "lawful" ? "flash of light" : A.align === "neutral" ? "cloud of smoke" : "burst of flame"}!`);
-    const value = it.def.corpse.lv + 1, mine = this.char.align, g = this.godName();
+    const mon = it.def.corpse, mine = this.char.align, g = this.godName(), other = this.godName(A.align);
+    let value = mon.lv + 1;
+    // a unicorn on the altar is the gravest gift of all (NetHack's dosacrifice)
+    if (mon.unicorn) {
+      const ua = Math.sign(mon.al || 0);
+      if (ua === ALIGN_SIGN[A.align]) { this.msg(`Such an action is an insult to ${ua < 0 ? "chaos" : ua ? "law" : "balance"}!`, "bad"); this.changeAttr("wis", -1); value = -5; }
+      else if (A.align === mine) { this.msg(p.alignRec < this.alignLimit() ? `You feel appropriately ${mine}.` : "You feel you are thoroughly on the right path.", "good"); this.adjAlign(5); value += 3; }
+      else if (ua === ALIGN_SIGN[mine]) { p.alignRec = -1; value = 1; }
+      else value += 3;
+    }
+    if (value < 0) { this.godsUpset(A.align); return true; }
     if (A.align !== mine) {
+      // strayed, at another god's altar: that god takes you in, once
+      if (p.alignRec < 0) {
+        if (!p.converted) {
+          this.msg(`You have a strong feeling that ${g} is angry...`, "bad");
+          this.msg(`${other} accepts your allegiance.`);
+          this.char.align = A.align; p.converted = true; p.alignRec = 0; p.ublessed = 0;
+          this.changeLuck(-3); p.prayTimeout += 300;
+          this.msg("You have a sudden sense of a new direction.");
+        } else {
+          p.anger += 3; this.adjAlign(-5);
+          this.msg(`${other} rejects your sacrifice!`, "bad");
+          this.msg(`The voice of ${other} booms out: "Suffer, infidel!"`, "bad");
+          this.changeLuck(-5); this.changeAttr("wis", -2);
+          this.angryGods();
+        }
+        return true;
+      }
+      this.msg(`You sense a conflict between ${g} and ${other}.`);
       if (rn(8 + p.lvl) > 5) {
         this.msg(`You feel the power of ${g} increase.`, "good"); this.changeLuck(1);
         A.align = mine; this.msg(`The altar glows ${mine === "lawful" ? "white" : mine === "neutral" ? "gray" : "black"}.`); this.emit({ t: "map" });
@@ -3336,13 +3631,22 @@ export class Game {
       return true;
     }
     if (p.anger) {
+      const was = p.anger;
       p.anger = Math.max(0, p.anger - Math.floor((value * (mine === "chaotic" ? 2 : 3)) / 24));
-      this.msg(p.anger ? "You have a hopeful feeling." : "You have a feeling of reconciliation.", "good");
+      if (p.anger === was) this.msg("You have a feeling of inadequacy.");
+      else if (p.anger) { this.msg(`${g} seems slightly mollified.`); if (p.luck < 0) this.changeLuck(1); }
+      else { this.msg(`${g} seems mollified.`, "good"); if (p.luck < 0) p.luck = 0; }
       return true;
     }
+    // strayed, but at your own altar: the gift is counted against your sins
+    if (p.alignRec < 0) { this.adjAlign(Math.min(value, 24, -p.alignRec)); this.msg("You feel partially absolved.", "good"); return true; }
     if (p.prayTimeout > 0) {
+      const was = p.prayTimeout;
       p.prayTimeout = Math.max(0, p.prayTimeout - Math.floor((value * (mine === "chaotic" ? 500 : 300)) / 24));
-      this.msg(p.prayTimeout > 0 ? "You have a hopeful feeling." : "You have a feeling of reconciliation.", "good");
+      if (p.prayTimeout !== was) {
+        if (p.prayTimeout > 0) { this.msg("You have a hopeful feeling."); if (p.luck < 0) this.changeLuck(1); }
+        else { this.msg("You have a feeling of reconciliation.", "good"); if (p.luck < 0) p.luck = 0; }
+      }
       return true;
     }
     // a gift: an artifact weapon, rarer for each one already given
@@ -3352,13 +3656,15 @@ export class Game {
         const a = this.makeItem(ITEM[pick(left).name], { buc: "b" }); a.bucKnown = true;
         L.items.push({ x: p.x, y: p.y, item: a });
         this.msg("An object appears at your feet!", "good"); this.emit({ t: "glow", color: 0xffe080 });
+        this.msg(`The voice of ${g} booms out: "Use my gift wisely!"`, "good");
         p.gifts++; p.prayTimeout = this.rnz(300 + 50 * this.artifactsMade.size);
         return true;
       }
     }
     const before = p.luck;
     this.changeLuck(Math.floor((value * 10) / 48));
-    if (p.luck !== before) this.msg(before < 0 ? "You think something brushed your foot." : "You glimpse a four-leaf clover at your feet.", "good");
+    if (p.luck < 0) p.luck = 0;
+    if (p.luck !== before) this.msg(p.blind > 0 ? "You think something brushed your foot." : "You glimpse a four-leaf clover at your feet.", "good");
     else this.msg("You have a feeling of hopefulness.");
     return true;
   }
@@ -3378,9 +3684,9 @@ export class Game {
   // NetHack's dig_up_grave(): a corpse, an angry owner, a mummy, or nothing at all.
   digUpGrave(g) {
     const L = this.level, p = this.p;
-    if (this.char.role === "archeologist") { this.msg("You feel like a despicable grave-robber!", "bad"); this.changeLuck(-1); }
-    else if (this.char.role === "samurai") { this.msg("You disturb the honorable dead!", "bad"); this.changeLuck(-1); }
-    else if (this.char.align === "lawful") this.msg("You have violated the sanctity of this grave!", "bad");
+    if (this.char.role === "archeologist") { this.msg("You feel like a despicable grave-robber!", "bad"); this.adjAlign(-3); }
+    else if (this.char.role === "samurai") { this.msg("You disturb the honorable dead!", "bad"); this.adjAlign(-1); }
+    else if (this.char.align === "lawful" && p.alignRec > -10) { this.msg("You have violated the sanctity of this grave!", "bad"); this.adjAlign(-1); }
     const risen = (cls) => {
       const max = Math.max(1, Math.floor((this.depth + p.lvl) / 2)) + 2;
       const pool = MONSTERS.filter((m) => m.cls === "undead" && m.n.endsWith(cls) && !this.genocided.has(m.n) && Game.difficulty(m) <= max);
@@ -3550,7 +3856,7 @@ export class Game {
     if (!f) return false;
     if (this.has("levitation")) { this.msg("You are floating high above the fountain."); return false; }
     const fate = rnd(30);
-    if (f.magic && fate >= 10) {
+    if (f.magic && p.luck >= 0 && fate >= 10) {
       // restore ability, then gain one point in a random attribute
       this.msg("Wow!  This makes you feel great!", "good");
       for (const [k] of ATTRS) if (p.attr[k] < p.attrMax[k]) p.attr[k] = p.attrMax[k];
@@ -3561,7 +3867,7 @@ export class Game {
     }
     if (fate < 10) { this.msg("The cool draught refreshes you."); p.nutrition += rnd(10); }
     else switch (fate) {
-      case 19: this.msg("You feel self-knowledgeable...", "good"); this.emit({ t: "journal" }); break;
+      case 19: this.msg("You feel self-knowledgeable...", "good"); this.enlighten(); break;
       case 20: this.msg("The water is foul!  You gag and vomit.", "bad"); p.nutrition = Math.max(0, p.nutrition - (11 + rn(20)) - 20); break;
       case 21:
         if (this.has("poisonres")) { this.msg("Perhaps it is runoff from the nearby orange farm."); this.hurtPlayer(rnd(4), "an unrefrigerated sip of juice"); }
@@ -3672,7 +3978,7 @@ export class Game {
     const artOn = this.artifactApplies(w, m), art = artOn ? w.def.art : null;
     const off = this.twoWeapon() ? this.gear.shield : null;
     const [skHit, skDmg] = off ? this.twoWeaponBonus(w) : this.weaponBonus(w), [rideHit, rideDmg] = this.rideBonus();
-    const tmp = 3 + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0) + (art?.hit ? rnd(art.hit) : 0)
+    const tmp = 3 + this.Luck + this.ringBonus("accuracy") + this.hitBonus() + m.def.ac + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0) + (art?.hit ? rnd(art.hit) : 0)
       + skHit + rideHit + this.burdenHit() + (p.trapped ? -3 : 0);
     this.attacked?.();
     if (m.mimic) {
@@ -3776,8 +4082,7 @@ export class Game {
     this.emit({ t: "die", who: m.uid, n: m.def.n });
     const lv = m.def.lv;
     this.gainXp(1 + lv * lv + 4 * lv + (m.def.sp > 12 ? 5 : 0));
-    // killing one who meant you no harm costs you your luck
-    if (m.wasPeaceful && !m.shk) { this.msg("You murderer!", "bad"); this.changeLuck(-5); }
+    this.judgeKill(m);
     this.dropCorpse(m);
     if (m.shk) this.shopkeeperDied(m);
     if (m.carries) { L.items.push({ x: m.x, y: m.y, item: m.carries }); this.msg("Something glitters where it fell...", "gold"); }
@@ -3972,7 +4277,11 @@ export class Game {
 
   // A peaceful monster is attacked and turns on you.
   provoke(m) {
-    if (m.tame) { m.tame = false; m.peaceful = false; m.aware = true; this.msg(`Your ${m.def.n} turns on you!`, "bad"); return; }
+    if (m.tame) { m.tame = false; m.wasTame = true; m.peaceful = false; m.aware = true; this.msg(`Your ${m.def.n} turns on you!`, "bad"); return; }
+    // NetHack's setmangry(): to strike the peaceful is a small sin, your own priest a great one
+    if (m.priest) this.adjAlign(this.level.temple?.align === this.char.align ? -5 : 2);
+    else this.adjAlign(-1);
+    if (this.char.role === "samurai" && this.p.alignRec > -10) { this.msg("You dishonorably attack the innocent!", "bad"); this.adjAlign(-1); }
     m.peaceful = false; m.aware = true; m.wasPeaceful = true; m.stay = false; m.asleep = false;
     if (m.shk) this.angerShopkeeper(m);
     else this.msg(`You anger the ${m.def.n}!`, "bad");
@@ -4206,10 +4515,12 @@ export class Game {
     this.regenEnergy?.(load);
     // statuses
     if (p.prayTimeout > 0) p.prayTimeout--;
-    if (p.luck && this.turn % (p.anger ? 300 : 600) === 0) {
+    // luck drifts back to where the moon and the calendar put it, unless a luckstone holds it
+    const base = this.baseLuck();
+    if (p.luck !== base && this.turn % (p.anger || this.hasCrown?.() ? 300 : 600) === 0) {
       const stone = this.inv.find((i) => i.def.id === "luckstone"), keep = stone ? (stone.buc === "b" ? 1 : stone.buc === "c" ? -1 : 0) : null;
-      if (p.luck > 0 && (keep === null || keep < 0)) p.luck--;
-      else if (p.luck < 0 && (keep === null || keep > 0)) p.luck++;
+      if (p.luck > base && (keep === null || keep < 0)) p.luck--;
+      else if (p.luck < base && (keep === null || keep > 0)) p.luck++;
     }
     for (const l of this.inv) if (l.lit && l.fuel > 0 && --l.fuel === 0) { l.lit = false; this.msg(l.def.id === "brass lantern" ? "Your lantern has run out of power." : "Your lamp has run out of oil."); this.updateFOV(); }
     if (p.face && p.face.def.id !== "lenses") p.blind = Math.max(p.blind, 2);

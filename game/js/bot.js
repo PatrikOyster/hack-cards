@@ -58,7 +58,7 @@ export class Bot {
     const tooHeavy = (item) => !item.def.container && !item.def.corpse && game.burdenAt(game.invWeight() + game.itemWeight(item)) > game.burden();
     for (const name of Object.keys(p.skills || {})) if (game.canEnhance(name)) game.enhance(name);
     // NetHack players pray when their HP is very low (and the god has had time to calm down)
-    if ((p.hp < 6 || p.hp * 7 < p.maxhp) && p.prayTimeout < 100 && !p.anger && p.luck >= 0) return { kind: "pray" };
+    if ((p.hp < 6 || p.hp * 7 < p.maxhp) && p.prayTimeout < 100 && !p.anger && game.Luck >= 0 && p.alignRec >= 0) return { kind: "pray" };
     const horn = inv.find((i) => i.def.id === "unicorn horn" && i.buc !== "c");
     if (horn && (p.conf > 0 || p.stun > 0 || (p.blind > 0 && !p.face))) return { kind: "use", uid: horn.uid };
     if (game.fountainAt(p.x, p.y) && !visible.length && p.hp > p.maxhp / 2 && !game.has("levitation") && this.drankAt !== game.turn - 1 && Math.random() < 0.5) { this.drankAt = game.turn; return { kind: "quaffFountain" }; }

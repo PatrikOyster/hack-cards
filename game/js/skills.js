@@ -76,7 +76,8 @@ export function installSkills(Game) {
     },
     // The skill a thing trains: arrows and bolts go by their launcher.
     skillOf(it) { return it?.def.sk || null; },
-    skillMax(name) { return (SKILL_MAX[this.char.role] || {})[name] || 0; },
+    // what your role allows, and what a crowning has opened to you
+    skillMax(name) { return Math.max((SKILL_MAX[this.char.role] || {})[name] || 0, this.p.unrestricted?.[name] || 0); },
     // -1 restricted, 0 Unskilled, 1 Basic, 2 Skilled, 3 Expert, ...
     skillLevel(name) { const s = this.p.skills?.[name]; return s ? s.lvl : -1; },
     skillCost(name, lvl) { return NON_WEAPON.has(name) ? Math.floor((lvl + 1) / 2) : lvl; },

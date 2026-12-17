@@ -698,8 +698,10 @@ export function installRealm(Game) {
         this.msg("A hollow laugh lingers where he stood. This is not the last of the Hollow King.", "bad");
       }
       if (fx.rider) { (L.revive ||= []).push({ n: m.def.n, x: m.x, y: m.y, at: this.turn + 12 + rn(10) }); this.msg(`The ${m.def.n} falls. It will not stay fallen for long.`, "hint"); }
-      if (m.nemesis) { this.quest.done = true; this.msg(`The ${m.def.n} is dead. Take the Silver Bell: you will need it at the bottom of the world.`, "good"); }
-      if (m.leader) { this.msg("You have killed your own elder. Your god turns away from you.", "bad"); this.changeLuck(-10); this.p.anger = (this.p.anger || 0) + 5; }
+      // NetHack's xkilled(): the nemesis is a deed well done, the elder and the guards of home are not
+      if (m.nemesis) { this.quest.done = true; this.adjAlign(Math.floor(this.alignLimit() / 4)); this.msg(`The ${m.def.n} is dead. Take the Silver Bell: you will need it at the bottom of the world.`, "good"); }
+      if (m.leader) { this.msg("You have killed your own elder. Your god turns away from you.", "bad"); this.adjAlign(-(this.p.alignRec + Math.floor(this.alignLimit() / 2))); this.changeLuck(-10); this.p.anger = (this.p.anger || 0) + 5; }
+      if (this.branch === "Q" && m.def.n === this.questInfo().guard && !m.leader) { this.adjAlign(-Math.floor(this.alignLimit() / 8)); this.msg("That was probably a bad idea...", "bad"); }
       if (fx.gaze === "stone") this.msg("The way down lies open in her hall.", "good");
     },
     // Once a turn.
@@ -752,7 +754,9 @@ export function installRealm(Game) {
       if (m.leader) {
         if (this.quest.done) say(this.inv.some((i) => i.def.id === "silver bell") ? "You have done it. Keep the Bell: it opens the last door, far below the Castle." : "It is done, and we are free. Do not leave the Bell lying there: you will need it.", "good");
         else if (this.quest.allowed) say(`Go, then. The ${q.nemesis} holds ${q.goal}, four levels down. Bring back what was taken.`);
+        else if (p.converted) say("You have turned from the faith you were raised in. There is no place for you here, and no errand.", "bad");
         else if (p.lvl < 14) say(`You have come home too soon. You are not yet strong enough to face the ${q.nemesis}. Come back when you have grown (level 14; you are level ${p.lvl}).`);
+        else if (p.alignRec < 20) say(`You are strong enough, but you have not kept faith with ${this.godName()} as you should. Purify yourself: fight your god's enemies, harm none who mean you no harm, and come back when you are pious.`);
         else { this.quest.allowed = true; say(`You are ready. The ${q.nemesis} has taken ${q.goal} and the Silver Bell with it. The stairs are open to you: go, and come back alive.`, "good"); }
         return true;
       }
