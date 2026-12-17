@@ -2558,8 +2558,17 @@ export class Game {
       hit = tmp > rnd(20);
       m.aware = true; m.asleep = false;
     }
+    // from inside it nothing can miss, and what you throw stays in there (thitmonst, mpickobj)
+    const inside = target && p.engulfed === target.uid ? target : null;
+    if (inside) hit = true;
     this.emit({ t: "throw", uid: it.uid, item: it, from: [p.x, p.y], path, hit, shatter: potion, fired, target: !!target });
     if (potion) { this.shatter(it, end, hit ? target : null); return true; }
+    if (inside && d.cat !== "weapon") {
+      this.msg(`${cap(this.itemName(it, true))} vanishes into the ${inside.def.n}'s ${this.swallows(inside) ? "entrails" : "currents"}.`);
+      (inside.inv ||= []).push(it);
+      this.emit({ t: "drop", uid: it.uid });
+      return { fired, target, dir: [dx, dy] };
+    }
     if (target && hit) {
       const m = target;
       let dmg;
@@ -2574,6 +2583,11 @@ export class Game {
     } else if (target) {
       this.msg(`The ${this.baseName(it)} misses the ${target.def.n}.`);
       this.emit({ t: "miss", who: target.uid });
+    }
+    if (inside && inside.hp > 0 && p.engulfed === inside.uid) {
+      (inside.inv ||= []).push(it);
+      this.emit({ t: "drop", uid: it.uid });
+      return { fired, target, dir: [dx, dy] };
     }
     // glass breaks where it lands, and a broken mirror is bad luck
     if (d.id === "mirror") {
@@ -2970,7 +2984,7 @@ export class Game {
       return;
     }
     const [x, y] = this.level.randomFloor((x2, y2) => !this.occupied(x2, y2));
-    this.p.x = x; this.p.y = y; this.p.held = null;
+    this.unswallow(); this.p.x = x; this.p.y = y; this.p.held = null;
     this.emit({ t: "teleport", who: "P" });
     this.msg("You feel a wrenching sensation.");
     this.arrive();
@@ -2983,7 +2997,7 @@ export class Game {
     if (L.noTele) { this.msg("A mysterious force prevents you from teleporting!"); return; }
     if (at && (!L.open(at[0], at[1]) || L.closedDoor(at[0], at[1]) || (this.occupied(at[0], at[1]) && !(at[0] === p.x && at[1] === p.y)))) { this.msg("Sorry...", "bad"); at = null; }
     const [x, y] = at || L.randomFloor((x2, y2) => !this.occupied(x2, y2));
-    p.x = x; p.y = y; p.held = null;
+    this.unswallow(); p.x = x; p.y = y; p.held = null;
     this.emit({ t: "teleport", who: "P" });
     this.msg("You feel a wrenching sensation.");
     this.updateFOV();
@@ -4425,8 +4439,9 @@ export class Game {
     if (p.engulfed) {
       // you are inside one of them: it works on you, and the rest cannot get at you
       const e = this.engulfer();
-      if (e === m) { this.gulpTurn(m); return; }
-      if (e && !m.tame && !m.peaceful) { if (d.sp && rand() < 0.5) this.stepMonster(m, () => rand()); return; }
+      if (e === m) { this.carry(m); if (p.engulfed === m.uid && m.hp > 0) this.gulpTurn(m); return; }
+      // m_move(): the others cannot get at you, and stand where they are unless they flee
+      if (e && !m.tame && !m.peaceful) { if (d.sp && m.flee > 0) { m.flee--; this.stepMonster(m, (nx, ny) => this.awayScore(distMap, nx, ny)); } return; }
     }
     if (m.trappedT > 0) { m.trappedT--; if (cheb(m.x, m.y, this.p.x, this.p.y) === 1 && m.def.at[0]) this.monsterHits(m); return; }
     if (m.conf > 0) { m.conf--; if (rand() < 0.6) { this.stepMonster(m, () => rand()); return; } }
@@ -4541,11 +4556,28 @@ export class Game {
 
   // Breath weapons and spells along a line, aimed at where it thinks you are.
   monsterBreathes(m, ax, ay) {
-    const L = this.level, d = m.def, fx = this.mfx(m);
-    if (!(fx.breath || fx.caster) || !L.lit[L.idx(m.x, m.y)] || m.blindT > 0) return false;
+    const L = this.level, d = m.def, fx = this.mfx(m), p = this.p;
+    if (!(fx.breath || fx.caster || fx.spit) || !L.lit[L.idx(m.x, m.y)] || m.blindT > 0) return false;
     const ldx = ax - m.x, ldy = ay - m.y, far = Math.max(Math.abs(ldx), Math.abs(ldy));
-    if (!(ldx === 0 || ldy === 0 || Math.abs(ldx) === Math.abs(ldy)) || far > 7 || far <= 1 || rand() >= 0.35) return false;
+    if (!(ldx === 0 || ldy === 0 || Math.abs(ldx) === Math.abs(ldy)) || far > 7 || far <= 1) return false;
     const dir = [Math.sign(ldx), Math.sign(ldy)];
+    // spitmu(): a splash of venom, the likelier the farther off you are (1 in 8 - distance)
+    if (fx.spit && ax === p.x && ay === p.y && this.clearLine(m.x, m.y, p.x, p.y) && !rn(8 - far)) {
+      m.faced = dir;
+      if (this.sees(m.x, m.y)) this.msg(`The ${d.n} spits venom!`, "bad");
+      const path = []; for (let i = 1; i <= far; i++) path.push([m.x + dir[0] * i, m.y + dir[1] * i]);
+      this.emit({ t: "zap", kind: fx.spit === "acid" ? "acid" : "poison", path });
+      const acid = fx.spit === "acid", tlev = acid ? Math.max(-4, 3 - far) + 8 : 8;
+      if (this.ac() + tlev <= rnd(20)) { this.msg("You are almost hit by a splash of venom."); return true; }
+      this.msg("You are hit by a splash of venom!", "bad");
+      if (acid) {
+        if (this.has("acidres")) this.msg("It doesn't seem to hurt you.");
+        else { this.msg("It burns!", "bad"); this.hurtPlayer(rnd(6), `a splash of venom spat by ${/^[A-Z]/.test(d.n) ? "" : "a "}${d.n}`); }
+      } else if (!p.blind) { this.msg("The venom blinds you.", "bad"); p.blind = Math.max(p.blind, rnd(25)); this.updateFOV(); }
+      else this.msg("Your eyes sting.");
+      return true;
+    }
+    if (!(fx.breath || fx.caster) || rand() >= 0.35) return false;
     m.faced = dir;
     const kind = fx.breath || "magic";
     this.msg(fx.breath ? `The ${d.n} breathes ${{ lightning: "lightning", disint: "a disintegration blast", magic: "magic missiles", acid: "acid", poison: "poison gas" }[kind] || kind}!` : `The ${d.n} casts a spell!`, "bad");

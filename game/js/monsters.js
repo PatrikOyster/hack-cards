@@ -280,9 +280,9 @@ export const MONSTER_LIST = [
   { n: "golden naga hatchling", b: "snake", c: 0xe0c030, s: 0.55, lv: 3, sp: 10, ac: 6, at: [1, 4] },
   { n: "guardian naga hatchling", b: "snake", c: 0x30a040, s: 0.55, lv: 3, sp: 10, ac: 6, at: [1, 4] },
   { n: "red naga", b: "snake", c: 0xd03020, s: 1.0, lv: 6, sp: 12, ac: 4, at: [2, 4], fx: { breath: "fire" }, corpse: { gift: ["fireres", 0.2] } },
-  { n: "black naga", b: "snake", c: 0x26262e, s: 1.0, lv: 7, sp: 10, ac: 2, at: [2, 6], fx: { el: "acid" }, corpse: { acid: true } },
+  { n: "black naga", b: "snake", c: 0x26262e, s: 1.0, lv: 7, sp: 10, ac: 2, at: [2, 6], fx: { el: "acid", spit: "acid" }, corpse: { acid: true } },
   { n: "golden naga", b: "snake", c: 0xf0d030, s: 1.05, lv: 8, sp: 14, ac: 2, at: [2, 6], fx: { caster: true } },
-  { n: "guardian naga", b: "snake", c: 0x40c040, s: 1.1, lv: 9, sp: 16, ac: 0, at: [1, 6], fx: { para: true, poison: true, sticky: true }, corpse: { poison: true } },
+  { n: "guardian naga", b: "snake", c: 0x40c040, s: 1.1, lv: 9, sp: 16, ac: 0, at: [1, 6], fx: { para: true, poison: true, sticky: true, spit: "blind" }, corpse: { poison: true } },
 
   // ---- ogres ----
   { cls: "ogre", n: "ogre", b: "humanoid", c: 0x8a7a4a, s: 1.15, lv: 5, sp: 10, ac: 5, at: [2, 5], fx: { weapon: true, tusks: true }, drops: { items: [["morning star", 0.35], ["mace", 0.25]], gold: [4, 30] } },
@@ -308,7 +308,7 @@ export const MONSTER_LIST = [
   { n: "snake", b: "snake", c: 0x8a6a3a, s: 0.7, lv: 4, sp: 15, ac: 3, at: [1, 6], fx: { poison: true }, corpse: { poison: true, gift: ["poisonres", 0.3] } },
   { n: "python", b: "snake", c: 0xa030a0, s: 1.0, lv: 6, sp: 3, ac: 5, at: [2, 4], fx: { sticky: true } },
   { n: "pit viper", b: "snake", c: 0x3050d0, s: 0.65, lv: 6, sp: 15, ac: 2, at: [1, 4], fx: { poison: true }, corpse: { poison: true, gift: ["poisonres", 0.4] } },
-  { n: "cobra", b: "snake", c: 0x2a4a9a, s: 0.8, lv: 6, sp: 18, ac: 2, at: [2, 4], fx: { poison: true, hood: true, blind: true }, corpse: { poison: true, gift: ["poisonres", 0.4] } },
+  { n: "cobra", b: "snake", c: 0x2a4a9a, s: 0.8, lv: 6, sp: 18, ac: 2, at: [2, 4], fx: { poison: true, hood: true, spit: "blind" }, corpse: { poison: true, gift: ["poisonres", 0.4] } },
 
   // ---- trolls ----
   { cls: "troll", n: "troll", b: "humanoid", c: 0x4a7a3a, s: 1.2, lv: 7, sp: 12, ac: 4, at: [2, 8], fx: { regen: true, ears: true }, drops: { items: [["two-handed sword", 0.15], ["food ration", 0.3]], gold: [3, 30], goldP: 0.5 } },
@@ -430,6 +430,8 @@ export const MONSTER_LIST = [
   { n: "Gold Baron", b: "humanoid", c: 0xe0b040, s: 1.1, lv: 14, sp: 15, ac: 0, at: [4, 10], nogen: true, fx: { unique: true, weapon: true, crown: true, cape: 0x8a6a10 }, drops: { gold: [400, 900] } },
   { cls: "undead", n: "Impaler", b: "humanoid", c: 0xe8e0f0, s: 1.05, lv: 15, sp: 18, ac: -3, at: [2, 10], nogen: true, fx: { unique: true, weapon: true, cape: 0x4a0010, drain: true, regen: true, undead: true, fly: true }, corpse: { none: true } },
   { cls: "demon", n: "demon prince Orcus", b: "humanoid", c: 0x7a2a2a, s: 1.5, lv: 17, sp: 9, ac: -6, at: [3, 6], nogen: true, fx: { unique: true, weapon: true, caster: true, horns: true, wings: true, tail: true, fly: true, poison: true, nocorpse: true }, corpse: { none: true } },
+  // Juiblex, the Faceless Lord: he engulfs with disease (AT_ENGL AD_DISE 4d10) and spits acid 3d6
+  { cls: "demon", n: "slime lord Juiblex", b: "blob", c: 0x50f040, s: 1.5, lv: 16, sp: 3, ac: -7, at: [4, 10], nogen: true, fx: { unique: true, engulf: "disease", gulp: [4, 10], spit: "acid", spitDmg: [3, 6], fly: true, swim: true, seeinv: true, poison: true, nocorpse: true }, corpse: { none: true } },
   { cls: "demon", n: "fly lord Baalzebub", b: "humanoid", c: 0x5a7a2a, s: 1.4, lv: 19, sp: 9, ac: -5, at: [2, 6], nogen: true, fx: { unique: true, caster: true, horns: true, wings: true, fly: true, poison: true, gaze: "stun", nocorpse: true }, corpse: { none: true } },
   { cls: "demon", n: "archdevil Asmodeus", b: "humanoid", c: 0xb02030, s: 1.5, lv: 20, sp: 12, ac: -7, at: [4, 4], nogen: true, fx: { unique: true, weapon: true, caster: true, breath: "cold", el: "cold", horns: true, tail: true, nocorpse: true }, corpse: { none: true } },
   { n: "high priest", b: "humanoid", c: 0xf0f0f0, s: 1.0, lv: 16, sp: 15, ac: 7, at: [4, 10], nogen: true, fx: { unique: true, weapon: true, caster: true, cape: 0xf0e8d0 } },
@@ -465,7 +467,7 @@ for (const q of Object.values(QUESTS)) {
 const SEE_INVIS = ["mind flayer", "master mind flayer", "black light", "Aleax", "Angel", "ki-rin", "Archon", "stalker", "sasquatch",
   "woodland-elf", "green-elf", "grey-elf", "elf-lord", "Elvenking", "shade", "marilith", "ice devil", "pit fiend", "balrog",
   "Juiblex", "Yeenoghu", "Orcus", "Geryon", "Dispater", "Baalzebub", "Asmodeus", "Demogorgon",
-  "demon prince Orcus", "fly lord Baalzebub", "archdevil Asmodeus", "high priest", "Gold Baron",
+  "demon prince Orcus", "fly lord Baalzebub", "archdevil Asmodeus", "slime lord Juiblex", "high priest", "Gold Baron",
   "Rider of Death", "Rider of Pestilence", "Rider of Famine"];
 for (const m of MONSTER_LIST) {
   const adultDragon = m.cls === "dragon" && !/^baby /.test(m.n);
@@ -491,7 +493,7 @@ const AL = {
   soldier: -2, sergeant: -3, lieutenant: -4, captain: -5, watchman: -2, "watch captain": -4, "gorgon Medusa": -15,
   manes: -7, homunculus: -7, imp: -7, lemure: -7, quasit: -7, tengu: 7, djinni: 0, "horned devil": 11, succubus: -9, incubus: -9, erinys: 10, marilith: -12,
   "water demon": -7, "barbed devil": 8, vrock: -9, hezrou: -10, "bone devil": -9, "ice devil": -12, nalfeshnee: -11, "pit fiend": -13, sandestin: -5, balrog: -14,
-  "demon prince Orcus": -20, "fly lord Baalzebub": 20, "archdevil Asmodeus": 20,
+  "demon prince Orcus": -20, "fly lord Baalzebub": 20, "archdevil Asmodeus": 20, "slime lord Juiblex": -15,
   goblin: -3, hobgoblin: -4, orc: -3, "hill orc": -4, "mordor orc": -5, "uruk-hai": -3, "orc shaman": -5, "orc-captain": -5,
   "red naga": -4, "black naga": 4, "golden naga": 5, "guardian naga": 7,
   "gray dragon": 4, "silver dragon": 4, "red dragon": -4, "white dragon": -5, "orange dragon": 5, "black dragon": -6, "blue dragon": -7, "green dragon": 6, "yellow dragon": 7,

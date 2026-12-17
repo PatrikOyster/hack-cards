@@ -222,6 +222,43 @@ BUILDERS.valley = (L) => {
   }
 };
 
+// Juiblex's swamp: a dark cave half under water, the way down in the west and the way up in
+// the east, and the slime lord on his island in the middle (NetHack's "juiblex" level).
+BUILDERS.swamp = (L) => {
+  for (let attempt = 0; attempt < 300; attempt++) {
+    clearAll(L); carveCave(L); L.marks = {}; joinCave(L);
+    const cave = sealOff(L);
+    if (cave.length < 300) continue;
+    // pools: a pond wherever the dice say, spreading a few squares
+    for (let i = 0, n = Math.floor(cave.length / 16); i < n; i++) {
+      let k = cave[rn(cave.length)];
+      for (let j = 0, m = 3 + rn(7); j < m; j++) {
+        L.tiles[k] = WATER;
+        const nk = k + [1, -1, L.w, -L.w][rn(4)];
+        if (L.tiles[nk] === FLOOR || L.tiles[nk] === WATER) k = nk;
+      }
+    }
+    finishRooms(L, { lit: false });
+    const all = cave.filter((k) => L.tiles[k] === FLOOR);
+    if (all.length < 170) continue;
+    // the dry land you can walk: from the east end, as far west as it goes
+    all.sort((a, b) => (a % L.w) - (b % L.w));
+    const up = all[all.length - 1 - rn(Math.min(14, all.length))];
+    const d = L.distances(up % L.w, (up / L.w) | 0);
+    const floor = all.filter((k) => d[k] >= 0);
+    if (floor.length < 140) continue;
+    const dn = floor[rn(Math.min(10, floor.length))];
+    const cx = L.w >> 1, cy = L.h >> 1;
+    const mid = floor.slice().sort((a, b) => Math.hypot((a % L.w) - cx, ((a / L.w) | 0) - cy) - Math.hypot((b % L.w) - cx, ((b / L.w) | 0) - cy))[0];
+    if (up === dn || mid === up || mid === dn || (up % L.w) - (dn % L.w) < 30) continue;
+    L.marks.j = [[mid % L.w, (mid / L.w) | 0]];
+    L.upstairs = [up % L.w, (up / L.w) | 0]; L.start = [...L.upstairs]; L.stairs = [dn % L.w, (dn / L.w) | 0];
+    L.tiles[up] = UPSTAIRS; L.tiles[dn] = STAIRS;
+    return;
+  }
+  BUILDERS.maze(L);
+};
+
 // ---------------------------------------------------------------- mazes ----
 const mazeLevel = (L, pictures = []) => {
   clearAll(L); carveMaze(L);

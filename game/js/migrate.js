@@ -11,7 +11,7 @@ export function installMigrate(Game) {
   Object.assign(Game.prototype, {
     plans(m) { return !this.mindless(m) && !NO_PLAN.includes(m.def.b); },
     // may it leave the level at all (isshk, isgd, ispriest and the ones the story needs stay)
-    mayLeave(m) { return !m.shk && !m.priest && !m.tame && !m.watch && !m.stay && !m.def.fx?.unique && !m.def.nogen && m.def.sp > 0 && !this.level.puzzle; },
+    mayLeave(m) { return this.p.engulfed !== m.uid && !m.shk && !m.priest && !m.tame && !m.watch && !m.stay && !m.def.fx?.unique && !m.def.nogen && m.def.sp > 0 && !this.level.puzzle; },
     // where the stairs under a square lead (null: nowhere a monster goes)
     wayAt(x, y) {
       const L = this.level, t = L.tile(x, y);

@@ -171,6 +171,27 @@ const FILLS = {
     if (rn(3) === 0) this.placeBox(...deadEnd(this));
     trapsHere(this, 7);
   },
+  // Juiblex's swamp: slimes, puddings, jellies and fungi around their lord; lemures by the way in.
+  swamp(L) {
+    L.noTele = true;
+    const j = L.marks.j?.[0];
+    if (!j) { FILLS.maze.call(this, L); return; }
+    put(this, "slime lord Juiblex", j, { asleep: true });
+    const ooze = ["blue jelly", "spotted jelly", "ochre jelly", "acid blob", "quivering blob", "gray ooze", "brown pudding", "black pudding", "green slime", "lichen", "green mold", "violet fungus", "brown mold", "yellow mold"];
+    const near = (x, y) => cheb(x, y, ...j) <= 3;
+    for (let i = 0; i < 8; i++) put(this, pick(ooze), spot(this, near) || spot(this), { asleep: rn(2) > 0 });
+    for (let i = 0; i < 14; i++) put(this, pick(ooze), spot(this), { asleep: rn(3) > 0 });
+    for (let i = 0; i < 3; i++) put(this, "lemure", spot(this, (x, y) => cheb(x, y, ...L.start) < 9));
+    for (let i = 0; i < 2; i++) put(this, "giant mimic", spot(this), { asleep: true });
+    // things of the water
+    const pools = []; for (let k = 0; k < L.tiles.length; k++) if (L.tiles[k] === WATER) pools.push([k % L.w, (k / L.w) | 0]);
+    for (let i = 0; i < 2 && pools.length; i++) { const at = pick(pools); if (!this.occupied(...at)) put(this, "jellyfish", at); }
+    for (let i = 0; i < 2; i++) { const s = spot(this, (x, y) => cheb(x, y, ...j) <= 6); if (s) lay(this, pick(ITEMS.filter((o) => o.gem && !o.glass)), s); }
+    for (let i = 0; i < 6; i++) { const s = spot(this); if (s) L.items.push({ x: s[0], y: s[1], item: i < 3 ? this.makeItem(weighted(ITEMS.filter((o) => o.cat === "potion"))) : this.randomItem() }); }
+    const fs = spot(this); if (fs) L.fountains.push({ x: fs[0], y: fs[1], magic: false });
+    trapsHere(this, 4, undefined, ["sleeping gas trap", "magic trap"]);
+    this.msg("The air is thick and sour, and the ground sucks at your feet: a swamp, under the earth.", "bad");
+  },
   ghosttown(L) {
     FILLS.maze.call(this, L);
     const wand = this.makeItem(ITEM["wand of death"], { buc: "u" });
@@ -304,13 +325,13 @@ export function installRealm(Game) {
       const entry = 2 + rn(3), oracle = 5 + rn(5), puzzle = oracle + 1;
       let bigroom = rn(5) < 2 ? 10 + rn(3) : 0;
       if (bigroom === puzzle) bigroom++;
-      const castle = 25 + rn(5), medusa = castle - 1 - rn(4), valley = castle + 1;
+      const castle = 25 + rn(5), medusa = castle - 1 - rn(4), valley = castle + 1, swamp = valley + 1;
       const orcus = valley + 2 + rn(2), lairA = orcus + 1 + rn(2), lairB = lairA + 1 + rn(2), vlad = lairB + 1 + rn(2), ruin = vlad + 1 + rn(2), bottom = ruin + 1 + rn(2);
       this.quest = { allowed: false, done: false };
       this.rite = { bell: -99 };
       this.king = { deaths: 0, back: 0 };
       this.told = {};
-      return { minesEntry: entry, minetown: entry + 3 + rn(2), minesEnd: entry + 8, oracle, bigroom, puzzle, quest: 11 + rn(6), fort: 18 + rn(3), medusa, castle, valley, orcus, lairA, lairB, vlad, ruin, bottom, sanctum: bottom + 1, sanctumOpen: false };
+      return { minesEntry: entry, minetown: entry + 3 + rn(2), minesEnd: entry + 8, oracle, bigroom, puzzle, quest: 11 + rn(6), fort: 18 + rn(3), medusa, castle, valley, swamp, orcus, lairA, lairB, vlad, ruin, bottom, sanctum: bottom + 1, sanctumOpen: false };
     },
     questInfo() { return QUESTS[this.char.role] || QUESTS.valkyrie; },
     hasCrown() { return this.inv.some((i) => i.def.cat === "goal"); },
@@ -322,7 +343,7 @@ export function installRealm(Game) {
         case "S": return "puzzle" + (d.puzzle - depth);
         case "F": return "fort";
         case "Q": return depth === d.quest + 1 ? "qhome" : depth === d.quest + 5 ? "qgoal" : "qcave";
-        case "G": return depth === d.valley ? "valley" : depth === d.orcus ? "ghosttown" : depth === d.lairA || depth === d.lairB ? "lair" : depth === d.ruin ? "ruin" : depth === d.bottom ? "bottom" : depth === d.sanctum ? "sanctum" : "maze";
+        case "G": return depth === d.valley ? "valley" : depth === d.swamp ? "swamp" : depth === d.orcus ? "ghosttown" : depth === d.lairA || depth === d.lairB ? "lair" : depth === d.ruin ? "ruin" : depth === d.bottom ? "bottom" : depth === d.sanctum ? "sanctum" : "maze";
         case "V": return "vlad" + (d.vlad - depth);
         case "W": return "tower" + (d.ruin - depth + 1);
         case "P": return PLANES[depth - d.sanctum - 1];
