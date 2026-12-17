@@ -303,6 +303,8 @@ export const ITEMS = [
   { id: "pick-axe", cat: "tool", name: "pick-axe", shape: "pickaxe", prob: 20, cost: 50, dir: true },
   { id: "saddle", cat: "tool", name: "saddle", shape: "saddle", prob: 5, cost: 150, dir: true },
   { id: "luckstone", cat: "tool", name: "luckstone", shape: "stone", prob: 0, cost: 60 },
+  // what is left of a broken statue or headstone
+  { id: "rock", cat: "tool", name: "rock", shape: "stone", prob: 0, cost: 0, stack: true, wt: 10 },
   { id: "unicorn horn", cat: "tool", name: "unicorn horn", shape: "horn", prob: 0, cost: 100 },
   // ---- gems (NetHack's objects.c): a unicorn's delight. Glass looks just the same until you know it. ----
   ...[["diamond", "white", 0xf4f8ff, 4000, 6], ["ruby", "red", 0xe02838, 3500, 8], ["sapphire", "blue", 0x2858e0, 3000, 8], ["emerald", "green", 0x20b858, 2500, 10],

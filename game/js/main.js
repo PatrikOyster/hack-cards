@@ -222,6 +222,7 @@ function askDir(label, fn, self = true) {
   view.setDirPicker(true, null, 0xf0d080);
   ui.setPrompt(`${label}: choose a direction (${dirKeys()}${self ? ", . here" : ""}), Esc to cancel`);
 }
+function askKick() { if (canAct()) askDir("Kick", (d) => { game.act("kick", d); after(); }, false); }
 function invokeArtifact() {
   const arts = game.invokable();
   if (!arts.length) { game.msg("You carry no artifact to invoke."); after(); return; }
@@ -232,6 +233,7 @@ function showCommands() {
   if (!canAct()) return;
   showMenu("What do you want to do?", [
     ["c", "Chat", "Talk to the creature next to you", () => askDir("Chat", (d) => { game.act("chat", d); after(); }, false)],
+    ["k", "Kick", "Kick a monster, a thing on the floor, a door or the furniture", () => askKick()],
     ["e", "Engrave", "Write on the floor. Elbereth scares monsters", () => openEngrave()],
     ["s", "Sit", "Sit down: on a throne, if you dare", () => { game.act("sit"); after(); }],
     ["u", "Untrap", "Disarm a trap next to you, or a box at your feet", () => askDir("Untrap", (d) => { game.act("untrap", d); after(); })],
@@ -432,8 +434,8 @@ function setKeys(vi) {
   const move = vi ? "<b>HJKL</b> moves, <b>Y U B N</b> diagonally" : "<b>WASD</b> moves, <b>Q E Z X</b> diagonally";
   document.getElementById("cc-move").innerHTML = move;
   document.getElementById("help").textContent = (vi
-    ? "HJKL + YUBN move/attack · Space wait · Enter use stairs (< up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · F shoot a bow · C close a door · O open a box · Shift+B buy · P pay · drop in a shop to sell · E eat / G pick up what you stand on · I journal · M sound · wheel: zoom"
-    : "WASD + QEZX move/attack · Space wait · Enter use stairs (< up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · V shoot a bow · C close a door · O open a box · B buy · P pay · drop in a shop to sell · F eat / G pick up what you stand on · J journal · M sound · wheel: zoom");
+    ? "HJKL + YUBN move/attack · Space wait · Enter use stairs (< up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · F shoot a bow · Ctrl+D kick · C close a door · O open a box · Shift+B buy · P pay · drop in a shop to sell · E eat / G pick up what you stand on · I journal · M sound · wheel: zoom"
+    : "WASD + QEZX move/attack · Space wait · Enter use stairs (< up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · V shoot a bow · K kick · C close a door · O open a box · B buy · P pay · drop in a shop to sell · F eat / G pick up what you stand on · J journal · M sound · wheel: zoom");
 }
 for (const b of document.querySelectorAll("#cc-keys button")) b.addEventListener("click", () => setKeys(b.dataset.keys === "vi"));
 setKeys(viKeys);
@@ -495,6 +497,8 @@ addEventListener("keydown", (e) => {
   if (e.key === "Z") { askSpell(); return; }
   if (e.key === "#") { showCommands(); return; }
   if (e.key === "E") { e.preventDefault(); openEngrave(); return; }
+  if (e.ctrlKey && k === "d") { e.preventDefault(); askKick(); return; }
+  if (!viKeys && k === "k" && !e.ctrlKey) { askKick(); return; }
   if (k === "t") { startThrow(); return; }
   if (k === (viKeys ? "f" : "v")) { fire(); return; }
   if (k === "c") { if (game.act("close")) after(); else after(); return; }

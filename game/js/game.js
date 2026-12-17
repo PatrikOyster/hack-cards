@@ -9,6 +9,7 @@ import { installSpells } from "./spells.js";
 import { installCommands } from "./commands.js";
 import { installSave } from "./save.js";
 import { installRealm } from "./realm.js";
+import { installKick } from "./kick.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, TREE, BARS, WATER, FLYING, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -25,6 +26,7 @@ const cheb = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 const DESCRIPTIONS = {
+  "rock": "A lump of stone. Heavy, and good for little.",
   "sack": "A cloth bag. Put up to 10 kinds of things in it; they are safe from fire there.",
   "oilskin sack": "A waterproof bag for up to 10 kinds of things.",
   "bag of holding": "A magic bag that holds 30 kinds of things. Never put a bag of holding or a bag of tricks into it! Cursed, things in it may vanish.",
@@ -219,6 +221,7 @@ export class Game {
 
   msg(text, kind = "") { this.log.push({ text, kind, turn: this.turn, t: performance.now() }); if (this.log.length > 60) this.log.shift(); }
   emit(e) { this.fx.push(e); }
+  newUid() { return uidCounter++; }
 
   // ------------------------------------------------------------ levels ----
   // ---- branches: "D" is the main dungeon, "M" the Gnomish Mines; the others are in realm.js,
@@ -770,6 +773,7 @@ export class Game {
     if (def.tricks) it.charges = rnd(20);
     if (def.id === "magic marker") it.charges = 30 + rn(70);
     if (def.lamp) it.fuel = def.lamp;
+    if (o.qty) it.qty = o.qty;
     return it;
   }
 
@@ -974,7 +978,7 @@ export class Game {
     // what worn things add to your attributes, before and after: say what changed
     const gearBonus = () => Object.fromEntries(ATTRS.map(([k]) => [k, this.stat(k) - this.p.attr[k]]));
     const before = gearBonus();
-    if (["throw", "eatFloor", "offer", "dig", "kickSink", "castSpell", "engrave"].includes(kind) && this.overtaxed()) return false;
+    if (["throw", "eatFloor", "offer", "dig", "kickSink", "kick", "castSpell", "engrave"].includes(kind) && this.overtaxed()) return false;
     if (kind === "use") { const c = this.inv.find((i) => i.uid === args[0])?.def.cat; if (["potion", "scroll", "wand", "food", "tool", "spellbook"].includes(c) && this.overtaxed()) return false; }
     const took = this[kind](...args);
     this.burdenMsg();
@@ -3760,8 +3764,8 @@ export class Game {
     return true;
   }
   // NetHack's kick at a sink: mostly the pipes rattle; sometimes something comes up.
-  kickSink() {
-    const p = this.p, s = this.sinkAt(p.x, p.y);
+  kickSink(at = null) {
+    const p = this.p, s = at || this.sinkAt(p.x, p.y);
     if (!s) return false;
     if (this.has("levitation")) { this.msg("You kick at empty space."); return true; }
     if (rn(5)) { this.msg("Klunk! The pipes vibrate noisily."); return true; }
@@ -3777,7 +3781,7 @@ export class Game {
     }
     if (!rn(3)) {
       this.msg("Flupp! Muddy waste pops up from the drain.");
-      if (!s.ring) { s.ring = true; this.msg("You see a ring shining in its midst.", "good"); this.level.items.push({ x: p.x, y: p.y, item: this.makeItem(weighted(ITEMS.filter((i) => i.cat === "ring" && i.prob > 0))), seen: true }); }
+      if (!s.ring) { s.ring = true; this.msg("You see a ring shining in its midst.", "good"); this.level.items.push({ x: s.x, y: s.y, item: this.makeItem(weighted(ITEMS.filter((i) => i.cat === "ring" && i.prob > 0))), seen: true }); }
       return true;
     }
     this.msg("Ouch! That hurts!", "bad");
@@ -4546,6 +4550,7 @@ export class Game {
       if (p.stoned === 0) { this.die(`turned to stone by ${p.stoneCause}`); return; }
       if (say) this.msg(say, "bad");
     }
+    if (p.legs > 0 && --p.legs === 0) this.msg("Your leg feels better.");
     if (this.has("restful") && rand() < 0.01 && !this.has("sleepres") && !p.para) { p.para += rnd(6); this.msg("You fall asleep.", "bad"); }
     if (this.has("fumble") && rand() < 0.03 && !p.para) { p.para += 1; this.msg("You trip over something.", "bad"); }
     if (this.has("teleportitis") && rand() < 0.02) {
@@ -4636,3 +4641,4 @@ installSpells(Game);
 installCommands(Game);
 installSave(Game, { corpseDef, getUid: () => uidCounter, setUid: (n) => { uidCounter = n; } });
 installRealm(Game);
+installKick(Game);
