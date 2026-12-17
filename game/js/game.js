@@ -10,6 +10,7 @@ import { installCommands } from "./commands.js";
 import { installSave } from "./save.js";
 import { installRealm } from "./realm.js";
 import { installKick } from "./kick.js";
+import { installWish } from "./wish.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, TREE, BARS, WATER, FLYING, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -2286,25 +2287,10 @@ export class Game {
     this.msg("Nothing seems to happen.");
   }
 
-  // The wish choices: the best things in the game.
+  // Wishes worth making: the bot takes the first, the wish box offers them all.
   wishOptions() {
     const arts = ARTIFACTS.filter((a) => !this.artifactsMade.has(a.name)).map((a) => a.name);
     return [...(arts.length ? [pick(arts)] : []), "gray dragon scale mail", "silver dragon scale mail", "amulet of life saving", "speed boots", "cloak of magic resistance", "gauntlets of power", "ring of free action", "potion of full healing", "wand of death", "scroll of genocide", "helm of telepathy", "amulet of reflection"];
-  }
-  grantWish(id) {
-    if (!this.pendingWish) return false;
-    this.pendingWish = false;
-    const def = ITEM[id];
-    if (!def) return false;
-    this.breakConduct("wishless");
-    const it = this.makeItem(def, { buc: "b", ench: def.cat === "armor" ? 2 : undefined });
-    if (def.cat === "potion") it.qty = 2;
-    if (def.cat === "wand") it.charges = 3 + rn(3);
-    this.known.add(id); it.bucKnown = true; it.enchKnown = true;
-    const got = this.addToInv(it);
-    this.msg(`${this.itemName(got, true)} appears in your pack!`.replace(/^./, (c) => c.toUpperCase()), "good");
-    this.emit({ t: "glow", color: 0xffe080 });
-    return true;
   }
 
   // A bolt from (x, y) in direction dir. by: "P" or a monster.
@@ -4642,3 +4628,4 @@ installCommands(Game);
 installSave(Game, { corpseDef, getUid: () => uidCounter, setUid: (n) => { uidCounter = n; } });
 installRealm(Game);
 installKick(Game);
+installWish(Game);

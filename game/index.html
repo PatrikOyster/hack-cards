@@ -81,8 +81,12 @@
   <div id="wish" class="overlay">
     <div class="panel wish-panel">
       <h2>You may wish for an object</h2>
-      <p class="sub">Choose one. It arrives blessed in your backpack.</p>
+      <p class="sub">Say what you want, as in NetHack: <b>2 blessed scrolls of charging</b>, <b>blessed +2 speed boots</b>. Ask for more than +3 and you will often get +0.</p>
+      <input id="wish-text" type="text" maxlength="60" autocomplete="off" spellcheck="false" placeholder="blessed +2 speed boots">
+      <p id="wish-note" class="sub"></p>
+      <div class="cc-label">Or start from one of these</div>
       <div id="wish-list"></div>
+      <p><button id="wish-ok">Wish <kbd>Enter</kbd></button> <button id="wish-random" class="ghost">Leave it to chance</button></p>
     </div>
   </div>
   <div id="write" class="overlay">

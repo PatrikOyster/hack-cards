@@ -5,6 +5,7 @@ import { UI } from "./ui.js";
 import { Bot } from "./bot.js";
 import { DIRS, DOOR, CORRIDOR } from "./dungeon.js";
 import { setupCreator } from "./creator.js";
+import { ITEM } from "./data.js";
 import { Sound, weaponKind, monsterSound } from "./audio.js";
 
 const autoplay = new URLSearchParams(location.search).get("autoplay") === "1";
@@ -387,14 +388,29 @@ function showWish() {
   if (el.classList.contains("show")) return;
   const list = document.getElementById("wish-list");
   list.innerHTML = "";
+  const input = document.getElementById("wish-text");
+  input.value = ""; document.getElementById("wish-note").textContent = "";
   for (const id of game.wishOptions()) {
     const b = document.createElement("button");
     b.textContent = id;
-    b.onclick = () => { game.grantWish(id); el.classList.remove("show"); after(); };
+    b.onclick = () => { input.value = `blessed ${ITEM[id]?.cat === "armor" ? "+2 " : ""}${id}`; input.focus(); };
     list.appendChild(b);
   }
   el.classList.add("show");
+  setTimeout(() => input.focus(), 0);
 }
+// Speak the wish. An empty one leaves the choice to chance, as in NetHack.
+function submitWish(chance = false) {
+  const input = document.getElementById("wish-text"), note = document.getElementById("wish-note");
+  if (!game.pendingWish || !document.getElementById("wish").classList.contains("show")) return;
+  if (!chance && !input.value.trim()) { note.textContent = "Write what you wish for, or leave it to chance."; input.focus(); return; }
+  if (game.wish(chance ? "" : input.value)) { input.blur(); document.getElementById("wish").classList.remove("show"); after(); return; }
+  note.textContent = "Nothing fitting that description exists in the game. Try other words.";
+  input.select();
+  after();
+}
+document.getElementById("wish-ok").addEventListener("click", () => submitWish());
+document.getElementById("wish-random").addEventListener("click", () => submitWish(true));
 
 function updateIdentifyPrompt() {
   const n = game.pendingIdentify;
@@ -443,6 +459,9 @@ setKeys(viKeys);
 addEventListener("keydown", (e) => {
   if (autoplay) return;
   startSound();
+  // typing in a text box is not playing
+  if (e.target?.id === "wish-text") { if (e.key === "Enter") { e.preventDefault(); submitWish(); } return; }
+  if (e.target?.id === "engrave-text") { if (e.key === "Escape") closeEngrave(); else if (e.key === "Enter") { e.preventDefault(); submitEngrave(); } return; }
   const k = e.key.toLowerCase();
   if (!started) { if (k === "enter") { e.preventDefault(); begin(); } return; }
   const journalKey = viKeys ? "i" : "j";
@@ -458,6 +477,7 @@ addEventListener("keydown", (e) => {
     if (ent) ent[3]();
     return;
   }
+  if (game.pendingWish) { showWish(); document.getElementById("wish-text").focus(); return; }
   // teleport control: pick a spot with the cursor, or a level by number
   if (game.pendingTeleport) {
     e.preventDefault();
