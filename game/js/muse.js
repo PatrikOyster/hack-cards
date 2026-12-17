@@ -264,7 +264,8 @@ export function installMuse(Game) {
 
     // newcham(): it becomes some other monster, and keeps what it carried.
     polyMonster(m, into = null) {
-      const pool = MONSTERS.filter((o) => Math.abs(o.lv - m.def.lv) <= 4 && o !== m.def && !o.fx?.unique && !o.nogen);
+      // newcham(): any monster there is more than one of, whatever its level
+      const pool = MONSTERS.filter((o) => o !== m.def && this.polyOk(o) && !this.genocided?.has(o.n));
       if (m.def.fx?.unique || m.shk || (!into && !pool.length)) { if (this.sees(m.x, m.y)) this.msg(`The ${m.def.n} resists!`); return false; }
       const old = m.def.n;
       m.def = into || pick(pool);

@@ -16,6 +16,7 @@ import { installMuse } from "./muse.js";
 import { installEngulf } from "./engulf.js";
 import { installPoly } from "./poly.js";
 import { installMigrate } from "./migrate.js";
+import { installPolyObj } from "./polyobj.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, TREE, BARS, WATER, FLYING, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -1874,6 +1875,14 @@ export class Game {
       for (const fi of here) { const [x, y] = L.randomFloor(() => true); fi.x = x; fi.y = y; }
       this.msg(here.length ? "The objects on the floor vanish!" : "You zap the floor."); return;
     }
+    if (k === "poly") {
+      // zap_updown(): what lies at your feet, and what is written there
+      this.identifyType(it.def.id);
+      const e = L.engravings.find((g) => g.x === p.x && g.y === p.y);
+      if (e) { e.text = pick(["Elbereth", "Vlad was here", "ad aerarium", "X marks the spot", "They say that hell is other levels", "Beware of the newt", "Owlbear was here", "You won't get it up the steps"]); e.type = "dust"; }
+      if (!this.polyPath([[p.x, p.y]]) && !e) this.msg("You zap the floor.");
+      return;
+    }
     this.msg("You zap the floor.");
   }
   // Zapping a wand at yourself, as in NetHack.
@@ -2445,14 +2454,14 @@ export class Game {
         case "invis": m.invis = true; this.msg(`The ${m.def.n} vanishes from sight!`); break;
         case "haste": m.hasted = true; this.msg(`The ${m.def.n} is moving faster.`); break;
         case "cancel": m.cancelled = true; this.msg(`The ${m.def.n} looks ordinary.`); break;
-        case "poly": {
-          const pool = MONSTERS.filter((o) => Math.abs(o.lv - m.def.lv) <= 4 && o !== m.def && !o.fx?.unique);
-          if (m.def.fx?.unique || m.shk || !pool.length) { this.msg(`The ${m.def.n} resists!`); break; }
-          const old = m.def.n; m.def = pick(pool); const r = m.hp / m.maxhp; m.maxhp = m.def.lv === 0 ? rnd(4) : dice(m.def.lv, 8); m.hp = Math.max(1, Math.round(m.maxhp * r));
-          this.msg(`The ${old} turns into ${/^[aeiou]/.test(m.def.n) ? "an" : "a"} ${m.def.n}!`); this.emit({ t: "poly", who: m.uid });
-          if (m.inv) this.monsterDresses(m);
+        case "poly":
+          // bhitm(): one in 25 does not live through the change (system shock)
+          if (!m.def.fx?.unique && !m.shk && !/^(chameleon|doppelganger|sandestin)$/.test(m.def.n) && !rn(25)) {
+            if (this.sees(m.x, m.y)) this.msg(`The ${m.def.n} shudders!`);
+            m.noCorpse = true;
+            this.hurtMonster(m, m.hp + 999, by === "P" ? "killed" : "dies");
+          } else this.polyMonster(m);
           break;
-        }
         case "death":
           if (this.mfx(m).undead || /zombie|mummy|lich|ghost|wraith|vampire|Hollow|demon|golem/.test(m.def.n) || m.def.fx?.unique) this.msg(`The ${m.def.n} seems unharmed.`);
           else { this.msg(`The death ray hits the ${m.def.n}.`); this.hurtMonster(m, m.hp + 1, "killed"); }
@@ -2476,6 +2485,8 @@ export class Game {
         }
       }
     }
+    // the things the beam passed over are changed too (bhito)
+    if (kind === "poly" && by === "P" && !inside && this.polyPath(path)) struck = true;
     if (!hits.length && by === "P" && !struck) {
       this.msg(["force", "sleep", "slow", "teleport", "nothing", "probe", "undead", "invis", "haste", "cancel", "poly", "death"].includes(kind) ? "Nothing seems to happen." : `The ${name} fizzles out against the rock.`);
     }
@@ -4166,7 +4177,7 @@ export class Game {
 
   dropCorpse(m) {
     const cfx = CORPSE_FX[m.def.n] || {};
-    if (cfx.none || m.def.fx?.nocorpse || m.shk || m.stoned) return;
+    if (cfx.none || m.def.fx?.nocorpse || m.shk || m.stoned || m.noCorpse) return;
     // big monsters always leave a corpse, small ones half the time, tiny ones a third
     if (m.def.s >= 1 || rand() < (m.def.s < 0.45 ? 1 / 3 : 1 / 2)) {
       const c = this.makeItem(corpseDef(m.def), { buc: "u" }); c.born = this.turn;
@@ -4818,3 +4829,4 @@ installMuse(Game);
 installEngulf(Game);
 installPoly(Game);
 installMigrate(Game);
+installPolyObj(Game);
