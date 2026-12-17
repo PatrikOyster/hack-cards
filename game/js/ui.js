@@ -464,6 +464,7 @@ export class UI {
     if (hs) chips.push([hs, hs === "Satiated" ? "ok" : "bad"]);
     const burden = game.burdenName();
     if (burden) chips.push([burden, "bad"]);
+    if (p.engulfed) chips.push(["Swallowed", "bad"]);
     if (p.conf) chips.push(["Confused", "bad"]);
     if (p.blind) chips.push(["Blind", "bad"]);
     if (p.stun) chips.push(["Stunned", "bad"]);

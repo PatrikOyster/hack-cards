@@ -684,12 +684,17 @@ export class View {
       r.m = m;
       // polymorphed: rebuild the model
       if (r.def !== m.def) { if (r.def) { const old = r.obj; r.obj = makeMonster(m.def); r.obj.position.copy(old.position); this.entityGroup.remove(old); this.entityGroup.add(r.obj); } r.def = m.def; }
-      const tgt = tmpP.set(m.x, 0, m.y);
+      // the one that has swallowed you is all around you
+      const around = p.engulfed === m.uid;
+      const tgt = around ? tmpP.set(p.x, 0, p.y) : tmpP.set(m.x, 0, m.y);
+      const big = around ? 2.1 / Math.max(0.6, m.def.s) : 1;
+      if (r.big !== big && !(r.dying < 1)) { r.big = big; r.obj.scale.setScalar(big); }
       r.moving = Math.min(1, r.pos.distanceTo(tgt) * 3);
       r.pos.lerp(tgt, k);
       // three.js hides only on a strict `false`: a 0 here would draw every monster on the level
       r.obj.visible = !!game.sees(m.x, m.y) || (p.blind > 0 && Math.max(Math.abs(m.x - p.x), Math.abs(m.y - p.y)) <= 1);
       if ((m.invis || (m.def.fx?.invis && !m.cancelled)) && !game.has("seeinv")) r.obj.visible = false;
+      if (around) r.obj.visible = true;
       // your pet wears a small floating heart
       if (m.tame && (!r.heart || r.heart.parent !== r.obj)) {
         const h = new THREE.Group(), red = mat(0xff3060, { glow: 0xff2050, glowI: 1.2 });

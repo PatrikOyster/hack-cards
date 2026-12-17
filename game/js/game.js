@@ -13,6 +13,7 @@ import { installKick } from "./kick.js";
 import { installWish } from "./wish.js";
 import { installStatues } from "./statue.js";
 import { installMuse } from "./muse.js";
+import { installEngulf } from "./engulf.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, TREE, BARS, WATER, FLYING, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -249,7 +250,7 @@ export class Game {
     const from = this.depth, fromBranch = this.branch;
     this.depth = depth; this.branch = branch;
     this.maxDepth = Math.max(this.maxDepth, depth);
-    this.p.held = null; this.p.trapped = 0;
+    this.p.held = null; this.p.trapped = 0; this.p.engulfed = null; this.p.swallowT = 0;
     // put the hero down; whoever stands there steps aside
     const settle = (L) => {
       const at = this.arrivalSpot(L, how);
@@ -1004,6 +1005,10 @@ export class Game {
     const before = gearBonus();
     if (["throw", "eatFloor", "offer", "dig", "kickSink", "kick", "castSpell", "engrave"].includes(kind) && this.overtaxed()) return false;
     if (kind === "use") { const c = this.inv.find((i) => i.uid === args[0])?.def.cat; if (["potion", "scroll", "wand", "food", "tool", "spellbook"].includes(c) && this.overtaxed()) return false; }
+    if (this.p.engulfed && ["ascend", "descend", "pickUp", "eatFloor", "sit", "close", "openBox", "untrap", "offer", "offerCrown", "quaffFountain", "quaffSink", "kickSink", "ride", "chat", "buy", "pay", "donate", "consult", "engrave"].includes(kind)) {
+      const e = this.engulfer();
+      if (e) { this.msg(`You can't do that from inside the ${e.def.n}.`); return false; }
+    }
     const took = this[kind](...args);
     this.burdenMsg();
     const now = gearBonus();
@@ -1019,6 +1024,8 @@ export class Game {
     const p = this.p, L = this.level;
     if ((p.conf > 0 && rand() < 0.4) || p.stun > 0) { [dx, dy] = pick(DIR8); }
     p.faced = [dx, dy];
+    // swallowed: whichever way you turn, you strike the thing you are in
+    if (p.engulfed) { const e = this.engulfer(); if (e) { this.attack(e); return true; } }
     const nx = p.x + dx, ny = p.y + dy;
     const m = L.monsterAt(nx, ny);
     const load = this.burden();
@@ -2322,8 +2329,11 @@ export class Game {
     let x = from.x, y = from.y;
     // NetHack: rays (fire, cold, sleep, death, lightning, magic missile, breath) travel 7-13 squares and bounce off walls
     const bounces = ["magic", "fire", "cold", "lightning", "sleep", "death", "acid", "poison", "disint"].includes(kind);
-    const range = kind === "dig" ? 8 : bounces ? 7 + rn(7) : 9;
-    const hits = [];
+    // zapped from inside a monster, it goes no further than that
+    const inside = by === "P" && p.engulfed ? this.engulfer() : null;
+    if (inside && kind === "dig") { this.pierceEngulfer(inside); return; }
+    const range = inside ? 0 : kind === "dig" ? 8 : bounces ? 7 + rn(7) : 9;
+    const hits = inside ? [inside] : [];
     let bounced = false, reshaped = false, struck = false;
     for (let i = 0; i < range; i++) {
       x += dx; y += dy;
@@ -2492,8 +2502,8 @@ export class Game {
     const d = it.def, potion = d.cat === "potion";
     const range = fired ? 12 : d.thrown ? 9 : d.cat === "weapon" ? (d.big ? 4 : 6) : 7;
     const path = [];
-    let x = p.x, y = p.y, target = null;
-    for (let i = 0; i < range; i++) {
+    let x = p.x, y = p.y, target = p.engulfed ? this.engulfer() : null;
+    for (let i = 0; i < (target ? 0 : range); i++) {
       if (!L.canStep(x, y, dx, dy, false, FLYING)) break;
       x += dx; y += dy; path.push([x, y]);
       const m = L.monsterAt(x, y);
@@ -4012,7 +4022,7 @@ export class Game {
     const artOn = this.artifactApplies(w, m), art = artOn ? w.def.art : null;
     const off = this.twoWeapon() ? this.gear.shield : null;
     const [skHit, skDmg] = off ? this.twoWeaponBonus(w) : this.weaponBonus(w), [rideHit, rideDmg] = this.rideBonus();
-    const tmp = 3 + this.Luck + this.ringBonus("accuracy") + this.hitBonus() + this.mac(m) + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0) + (art?.hit ? rnd(art.hit) : 0)
+    const tmp = (p.engulfed === m.uid ? 100 : 0) + 3 + this.Luck + this.ringBonus("accuracy") + this.hitBonus() + this.mac(m) + p.lvl + (w ? w.ench : 0) + (m.asleep || m.sleepT ? 2 : 0) + (this.has("dunce") ? -2 : 0) + (art?.hit ? rnd(art.hit) : 0)
       + skHit + rideHit + this.burdenHit() + (p.trapped ? -3 : 0);
     this.attacked?.();
     if (m.mimic) {
@@ -4125,6 +4135,7 @@ export class Game {
     this.deathDrops(m);
     if (p.held === m.uid) p.held = null;
     L.monsters = L.monsters.filter((o) => o !== m);
+    if (p.engulfed === m.uid) { p.engulfed = null; p.swallowT = 0; this.emit({ t: "engulf", who: null }); this.updateFOV(); this.emit({ t: "map" }); }
   }
 
   // Monsters drop what they carried: weapons, armor, gold... (see DEATH_DROPS).
@@ -4234,6 +4245,7 @@ export class Game {
     let dmg = d.at[0] ? dice(...d.at) : 0;
     if (mw && dmg) dmg = Math.max(1, dmg + dice(...mw.def.dmg) + mw.ench);
     if (ac < 0 && dmg) dmg = Math.max(1, dmg - rnd(-ac));
+    if (fx.engulf && this.gulp(m)) return;
     if (fx.sticky) { p.held = m.uid; this.msg(`The ${d.n} touches you! You are stuck.`, "bad"); return; }
     if (fx.steal && p.gold > 0) {
       const amt = Math.min(p.gold, rnd(p.gold));
@@ -4346,7 +4358,7 @@ export class Game {
     p.hp = 0;
     this.over = true;
     this.deathReason = `killed by ${cause}`;
-    if (/^(starv|strang|died|turned)/.test(cause)) this.deathReason = cause;
+    if (/^(starv|strang|died|turned|disintegrated|digested)/.test(cause)) this.deathReason = cause;
     this.msg(`You die... (${this.deathReason})`, "bad");
     this.emit({ t: "dead" });
     this.gameEnded();
@@ -4368,6 +4380,12 @@ export class Game {
     distMap = this.distFor(m, distMap); // flyers and swimmers find their own way to you
     if (fx.regen && m.hp < m.maxhp) m.hp++;
     if (m.sleepT > 0) { m.sleepT--; return; }
+    if (p.engulfed) {
+      // you are inside one of them: it works on you, and the rest cannot get at you
+      const e = this.engulfer();
+      if (e === m) { this.gulpTurn(m); return; }
+      if (e && !m.tame && !m.peaceful) { if (d.sp && rand() < 0.5) this.stepMonster(m, () => rand()); return; }
+    }
     if (m.trappedT > 0) { m.trappedT--; if (cheb(m.x, m.y, this.p.x, this.p.y) === 1 && m.def.at[0]) this.monsterHits(m); return; }
     if (m.conf > 0) { m.conf--; if (rand() < 0.6) { this.stepMonster(m, () => rand()); return; } }
     if (m.blindT > 0) { m.blindT--; m.aware = false; }
@@ -4620,6 +4638,13 @@ export class Game {
 
   updateFOV() {
     const L = this.level, p = this.p;
+    if (p.engulfed && this.engulfer()) {
+      // swallowed: you see the inside of it and nothing else
+      L.lit.fill(0); L.lit[L.idx(p.x, p.y)] = 1; L.seen[L.idx(p.x, p.y)] = 1;
+      if (!L.mvis || L.mvis.length !== L.lit.length) L.mvis = new Uint8Array(L.lit.length);
+      L.mvis.fill(0);
+      return;
+    }
     computeFOV(L, p.x, p.y, p.blind ? 1 : (this.has("keen") ? 9 : 7) + (this.inv.some((l) => l.lit) ? 2 : 0), L.lit);
     if (!p.blind) {
       // lit rooms can be seen from afar, as far as the line of sight goes
@@ -4687,3 +4712,4 @@ installKick(Game);
 installWish(Game);
 installStatues(Game, { statueDef });
 installMuse(Game);
+installEngulf(Game);

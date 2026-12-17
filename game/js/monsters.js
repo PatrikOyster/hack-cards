@@ -77,7 +77,7 @@ export const MONSTER_LIST = [
   // ---- jellies ----
   { n: "blue jelly", b: "blob", c: 0x3050e0, s: 0.6, lv: 4, sp: 0, ac: 8, at: [0, 0], fx: { passive: "cold" }, corpse: { poison: true, gift: ["coldres", 0.5] } },
   { n: "spotted jelly", b: "blob", c: 0x30a040, s: 0.6, lv: 5, sp: 0, ac: 8, at: [0, 0], fx: { passive: "acid" }, corpse: { acid: true, fresh: true } },
-  { n: "ochre jelly", b: "blob", c: 0xb08030, s: 0.65, lv: 6, sp: 3, ac: 8, at: [3, 6], fx: { el: "acid", passive: "acid" }, corpse: { acid: true, fresh: true } },
+  { n: "ochre jelly", b: "blob", c: 0xb08030, s: 0.65, lv: 6, sp: 3, ac: 8, at: [3, 6], fx: { engulf: "acid", el: "acid", passive: "acid" }, corpse: { acid: true, fresh: true } },
 
   // ---- kobolds ----
   { n: "kobold", b: "humanoid", c: 0x7a8a3a, s: 0.55, lv: 0, sp: 6, ac: 10, at: [1, 4], fx: { weapon: true, ears: true }, corpse: { poison: true }, drops: { items: [["dagger", 0.25]] } },
@@ -137,8 +137,8 @@ export const MONSTER_LIST = [
   { n: "scorpion", b: "spider", c: 0xc03020, s: 0.55, lv: 5, sp: 15, ac: 3, at: [1, 4], fx: { poison: true, tail: true }, corpse: { poison: true, gift: ["poisonres", 0.5] } },
 
   // ---- trappers ----
-  { n: "lurker above", b: "blob", c: 0x3a3a2a, s: 1.0, lv: 8, sp: 3, ac: 3, at: [1, 8], fx: { sticky: true } },
-  { n: "trapper", b: "blob", c: 0x2a4a2a, s: 1.1, lv: 9, sp: 3, ac: 3, at: [1, 10], fx: { sticky: true } },
+  { n: "lurker above", b: "blob", c: 0x3a3a2a, s: 1.0, lv: 8, sp: 3, ac: 3, at: [1, 8], fx: { engulf: "digest" } },
+  { n: "trapper", b: "blob", c: 0x2a4a2a, s: 1.1, lv: 9, sp: 3, ac: 3, at: [1, 10], fx: { engulf: "digest" } },
 
   // ---- horses and unicorns ----
   { n: "pony", b: "quad", c: 0x8a5a2a, s: 0.75, lv: 2, sp: 16, ac: 6, at: [1, 6], fx: { mane: 0x4a2a10, tail: true } },
@@ -149,18 +149,18 @@ export const MONSTER_LIST = [
   { n: "warhorse", b: "quad", c: 0x5a3418, s: 1.1, lv: 6, sp: 24, ac: 4, at: [1, 10], fx: { mane: 0x201008, tail: true } },
 
   // ---- vortices ----
-  { n: "fog cloud", b: "vortex", c: 0xb8b8b8, s: 0.7, lv: 3, sp: 1, ac: 0, at: [1, 6], fx: { sticky: true, fly: true, nocorpse: true }, corpse: { none: true } },
-  { n: "dust vortex", b: "vortex", c: 0x8a6a40, s: 0.75, lv: 4, sp: 20, ac: 2, at: [1, 4], fx: { blind: true, sticky: true, fly: true, nocorpse: true }, corpse: { none: true } },
-  { n: "ice vortex", b: "vortex", c: 0x40e0e0, s: 0.75, lv: 5, sp: 20, ac: 2, at: [1, 6], fx: { el: "cold", sticky: true, fly: true, nocorpse: true }, corpse: { none: true } },
-  { n: "energy vortex", b: "vortex", c: 0x5070ff, s: 0.8, lv: 6, sp: 20, ac: 2, at: [1, 6], fx: { el: "shock", passive: "shock", sticky: true, fly: true, nocorpse: true }, corpse: { none: true } },
-  { n: "steam vortex", b: "vortex", c: 0x4060d0, s: 0.8, lv: 6, sp: 22, ac: 2, at: [1, 8], fx: { el: "fire", sticky: true, fly: true, nocorpse: true }, corpse: { none: true } },
-  { n: "fire vortex", b: "vortex", c: 0xf0c020, s: 0.85, lv: 7, sp: 22, ac: 2, at: [1, 10], fx: { el: "fire", passive: "fire", sticky: true, fly: true, nocorpse: true }, corpse: { none: true } },
+  { n: "fog cloud", b: "vortex", c: 0xb8b8b8, s: 0.7, lv: 3, sp: 1, ac: 0, at: [1, 6], fx: { engulf: "phys", fly: true, nocorpse: true }, corpse: { none: true } },
+  { n: "dust vortex", b: "vortex", c: 0x8a6a40, s: 0.75, lv: 4, sp: 20, ac: 2, at: [1, 4], fx: { blind: true, engulf: "blind", gulp: [2, 8], fly: true, nocorpse: true }, corpse: { none: true } },
+  { n: "ice vortex", b: "vortex", c: 0x40e0e0, s: 0.75, lv: 5, sp: 20, ac: 2, at: [1, 6], fx: { el: "cold", engulf: "cold", fly: true, nocorpse: true }, corpse: { none: true } },
+  { n: "energy vortex", b: "vortex", c: 0x5070ff, s: 0.8, lv: 6, sp: 20, ac: 2, at: [1, 6], fx: { el: "shock", passive: "shock", engulf: "shock", fly: true, nocorpse: true }, corpse: { none: true } },
+  { n: "steam vortex", b: "vortex", c: 0x4060d0, s: 0.8, lv: 6, sp: 22, ac: 2, at: [1, 8], fx: { el: "fire", engulf: "fire", fly: true, nocorpse: true }, corpse: { none: true } },
+  { n: "fire vortex", b: "vortex", c: 0xf0c020, s: 0.85, lv: 7, sp: 22, ac: 2, at: [1, 10], fx: { el: "fire", passive: "fire", engulf: "fire", fly: true, nocorpse: true }, corpse: { none: true } },
 
   // ---- worms ----
   { n: "baby long worm", b: "worm", c: 0x9a6a3a, s: 0.6, lv: 6, sp: 3, ac: 5, at: [1, 6] },
   { n: "baby purple worm", b: "worm", c: 0xa030a0, s: 0.6, lv: 7, sp: 3, ac: 5, at: [1, 6] },
   { n: "long worm", b: "worm", c: 0x8a5a2a, s: 1.1, lv: 7, sp: 3, ac: 5, at: [2, 4] },
-  { n: "purple worm", b: "worm", c: 0x7a3a9a, s: 1.3, lv: 11, sp: 9, ac: 6, at: [2, 8] },
+  { n: "purple worm", b: "worm", c: 0x7a3a9a, s: 1.3, lv: 11, sp: 9, ac: 6, at: [2, 8], fx: { engulf: "digest", gulp: [1, 10] } },
 
   // ---- grid bugs and xan ----
   { n: "grid bug", b: "insect", c: 0xa030a0, s: 0.3, lv: 0, sp: 12, ac: 9, at: [1, 1], fx: { el: "shock" } },
@@ -217,7 +217,7 @@ export const MONSTER_LIST = [
 
   // ---- elementals and stalkers ----
   { n: "stalker", b: "elemental", c: 0xf0f0f0, s: 1.0, lv: 7, sp: 12, ac: 3, at: [4, 4], fx: { invis: true, fly: true } },
-  { n: "air elemental", b: "elemental", c: 0x40e0e0, s: 1.1, lv: 7, sp: 36, ac: 2, at: [1, 10], fx: { sticky: true, fly: true, nocorpse: true }, corpse: { none: true } },
+  { n: "air elemental", b: "elemental", c: 0x40e0e0, s: 1.1, lv: 7, sp: 36, ac: 2, at: [1, 10], fx: { engulf: "phys", fly: true, nocorpse: true }, corpse: { none: true } },
   { n: "fire elemental", b: "elemental", c: 0xf0c020, s: 1.1, lv: 7, sp: 12, ac: 2, at: [3, 4], fx: { el: "fire", passive: "fire", fly: true, nocorpse: true }, corpse: { none: true } },
   { n: "earth elemental", b: "elemental", c: 0x8a5a2a, s: 1.2, lv: 7, sp: 6, ac: 2, at: [4, 6], fx: { nocorpse: true }, corpse: { none: true } },
   { n: "water elemental", b: "elemental", c: 0x3050e0, s: 1.2, lv: 7, sp: 6, ac: 2, at: [5, 6], fx: { nocorpse: true }, corpse: { none: true } },

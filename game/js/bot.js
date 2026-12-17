@@ -15,6 +15,8 @@ export class Bot {
   // we want off, say) is given up on instead of tried forever.
   decide(game) {
     this.banned = this.banned || new Set();
+    // swallowed: there is nothing to do but hit the thing from inside
+    if (game.p.engulfed) return { kind: "move", dx: 1, dy: 0 };
     let a = this.think(game);
     if (a.kind === "use") {
       // the same use, giving the same message, again and again: it is not working

@@ -213,6 +213,7 @@ export function installSpells(Game) {
     firstInLine([dx, dy], range = 8) {
       const L = this.level;
       let x = this.p.x, y = this.p.y;
+      if (this.p.engulfed) { const e = this.engulfer(); if (e) return e; }
       for (let i = 0; i < range; i++) {
         x += dx; y += dy;
         if (!L.in(x, y) || !L.open(x, y) || L.closedDoor(x, y)) return null;
