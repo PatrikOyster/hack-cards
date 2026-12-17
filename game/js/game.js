@@ -11,6 +11,7 @@ import { installSave } from "./save.js";
 import { installRealm } from "./realm.js";
 import { installKick } from "./kick.js";
 import { installWish } from "./wish.js";
+import { installStatues } from "./statue.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, TREE, BARS, WATER, FLYING, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -23,6 +24,13 @@ export function corpseDef(m) {
   if (!corpseDefs.has(m.n)) corpseDefs.set(m.n, { id: m.n + " corpse", cat: "food", name: m.n + " corpse", nutrition: Math.round(20 + 380 * m.s * m.s + m.lv * 20), corpse: m, shape: "corpse", wt: Math.max(5, Math.min(4500, Math.round(1450 * m.s * m.s * m.s))) });
   return corpseDefs.get(m.n);
 }
+// A statue of a monster: half again as heavy as its corpse.
+const statueDefs = new Map();
+export function statueDef(m) {
+  if (!statueDefs.has(m.n)) statueDefs.set(m.n, { id: "statue of " + m.n, cat: "tool", name: `statue of ${/^[aeiou]/i.test(m.n) ? "an" : "a"} ${m.n}`, statue: m, shape: "statue", prob: 0, cost: 0, wt: Math.round(1.5 * Math.max(5, Math.min(4500, Math.round(1450 * m.s * m.s * m.s)))) });
+  return statueDefs.get(m.n);
+}
+corpseDef.statue = statueDef; // the save file finds it there
 const cheb = (ax, ay, bx, by) => Math.max(Math.abs(ax - bx), Math.abs(ay - by));
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -331,6 +339,7 @@ export class Game {
       if (rn(60) === 0) { const s = freeSpot(r); if (s) L.sinks.push({ x: s[0], y: s[1] }); }
       if (rn(Math.max(2, 80 - depth * 2)) === 0) { const s = freeSpot(r); if (s) this.makeGrave(...s); }
     }
+    this.placeStatues(plainRooms, freeSpot);
     // NetHack's throne room: past level 4, one level in six has a court asleep around its throne
     if (!kind && depth > 4 && rn(6) === 0 && plainRooms.length) {
       const r = pick(plainRooms), s = freeSpot(r);
@@ -365,6 +374,7 @@ export class Game {
   // NetHack's rule: nothing harder than (dungeon level + your level) / 2, nothing easier than dungeon level / 6.
   // Pets that came along on the stairs find a spot next to you.
   placePets() {
+    this.settleStatueTraps();
     const L = this.level, p = this.p;
     for (const m of this.bringPets || []) {
       const spot = DIR8.map(([dx, dy]) => [p.x + dx, p.y + dy]).find(([x, y]) => L.open(x, y) && !L.closedDoor(x, y) && !this.occupied(x, y));
@@ -409,7 +419,7 @@ export class Game {
       return;
     }
     // a foe next to it that is not much stronger
-    const foes = L.monsters.filter((o) => o !== m && o.hp > 0 && !o.tame && !o.peaceful && !o.mimic && cheb(o.x, o.y, m.x, m.y) === 1 && o.def.lv <= d.lv + 2 && !(o.def.fx?.passive && rand() < 0.8));
+    const foes = L.monsters.filter((o) => o !== m && o.hp > 0 && !o.tame && !o.peaceful && !o.mimic && cheb(o.x, o.y, m.x, m.y) === 1 && o.def.lv <= d.lv + 2 && !(o.def.fx?.passive && rand() < 0.8) && !(o.def.fx?.passive === "stone" && !d.fx?.weapon));
     if (foes.length && d.at[0]) { this.monFight(m, pick(foes)); return; }
     // hunt something nearby, if you are not too far away
     const prey = L.monsters.filter((o) => o !== m && o.hp > 0 && !o.tame && !o.peaceful && !o.mimic && cheb(o.x, o.y, m.x, m.y) <= 5 && o.def.lv <= d.lv + 2);
@@ -557,6 +567,8 @@ export class Game {
     const dmg = Math.max(1, a.def.at[0] ? dice(...a.def.at) : 1);
     b.hp -= dmg; this.emit({ t: "hurt", who: b.uid, amount: dmg, n: b.def.n });
     if (seen) this.msg(`${cap(name(a))} ${b.hp <= 0 ? "kills" : "bites"} ${name(b)}!`, b.tame ? "bad" : "");
+    // tooth and claw on a cockatrice: the biter turns to stone
+    if (this.mfx(b).passive === "stone" && !a.def.fx?.weapon && !a.def.fx?.stone && a.def.n !== "gorgon Medusa") this.stoneMonster(a);
     if (b.hp > 0) return;
     b.hp = 0;
     if (b.tame && !seen) this.msg("You have a sad feeling for a moment, then it passes.", "bad");
@@ -660,7 +672,7 @@ export class Game {
     for (let i = 0; i < 3; i++) { const [x, y] = this.caveSpot(); L.items.push({ x, y, item: this.randomItem() }); }
     for (let i = 0; i < 4; i++) { const [x, y] = this.caveSpot(); L.gold.push({ x, y, amount: dice(depth + 2, 25) }); }
     const pool = TRAPS.filter((t) => t.min <= depth && !(t.id === "trap door" && !this.canDigDown()));
-    for (let i = 0; i < 6; i++) { const [x, y] = this.caveSpot((tx, ty) => !L.itemsAt(tx, ty).length); L.traps.push({ x, y, kind: pick(pool).id, seen: false }); }
+    for (let i = 0; i < 6; i++) { const [x, y] = this.caveSpot((tx, ty) => !L.itemsAt(tx, ty).length); const t = { x, y, kind: pick(pool).id, seen: false }; L.traps.push(t); if (t.kind === "statue trap") this.armStatueTrap(t); }
     if (end) {
       // Mines' End: the luckstone lies at the far end of the cave, with a hoard around it
       const [x, y] = L.stairs;
@@ -703,6 +715,12 @@ export class Game {
     for (const [x, y] of L.fountainSpots) L.fountains.push({ x, y, magic: false });
     const o = this.spawnMonster(MONSTERS.find((m) => m.n === "Oracle"), ...L.centre);
     o.peaceful = true; o.stay = true; o.oracle = true;
+    // NetHack's Delphi: centaurs of stone stand about her
+    const [cx, cy] = L.centre;
+    for (const [dx, dy] of [[-3, -1], [3, -1], [-3, 1], [3, 1], [-1, -2], [1, -2], [-1, 2], [1, 2]]) {
+      const at = [cx + dx, cy + dy];
+      if (L.tile(...at) === FLOOR && !this.featureAt(...at) && !this.occupied(...at)) this.standStatue(pick(["forest centaur", "plains centaur", "mountain centaur"]), at, { historic: true });
+    }
   }
   // ---- the temple priest (NetHack's priest_talk) ----
   inTemple() {
@@ -807,6 +825,7 @@ export class Game {
 
   baseName(it) {
     const d = it.def, look = this.looks[d.id]?.name;
+    if (it.label) return it.label;
     if (this.isKnown(it)) return d.id === "potion of water" && it.bucKnown && it.buc !== "u" ? (it.buc === "b" ? "holy water" : "unholy water") : d.name;
     switch (d.cat) {
       case "tool": return look || d.name;
@@ -869,6 +888,8 @@ export class Game {
       desc = !known ? "A gem, or only a piece of coloured glass. A unicorn does not mind which: throw it one."
         : d.glass ? "Coloured glass, worth nothing." : `A precious stone, worth ${d.cost} gold. Thrown to a unicorn of your own alignment, it brings luck.`;
     }
+    if (d.statue) { action = ""; desc = "A statue. It may hold something: a pick-axe or a force bolt breaks it open. Some only wait for you to come close."; }
+    if (d.id === "rock") action = "";
     if (d.ammo) action = this.gear.weapon?.def.launcher === d.ammo ? "Fire" : "Wield";
     if (it.worn) action = it.worn === "weapon" ? "Wielded" : "Worn";
     if (it.worn && d.cat !== "weapon") action = "Take off";
@@ -2301,7 +2322,7 @@ export class Game {
     const bounces = ["magic", "fire", "cold", "lightning", "sleep", "death", "acid", "poison", "disint"].includes(kind);
     const range = kind === "dig" ? 8 : bounces ? 7 + rn(7) : 9;
     const hits = [];
-    let bounced = false, reshaped = false;
+    let bounced = false, reshaped = false, struck = false;
     for (let i = 0; i < range; i++) {
       x += dx; y += dy;
       const solid = (tx, ty) => !L.in(tx, ty) || tx <= 0 || ty <= 0 || tx >= L.w - 1 || ty >= L.h - 1 || L.tile(tx, ty) === WALL || L.tile(tx, ty) === TREE || (L.closedDoor(tx, ty) && kind !== "dig");
@@ -2333,6 +2354,7 @@ export class Game {
         } else { path.push([x, y]); break; }
       }
       path.push([x, y]);
+      if (kind === "force" && by === "P" && this.forceOver(x, y)) { struck = true; break; }
       const m = L.monsterAt(x, y);
       if (m && (m !== by || bounced) && !hits.includes(m)) hits.push(m);
       if (p.x === x && p.y === y && (by !== "P" || bounced) && !hits.includes("P")) hits.push("P");
@@ -2422,7 +2444,7 @@ export class Game {
         }
       }
     }
-    if (!hits.length && by === "P") {
+    if (!hits.length && by === "P" && !struck) {
       this.msg(["force", "sleep", "slow", "teleport", "nothing", "probe", "undead", "invis", "haste", "cancel", "poly", "death"].includes(kind) ? "Nothing seems to happen." : `The ${name} fizzles out against the rock.`);
     }
   }
@@ -2736,6 +2758,7 @@ export class Game {
           if (L.tile(tx, ty) !== FLOOR || cheb(tx, ty, ...L.start) < 2 || this.trapAt(tx, ty)) continue;
           if (L.items.some((it) => it.x === tx && it.y === ty)) continue;
           L.traps.push({ x: tx, y: ty, kind: pick(pool).id, seen: false });
+          if (L.traps[L.traps.length - 1].kind === "statue trap") this.armStatueTrap(L.traps[L.traps.length - 1]);
           break;
         }
       }
@@ -2755,12 +2778,16 @@ export class Game {
   // dosearch0() does, with rnl(7): luck helps. The glance you give in passing is much weaker.
   search(chance, hard = false) {
     const p = this.p;
-    for (const t of this.level.traps) if (!t.seen && cheb(t.x, t.y, p.x, p.y) <= 1 && (hard ? this.rnl(7) < 2 : rand() < chance && this.rnl(7) < 6)) this.discoverTrap(t);
+    for (const t of [...this.level.traps]) if (!t.seen && cheb(t.x, t.y, p.x, p.y) <= 1 && (hard ? this.rnl(7) < 2 : rand() < chance && this.rnl(7) < 6)) {
+      // a statue trap is found by setting it off
+      if (t.kind === "statue trap") this.wakeStatue(t); else this.discoverTrap(t);
+    }
   }
 
   // The hero steps onto a trap.
   springTrap(t) {
     const p = this.p, wasSeen = t.seen;
+    if (t.kind === "statue trap") { this.wakeStatue(t); return; }
     if (this.has("levitation") && ["pit", "bear trap", "trap door", "squeaky board", "land mine"].includes(t.kind)) { if (!wasSeen) this.discoverTrap(t, true); this.msg(`You float over the ${t.kind}.`); return; }
     if (wasSeen && t.kind !== "trap door" && t.kind !== "teleport trap" && rand() < 0.5) { this.msg(`You escape ${/^[aeiou]/.test(t.kind) ? "an" : "a"} ${t.kind}.`); return; }
     this.discoverTrap(t, true);
@@ -2825,6 +2852,7 @@ export class Game {
       case "land mine":
         this.msg("KAABLAMM!!! You triggered a land mine!", "bad");
         this.hurtPlayer(rnd(16) + 4, "a land mine");
+        this.woundLegs(40 + rn(35));
         p.trapped = 3; p.trapKind = "pit"; t.kind = "pit"; this.knownTraps.add("pit");
         break;
     }
@@ -2833,6 +2861,7 @@ export class Game {
   // A monster steps onto a trap (monsters mostly know where they are).
   monsterTrap(m, t) {
     const L = this.level, seen = this.sees(m.x, m.y), n = m.def.n;
+    if (t.kind === "statue trap") return; // only you can wake it
     if (m.def.fx?.fly && (t.kind === "pit" || t.kind === "bear trap" || t.kind === "trap door" || t.kind === "land mine")) return;
     if (seen) this.discoverTrap(t, true);
     const say = (s, k = "") => { if (seen) this.msg(s, k); };
@@ -2927,6 +2956,8 @@ export class Game {
   apply(it, dir) {
     const d = it.def, p = this.p;
     if (d.gem) { this.msg("A stone to sell, or to throw to a unicorn."); return false; }
+    if (d.statue) { this.msg("A statue. A pick-axe or a force bolt would break it open."); return false; }
+    if (d.id === "rock") { this.msg("A rock. You could throw it."); return false; }
     if (d.bag) { if (this.openBag === it) { this.openBag = null; return false; } return this.openBagFor(it); }
     if (d.tricks) return this.bagOfTricks(it);
     if (d.unlock) return this.pickLock(it);
@@ -3060,6 +3091,8 @@ export class Game {
       if (!this.canDigDown()) { this.msg("The floor here is too hard to dig in."); return false; }
     } else {
       tx = p.x + dir[0]; ty = p.y + dir[1]; need = 100;
+      const st = this.statuesAt(tx, ty).pop();
+      if (st) return this.chipStatue(it, st);
       if (!L.in(tx, ty) || tx <= 0 || ty <= 0 || tx >= L.w - 1 || ty >= L.h - 1) { this.msg("This wall is too hard to dig into."); return true; }
       if (L.tile(tx, ty) !== WALL) { this.msg(L.tile(tx, ty) === TREE ? "You would need an axe for that tree." : `You swing your ${it.def.name} through thin air.`); return true; }
       if (this.hardRock(tx, ty)) { this.msg("This wall is too hard to dig into."); return true; }
@@ -4055,7 +4088,7 @@ export class Game {
 
   dropCorpse(m) {
     const cfx = CORPSE_FX[m.def.n] || {};
-    if (cfx.none || m.def.fx?.nocorpse || m.shk) return;
+    if (cfx.none || m.def.fx?.nocorpse || m.shk || m.stoned) return;
     // big monsters always leave a corpse, small ones half the time, tiny ones a third
     if (m.def.s >= 1 || rand() < (m.def.s < 0.45 ? 1 / 3 : 1 / 2)) {
       const c = this.makeItem(corpseDef(m.def), { buc: "u" }); c.born = this.turn;
@@ -4085,7 +4118,8 @@ export class Game {
   // Monsters drop what they carried: weapons, armor, gold... (see DEATH_DROPS).
   deathDrops(m) {
     const L = this.level, d = m.def, table = DEATH_DROPS[d.n];
-    const dropped = [];
+    const dropped = [...(m.inv || [])];
+    m.inv = [];
     const make = (id) => {
       if (id === "*any") return this.randomItem();
       if (id.startsWith("*")) { const cat = id.slice(1); return this.makeItem(weighted(ITEMS.filter((i) => i.cat === cat))); }
@@ -4629,3 +4663,4 @@ installSave(Game, { corpseDef, getUid: () => uidCounter, setUid: (n) => { uidCou
 installRealm(Game);
 installKick(Game);
 installWish(Game);
+installStatues(Game, { statueDef });

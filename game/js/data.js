@@ -755,6 +755,7 @@ export const TRAPS = [
   { id: "magic trap", min: 1, prob: 3, color: 0x60c0ff, desc: "Something unpredictable happens." },
   { id: "fire trap", min: 15, prob: 3, color: 0xff6020, desc: "A tower of flame erupts. Scrolls may burn." },
   { id: "land mine", min: 6, prob: 3, color: 0x7a7a6a, desc: "Explodes for heavy damage and wounds your legs." },
+  { id: "statue trap", min: 8, prob: 3, color: 0x8a8c94, desc: "A statue that comes to life when you come close." },
   // never laid at random: the holes of the boulder halls
   { id: "hole", min: 999, prob: 0, color: 0x101010, desc: "A hole in the floor. Push a boulder into it, or fall to the level below." },
 ];

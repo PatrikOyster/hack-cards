@@ -771,6 +771,16 @@ function toolModel(g, def, look) {
       const gm = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), mat(look?.hex ?? 0xffffff, { rough: 0.12, metal: 0.25 }));
       gm.scale.set(1, 1.25, 1); gm.position.y = 0.1; gm.rotation.y = 0.5; g.add(gm); break;
     }
+    case "statue": {
+      // the monster itself, in grey stone, on a low plinth
+      const stone = mat(0x9a9ca4, { rough: 0.9 });
+      const fig = makeMonster({ ...def.statue, fx: { ...(def.statue.fx || {}), fly: false } });
+      fig.traverse((o) => { if (o.isMesh) o.material = stone; });
+      fig.position.y = 0.06;
+      g.add(box(0.5, 0.06, 0.5, mat(0x7a7c84, { rough: 0.95 }), 0, 0.03, 0));
+      g.add(fig);
+      break;
+    }
     case "stone": { const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.09, 0), mat(0x8a8c94, { rough: 0.8 })); st.scale.set(1.2, 0.7, 1); st.position.y = 0.06; st.rotation.y = 0.6; g.add(st); break; }
     case "horn": { const c = cone(0.05, 0.42, mat(0xf0ead8, { rough: 0.4 }), 0, 0.05, 0, 8); c.rotation.z = -Math.PI / 2; g.add(c); for (let i = 0; i < 4; i++) { const r = torus(0.045 - i * 0.009, 0.006, mat(0xd8d0b8), -0.12 + i * 0.08, 0.05, 0, 8); r.rotation.y = Math.PI / 2; g.add(r); } break; }
     // the things of the rite

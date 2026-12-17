@@ -57,6 +57,7 @@ export function pack(root) {
     const def = DEFS.get(v);
     if (def) return { d: def };
     if (v.shape === "corpse" && v.corpse && DEFS.has(v.corpse)) return { c: DEFS.get(v.corpse) };
+    if (v.shape === "statue" && v.statue && DEFS.has(v.statue)) return { st: DEFS.get(v.statue) };
     let id = ids.get(v);
     if (id === undefined) {
       id = table.length; ids.set(v, id); table.push(null);
@@ -92,6 +93,7 @@ export function unpack({ root, table }, corpseDef) {
     if ("r" in v) return objs[v.r];
     if ("d" in v) { const d = BYKEY.get(v.d); if (!d) throw new Error("unknown thing in the save: " + v.d); return d; }
     if ("c" in v) { const m = BYKEY.get(v.c); if (!m) throw new Error("unknown corpse in the save: " + v.c); return corpseDef(m); }
+    if ("st" in v) { const m = BYKEY.get(v.st); if (!m) throw new Error("unknown statue in the save: " + v.st); return corpseDef.statue(m); }
     if ("n" in v) return Number(v.n);
     return null;
   };
@@ -207,13 +209,16 @@ export function installSave(Game, { corpseDef, getUid, setUid }) {
         m.aware = false; m.flee = 0;
       }
       if (B.shop) { B.shop.angry = false; B.shop.greeted = false; }
-      // everything the hero carried lies where they fell, four things in five cursed
+      // everything the hero carried lies where they fell, four things in five cursed.
+      // One who was turned to stone stands there still, with it all inside.
+      const stoned = /turned to stone/.test(this.deathReason || "");
+      if (stoned) B.heroStatue = [];
       for (const it of c.inv) {
         if (it.def.cat === "goal" || it.def.relic) continue;
         it.worn = null; delete it.unpaid; delete it.invokeAt;
         if (rn(5)) it.buc = "c";
         it.bucKnown = false; it.enchKnown = false;
-        B.items.push({ x: p.x, y: p.y, item: it });
+        if (stoned) B.heroStatue.push(it); else B.items.push({ x: p.x, y: p.y, item: it });
       }
       if (p.gold > 0) B.gold.push({ x: p.x, y: p.y, amount: p.gold });
       const text = JSON.stringify({ v: VERSION, kind: L.kind || "", key: this.levelKey(), at: [p.x, p.y], who: this.title(), how: this.deathReason, L: pack(B) });
@@ -236,6 +241,13 @@ export function installSave(Game, { corpseDef, getUid, setUid }) {
       for (const t of L.traps || []) t.seen = false;
       this.level = L;
       const [x, y] = data.at, an = /^[AEIOU]/.test(data.who) ? "an" : "a";
+      if (L.heroStatue) {
+        // no ghost walks where a statue stands
+        const body = MONSTERS.find((m) => m.n === "watchman") || MONSTERS.find((m) => m.b === "humanoid");
+        this.makeStatue(body, x, y, { contents: L.heroStatue, label: `statue of ${an} ${data.who}` });
+        delete L.heroStatue;
+        return true;
+      }
       const ghost = MONSTERS.find((m) => m.n === "ghost");
       if (ghost && !L.monsterAt(x, y)) {
         const m = this.spawnMonster({ ...ghost, n: `ghost of ${an} ${data.who}` }, x, y);

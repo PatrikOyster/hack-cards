@@ -110,6 +110,19 @@ const FILLS = {
     for (const t of L.marks.t) lay(this, this.randomItem().def, t);
     for (const i of L.marks.i || []) if (L.tile(...i) === FLOOR) L.items.push({ x: i[0], y: i[1], item: this.randomItem() });
     seaLife(this, 9, ["giant eel", "shark", "jellyfish", "electric eel", "kraken"]);
+    // those who met her eyes still stand on her island; one of them was Perseus
+    const hall = (x, y) => x > L.w - 17 && L.tile(x, y) === FLOOR && !this.occupied(x, y) && !L.itemsAt(x, y).length && L.tile(x + 1, y) !== STAIRS && L.tile(x, y) !== STAIRS;
+    for (let i = 0; i < 7; i++) {
+      const at = L.randomFloor(hall);
+      if (!at || !hall(...at)) break;
+      if (i > 0) { this.standStatue(null, at); continue; }
+      const inside = [];
+      if (rn(4)) inside.push(this.makeItem(ITEM["shield of reflection"], { buc: "c", ench: 0 }));
+      if (!rn(4)) inside.push(this.makeItem(ITEM["levitation boots"], { buc: "b", ench: 2 }));
+      if (rn(2)) inside.push(this.makeItem(ITEM.scimitar, { buc: "b", ench: 2 }));
+      if (rn(2)) inside.push(this.makeItem(ITEM.sack, { buc: "u" }));
+      this.standStatue("watchman", at, { contents: inside, label: "statue of Perseus", historic: true });
+    }
     this.msg("Water stretches away into the dark. Someone waits beyond it whose eyes you must not meet: go blindfolded, or carry something that reflects.", "hint");
     this.msg("A broken causeway leads east. A boulder pushed into the water fills the gap.", "hint");
   },
@@ -679,8 +692,8 @@ export function installRealm(Game) {
       }
       if (p.blind > 0) return false; // you cannot meet her eyes
       if (this.has("reflect")) {
-        this.msg("The gorgon's gaze falls on you, and is thrown back at her. Medusa turns to stone!", "good");
-        this.killMonster(m, "stoned");
+        this.msg("The gorgon's gaze falls on you, and is thrown back at her.", "good");
+        this.stoneMonster(m, true);
         return true;
       }
       this.msg("You meet the gorgon's gaze. Your limbs grow cold and heavy...", "bad");

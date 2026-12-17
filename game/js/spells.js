@@ -311,6 +311,7 @@ export function installSpells(Game) {
         }
         case "stone to flesh":
           if (self && p.stoned > 0) { p.stoned = 0; this.msg("You feel limber!", "good"); }
+          else if (!self && !dir[2] && this.stoneToFlesh(dir)) { /* a statue lives again */ }
           else this.msg(self ? "You feel no different." : "Nothing seems to happen.");
           break;
         case "cure blindness":
