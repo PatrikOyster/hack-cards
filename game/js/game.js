@@ -2355,7 +2355,14 @@ export class Game {
   }
 
   // A bolt from (x, y) in direction dir. by: "P" or a monster.
-  ray(from, [dx, dy], kind, by) {
+  // A monster's ray that kills another monster (or itself, off a wall) is not your deed:
+  // no experience and no judgement for it (NetHack's monkilled(), not xkilled()).
+  ray(from, dir, kind, by) {
+    const was = this.notMine;
+    this.notMine = by !== "P";
+    try { return this.rayOut(from, dir, kind, by); } finally { this.notMine = was; }
+  }
+  rayOut(from, [dx, dy], kind, by) {
     const L = this.level, p = this.p, path = [];
     let x = from.x, y = from.y;
     // NetHack: rays (fire, cold, sleep, death, lightning, magic missile, breath) travel 7-13 squares and bounce off walls
@@ -2788,7 +2795,7 @@ export class Game {
     p.nutrition += it.def.nutrition;
     const race = this.char.race;
     // NetHack's maybe_cannibal(): your own kind (orcs do not mind)
-    const kin = race === "dwarf" ? /dwarf/.test(n) : race === "gnome" ? /gnom/.test(n) : race === "elf" ? /elf|elvenking/.test(n) : race === "human" ? !!MONSTERS.find((d) => d.n === n)?.human : false;
+    const kin = race === "dwarf" ? /dwarf/.test(n) : race === "gnome" ? /gnom/.test(n) : race === "elf" ? /elf|elvenking/.test(n) : race === "human" ? !!m.human : false;
     if (kin) {
       this.msg("You cannibal! You will regret this!", "bad");
       if (!p.intr.includes("aggravate")) p.intr.push("aggravate");
@@ -4210,19 +4217,23 @@ export class Game {
   }
 
   killMonster(m, verb = "killed") {
-    const p = this.p, L = this.level;
+    const p = this.p, L = this.level, mine = !this.notMine;
     m.hp = 0;
-    p.kills++;
-    this.breakConduct("pacifist");
-    this.msg(`You ${verb === "burned" ? "burn" : "kill"} the ${m.def.n}!`, "kill");
+    if (mine) {
+      p.kills++;
+      this.breakConduct("pacifist");
+      this.msg(`You ${verb === "burned" ? "burn" : "kill"} the ${m.def.n}!`, "kill");
+    } else if (this.sees(m.x, m.y)) this.msg(`The ${m.def.n} is killed!`);
     this.emit({ t: "die", who: m.uid, n: m.def.n });
     const lv = m.def.lv;
-    this.gainXp(1 + lv * lv + 4 * lv + (m.def.sp > 12 ? 5 : 0));
-    this.judgeKill(m);
+    if (mine) {
+      this.gainXp(1 + lv * lv + 4 * lv + (m.def.sp > 12 ? 5 : 0));
+      this.judgeKill(m);
+    }
     this.dropCorpse(m);
     if (m.shk) this.shopkeeperDied(m);
-    if (m.carries) { L.items.push({ x: m.x, y: m.y, item: m.carries }); this.msg("Something glitters where it fell...", "gold"); }
-    this.onKill(m);
+    if (m.carries) { L.items.push({ x: m.x, y: m.y, item: m.carries }); if (mine || this.sees(m.x, m.y)) this.msg("Something glitters where it fell...", "gold"); }
+    if (mine || (!m.leader && !(this.branch === "Q" && !m.nemesis))) this.onKill(m);
     this.deathDrops(m);
     if (p.held === m.uid) p.held = null;
     L.monsters = L.monsters.filter((o) => o !== m);

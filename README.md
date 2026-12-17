@@ -104,17 +104,34 @@ and the journal keeps what it told you.
   dig through the floor; near you they turn invisible, speed up or gain a level; lined up
   with you they zap wands, hurl potions, shoot arrows and throw daggers. They pick up what
   they can use, and drop it all when they die. Probing shows what one carries.
+- **A monster moves and shoots in the same turn**: it steps, and if that lines it up with
+  you it breathes, spits, zaps or throws at once. Cobras and nagas spit venom.
+- **Monsters that leave the level come back**: one that flees up or down the stairs, falls
+  through a trap door or digs through the floor is waiting on the level it went to, a
+  little healed.
 - **Being swallowed**: fog clouds, vortices, air elementals, ochre jellies, trappers, lurkers
-  above and purple worms take you inside. Every step in there is a blow at it; it lets you go
-  in time, unless it digests you first. A wand of digging cuts a way out.
+  above and purple worms take your square and carry you with them. Every step in there is a
+  blow at it; it lets you go in time, unless it digests you first. A wand of digging cuts a
+  way out.
 - **Polymorph**: a wand or potion of polymorph, a polymorph trap or the meat of a chameleon
-  turns you into a monster for a while, with its body, bite, speed and resistances. What does
-  not fit breaks or falls off. At 0 hit points you are yourself again. Dragon scale mail makes
-  you that dragon; a ring of polymorph control lets you choose; an amulet of unchanging stops
-  it all. `#` then Monster power lets a dragon breathe and a were-beast call its kin.
-- **Lycanthropy**: the bite of a werejackal, wererat or werewolf may pass it on. Now and
-  then, more often at night by the real clock, you turn into the beast. Holy water, a sprig
-  of wolfsbane or a prayer cures it.
+  turns you into a monster for a while. You fight with every attack the monster has in
+  NetHack (a jabberwock bites twice and claws twice, an owlbear grabs and crushes, a
+  cockatrice's touch petrifies, a nymph steals), and have its speed, strength, hit points
+  and resistances. What does not fit breaks or falls off, and a body without hands cannot
+  throw, open doors or boxes, or hold a key; a wand can still be zapped and a scroll read,
+  as in NetHack. At 0 hit points you are yourself again. Dragon scale mail makes you that
+  dragon; a ring of polymorph control lets you choose; an amulet of unchanging stops it all.
+- **Monster power** (`#`, then M): a dragon breathes, a cobra spits, an umber hulk gazes,
+  a were-beast calls its kin, a mind flayer sends out a blast, a gremlin splits in a
+  fountain, a unicorn uses its horn, a shrieker shrieks, a vampire changes shape.
+- **A polymorph beam changes things too**: every object it passes over, or at your feet when
+  zapped down, becomes another of its kind. Some resist, some shudder and are destroyed, and
+  a golem may rise from the pile. Boulders mostly become statues.
+- **Were-creatures** walk as humans with weapons and turn into the beast, more often at
+  night and under a full moon; the beast calls jackals, rats or wolves to its side. Only the
+  beast's bite passes lycanthropy on. Once bitten you turn into the beast now and then;
+  holy water, a sprig of wolfsbane or a prayer cures it. With polymorph control you are
+  asked before each change.
 
 ## The dungeon
 
@@ -130,8 +147,8 @@ maps are drawn for this game, and so are the names of its people and places.
 - **The Gilded Fort**: reached by a magic portal; the Gold Baron sits on its vault.
 - **The quest**: a portal leads home. At experience level 14 your elder sends you
   after your people's enemy, who keeps the Silver Bell. Each role has its own.
-- **The Underworld**: the Valley of the Dead, mazes, Orcus's ghost town and the lairs
-  of Baalzebub and Asmodeus. Vlad's tower (the Candelabrum) and the Hollow King's
+- **The Underworld**: the Valley of the Dead, Juiblex's swamp below it, mazes, Orcus's
+  ghost town and the lairs of Baalzebub and Asmodeus. Vlad's tower (the Candelabrum) and the Hollow King's
   tower (the Book of the Dead) stand beside it.
 - **The rite**: at the bottom the ground trembles on one square. Ring the Bell, light
   the Candelabrum with seven candles and read the Book there to open the way to
@@ -145,7 +162,9 @@ maps are drawn for this game, and so are the names of its people and places.
 - `game/index.html`, `game/style.css`: the page.
 - `game/js/game.js`: the rules. `skills.js`, `spells.js`, `commands.js`, `save.js`,
   `realm.js` (the dungeon's branches, terrain, the quest, the rite and the ascent), `kick.js`,
-  `wish.js`, `statue.js`, `muse.js` (monsters' own things), `engulf.js` and `poly.js` add to them.
+  `wish.js`, `statue.js`, `muse.js` (monsters' own things), `migrate.js` (monsters between
+  levels), `engulf.js`, `poly.js`, `form.js` (fighting in a monster's shape; `attacks.js` is
+  NetHack's table of attacks) and `polyobj.js` (polymorphed objects) add to them.
 - `game/js/data.js`, `monsters.js`: items, roles and monsters.
 - `game/js/dungeon.js`: level generation. `special.js` holds the hand-drawn levels.
 - `game/js/view.js`, `models.js`: the 3D view and its models.
