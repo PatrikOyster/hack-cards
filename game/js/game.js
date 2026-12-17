@@ -9,12 +9,13 @@ import { installSpells } from "./spells.js";
 import { installCommands } from "./commands.js";
 import { installSave } from "./save.js";
 import { installRealm } from "./realm.js";
-import { installKick } from "./kick.js";
+import { installKick, msize } from "./kick.js";
 import { installWish } from "./wish.js";
 import { installStatues } from "./statue.js";
 import { installMuse } from "./muse.js";
 import { installEngulf } from "./engulf.js";
 import { installPoly } from "./poly.js";
+import { installMigrate } from "./migrate.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, TREE, BARS, WATER, FLYING, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -176,7 +177,7 @@ export class Game {
     this.knownTraps = new Set();
     this.turn = 0;
     this.over = false;
-    this.pendingIdentify = 0; this.pickMode = "identify"; this.pendingWish = false; this.pendingPoly = null; this.genocided = new Set(); this.artifactsMade = new Set();
+    this.pendingIdentify = 0; this.pickMode = "identify"; this.pendingWish = false; this.pendingPoly = null; this.migrants = []; this.genocided = new Set(); this.artifactsMade = new Set();
     this.won = false;
     this.conduct = {};
     this.deathReason = "";
@@ -382,6 +383,7 @@ export class Game {
   // Pets that came along on the stairs find a spot next to you.
   placePets() {
     this.settleStatueTraps();
+    this.arriveMigrants();
     const L = this.level, p = this.p;
     for (const m of this.bringPets || []) {
       const spot = DIR8.map(([dx, dy]) => [p.x + dx, p.y + dy]).find(([x, y]) => L.open(x, y) && !L.closedDoor(x, y) && !this.occupied(x, y));
@@ -452,7 +454,7 @@ export class Game {
       return;
     }
     // otherwise follow you, wandering a little when close (and coming back with what it carries)
-    if (dist > 2 || (m.carries && dist > 1 && rn(m.apport))) this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]);
+    if (dist > 2 || (m.carries && dist > 1 && rn(m.apport))) this.stepMonster(m, (nx, ny) => this.awayScore(distMap, nx, ny));
     else if (rand() < 0.4) this.stepMonster(m, (nx, ny) => (cheb(nx, ny, p.x, p.y) <= 2 ? rand() : -9));
   }
 
@@ -2907,7 +2909,7 @@ export class Game {
   monsterTrap(m, t) {
     const L = this.level, seen = this.sees(m.x, m.y), n = m.def.n;
     if (t.kind === "statue trap") return; // only you can wake it
-    if (m.def.fx?.fly && (t.kind === "pit" || t.kind === "bear trap" || t.kind === "trap door" || t.kind === "land mine")) return;
+    if (m.def.fx?.fly && (t.kind === "pit" || t.kind === "bear trap" || t.kind === "trap door" || t.kind === "hole" || t.kind === "land mine")) return;
     if (seen) this.discoverTrap(t, true);
     const say = (s, k = "") => { if (seen) this.msg(s, k); };
     switch (t.kind) {
@@ -2916,7 +2918,9 @@ export class Game {
       case "pit": say(`The ${n} falls into a pit!`); this.hurtMonster(m, rnd(6), "killed"); m.trappedT = 3 + rn(3); break;
       case "sleeping gas trap": say(`The ${n} falls asleep in a cloud of gas.`); m.sleepT = 6 + rnd(10); break;
       case "teleport trap": { const [x, y] = L.randomFloor((x2, y2) => !this.occupied(x2, y2)); this.emit({ t: "teleport", who: m.uid }); m.x = x; m.y = y; say(`The ${n} vanishes!`); break; }
-      case "trap door": if (m.def.fx?.unique || m.carries) break; say(`The ${n} falls through a trap door!`); this.emit({ t: "die", who: m.uid, n: m.def.n }); L.monsters = L.monsters.filter((o) => o !== m); break;
+      // the huge do not fit; the rest come out on the level below (mlevel_tele_trap)
+      case "trap door": case "hole": if (msize(m.def) < 4) this.monsterFalls(m, t, seen); break;
+      case "level teleporter": this.monsterFalls(m, t, seen); break;
       case "polymorph trap": if (!m.def.fx?.unique && !m.shk && !m.tame) { t.seen = t.seen || !!this.sees(m.x, m.y); this.polyMonster(m); } break;
       case "fire trap": say(`A tower of flame engulfs the ${n}!`); this.hurtMonster(m, dice(2, 4) + 2, "burned"); break;
       case "land mine": say(`KAABLAMM!!! The ${n} triggers a land mine!`, "bad"); this.hurtMonster(m, rnd(16) + 4, "killed"); t.kind = "pit"; break;
@@ -4441,7 +4445,7 @@ export class Game {
       if (!f || cheb(f.x, f.y, m.x, m.y) > 3) m.foe = null;
     }
     if (m.peaceful) {
-      if (m.inv?.length && !m.shk && this.museDefend(m)) return;
+      if (!m.shk && this.museDefend(m)) return;
       if (m.shk) this.shopkeeperTurn(m, distMap);
       else if (m.stay) { /* sits still */ }
       else if (rand() < 0.5) this.stepMonster(m, (nx, ny) => (m.priest && L.roomOf[L.idx(nx, ny)] !== L.temple?.room ? -99 : rand()));
@@ -4449,7 +4453,7 @@ export class Game {
     }
     if (sees) m.aware = true;
     // hurt, it reaches for what will save it; otherwise for what makes it stronger
-    if (m.inv?.length && (this.museDefend(m) || this.museMisc(m))) return;
+    if (this.museDefend(m) || (m.inv?.length && this.museMisc(m))) return;
     if (fx.gaze && this.gazeAttack(m)) return;
     if (fx.teleport && rand() < 0.08) {
       const [tx, ty] = L.randomFloor((x2, y2) => !this.occupied(x2, y2));
@@ -4475,17 +4479,28 @@ export class Game {
     }
     if (d.sp === 0) return;
 
+    // NetHack's dochug(): "Monsters can move and then shoot on same turn; our hero can't."
+    // Having moved, one that is still not next to you may use what reaches: a wand, a flask,
+    // an arrow, its breath or a spell.
+    const shoot = () => {
+      if (this.over || m.hp <= 0 || m.sleepT > 0 || m.trappedT > 0 || !L.monsters.includes(m)) return;
+      const far = cheb(m.x, m.y, p.x, p.y);
+      if (far <= 1) return;
+      if (ax === p.x && ay === p.y && m.inv?.length && this.museAttack(m, far)) return;
+      this.monsterBreathes(m, ax, ay);
+    };
+    let ax = p.x, ay = p.y;
     if (m.flee > 0) {
       m.flee--;
-      this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]);
+      this.stepMonster(m, (nx, ny) => this.awayScore(distMap, nx, ny));
+      shoot();
       return;
     }
-    if (dist <= 2 && this.scaryAt(p.x, p.y) && !this.fearless(m)) { m.flee = Math.max(m.flee, 2 + rn(3)); this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]); return; }
+    if (dist <= 2 && this.scaryAt(p.x, p.y) && !this.fearless(m)) { m.flee = Math.max(m.flee, 2 + rn(3)); this.stepMonster(m, (nx, ny) => this.awayScore(distMap, nx, ny)); return; }
     // Elbereth: it will not strike you in melee, and runs
-    if (dist === 1 && (d.at[0] || fx.sticky) && this.elberethScares(m)) { this.stepMonster(m, (nx, ny) => -distMap[L.idx(nx, ny)]); return; }
+    if (dist === 1 && (d.at[0] || fx.sticky) && this.elberethScares(m)) { this.stepMonster(m, (nx, ny) => this.awayScore(distMap, nx, ny)); return; }
     // NetHack's set_apparxy(): a monster that cannot see you invisible knows only roughly where
     // you are. One time in three it has you; otherwise it picks a square within one of you.
-    let ax = p.x, ay = p.y;
     if (this.has("invis") && !fx.seeinv && rn(3)) {
       for (let n = 0; n < 20; n++) {
         const gx = p.x - 1 + rn(3), gy = p.y - 1 + rn(3);
@@ -4502,8 +4517,8 @@ export class Game {
       }
       return;
     }
-    // a wand, a flask or an arrow, if it has one and a clear line to you
-    if (found && m.inv?.length && this.museAttack(m, dist)) return;
+    // next to you it uses a wand or a flask instead of its blow, if it has one (mattacku)
+    if (found && dist === 1 && m.inv?.length && this.museAttack(m, dist)) return;
     const adjacent = found && dist === 1 && (!(m.blindT > 0) || rand() < 0.5) && L.canStep(m.x, m.y, Math.sign(p.x - m.x), Math.sign(p.y - m.y), false, FLYING);
     if (adjacent && (d.at[0] || fx.sticky)) {
       if (fx.erratic && rand() < 0.3) { this.stepMonster(m, () => rand()); return; }
@@ -4513,24 +4528,33 @@ export class Game {
     }
     // it gropes towards the square it has in mind
     if (!found && dist <= 2 && m.aware) { this.stepMonster(m, (nx, ny) => -cheb(nx, ny, ax, ay) + rand() * 0.1); return; }
-    // breath weapons and spells along a line (aimed at where it thinks you are)
-    const ldx = ax - m.x, ldy = ay - m.y;
-    const lined = (ldx === 0 || ldy === 0 || Math.abs(ldx) === Math.abs(ldy)) && dist <= 7 && dist > 1;
-    if (sees && lined && (fx.breath || fx.caster) && rand() < 0.35) {
-      const dir = [Math.sign(ldx), Math.sign(ldy)];
-      m.faced = dir;
-      const kind = fx.breath || "magic";
-      this.msg(fx.breath ? `The ${d.n} breathes ${{ lightning: "lightning", disint: "a disintegration blast", magic: "magic missiles", acid: "acid", poison: "poison gas" }[kind] || kind}!` : `The ${d.n} casts a spell!`, "bad");
-      this.ray(m, dir, kind, m);
-      return;
-    }
-    if (fx.erratic && rand() < 0.4) { this.stepMonster(m, () => rand()); return; }
-    if (m.aware && distMap[L.idx(m.x, m.y)] >= 0 && distMap[L.idx(m.x, m.y)] < 25) {
-      this.stepMonster(m, (nx, ny) => { const v = distMap[L.idx(nx, ny)]; return v < 0 ? -999 : -v + rand() * 0.1; });
+    // it moves, and then looses what it has if it is still not upon you
+    if (fx.erratic && rand() < 0.4) this.stepMonster(m, () => rand());
+    else if (m.aware && distMap[L.idx(m.x, m.y)] >= 0 && distMap[L.idx(m.x, m.y)] < 25) {
+      // of the squares that bring it as near, the one nearest as the crow flies (m_move's dist2)
+      this.stepMonster(m, (nx, ny) => { const v = distMap[L.idx(nx, ny)]; return v < 0 ? -999 : -v - ((nx - ax) ** 2 + (ny - ay) ** 2) * 1e-4 + rand() * 1e-5; });
     } else if (rand() < 0.5) {
       this.stepMonster(m, () => rand());
     }
+    shoot();
   }
+
+  // Breath weapons and spells along a line, aimed at where it thinks you are.
+  monsterBreathes(m, ax, ay) {
+    const L = this.level, d = m.def, fx = this.mfx(m);
+    if (!(fx.breath || fx.caster) || !L.lit[L.idx(m.x, m.y)] || m.blindT > 0) return false;
+    const ldx = ax - m.x, ldy = ay - m.y, far = Math.max(Math.abs(ldx), Math.abs(ldy));
+    if (!(ldx === 0 || ldy === 0 || Math.abs(ldx) === Math.abs(ldy)) || far > 7 || far <= 1 || rand() >= 0.35) return false;
+    const dir = [Math.sign(ldx), Math.sign(ldy)];
+    m.faced = dir;
+    const kind = fx.breath || "magic";
+    this.msg(fx.breath ? `The ${d.n} breathes ${{ lightning: "lightning", disint: "a disintegration blast", magic: "magic missiles", acid: "acid", poison: "poison gas" }[kind] || kind}!` : `The ${d.n} casts a spell!`, "bad");
+    this.ray(m, dir, kind, m);
+    return true;
+  }
+
+  // A fleeing monster's step: the farther from you the better.
+  awayScore(distMap, nx, ny) { const v = distMap[this.level.idx(nx, ny)], p = this.p; return v < 0 ? -999 : v + ((nx - p.x) ** 2 + (ny - p.y) ** 2) * 1e-4 + rand() * 1e-5; }
 
   // Hands open doors; giants and the like break locked ones; amorphous things ooze under.
   monsterOpens(m, state) {
@@ -4753,3 +4777,4 @@ installStatues(Game, { statueDef });
 installMuse(Game);
 installEngulf(Game);
 installPoly(Game);
+installMigrate(Game);

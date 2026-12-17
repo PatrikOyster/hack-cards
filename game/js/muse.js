@@ -158,19 +158,27 @@ export function installMuse(Game) {
       const p = this.p, L = this.level;
       const frac = p.lvl < 10 ? 5 : p.lvl < 14 ? 4 : 3;
       if (m.hp >= m.maxhp || (m.hp >= 10 && m.hp * frac >= m.maxhp)) return false;
-      if (!m.inv?.length || !this.usesItems(m)) return false;
+      const kit = !!m.inv?.length && this.usesItems(m);
+      // it flees only from what is near (within five squares), and not while it holds you
+      const near = (m.x - p.x) ** 2 + (m.y - p.y) ** 2 <= 25 && p.held !== m.uid && p.engulfed !== m.uid && !(m.trappedT > 0);
       let it;
-      if (!m.peaceful) {
-        if ((it = this.museHas(m, "wand of digging")) && !m.shk && !m.priest && this.canDigDown() && L.tile(m.x, m.y) === FLOOR && !this.featureAt(m.x, m.y) && !this.trapAt(m.x, m.y) && !this.mfx(m).unique && !m.carries) {
-          const seen = this.museSay(m, "zaps", it);
+      if (!m.peaceful && near) {
+        // the stairs under it, or a trap door within a step; with something better in its
+        // pack it takes the way out one time in three
+        const way = this.escapeRoute(m);
+        const better = kit && ["wand of digging", "wand of teleportation", "scroll of teleportation"].some((id) => this.museHas(m, id));
+        if (way && (!better || !rn(3))) return this.useEscape(m, way);
+      }
+      if (!kit) return false;
+      if (!m.peaceful && near) {
+        if ((it = this.museHas(m, "wand of digging")) && this.mayLeave(m) && !this.mfx(m).fly && this.canDigDown() && L.tile(m.x, m.y) === FLOOR && !this.featureAt(m.x, m.y) && !this.trapAt(m.x, m.y)) {
+          const seen = this.museSay(m, "zaps", it), n = m.def.n;
           it.charges--;
-          if (seen) this.msg(`The ${m.def.n} digs a hole through the floor, and is gone.`);
+          if (seen) this.msg(`The ${n} has made a hole in the floor. The ${n} falls through...`);
+          else this.msg("You hear something crash through the floor.");
           this.museKnow(seen, it);
           L.traps.push({ x: m.x, y: m.y, kind: "hole", seen });
-          this.emit({ t: "die", who: m.uid, n: m.def.n, gone: true });
-          L.monsters = L.monsters.filter((o) => o !== m);
-          if (p.held === m.uid) p.held = null;
-          m.hp = 0; m.escaped = true;
+          this.migrate(m, this.fallTarget());
           this.emit({ t: "map" });
           return true;
         }
