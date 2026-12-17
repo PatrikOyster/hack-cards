@@ -151,7 +151,7 @@ export function installCommands(Game) {
       if (m.asleep || m.sleepT > 0) { this.msg(`${The} seems not to notice you.`); return true; }
       const says = (s) => this.msg(`${The} says: "${s}"`), does = (s) => this.msg(`${The} ${s}`);
       if (m.shk) {
-        const s = L.shop, owe = this.unpaid().reduce((t, i) => t + i.unpaid * (i.qty || 1), 0);
+        const s = this.shopOf(m), owe = this.unpaid().reduce((t, i) => t + i.unpaid * (i.qty || 1), 0);
         if (s?.angry) says("Thief! You will pay for this!");
         else if (owe) says(`You owe me ${owe} gold. Pay (P) before you leave, please.`);
         else if (this.shopAt(p.x, p.y)) says(`Welcome to my ${s?.name || "shop"}! Step on what you like and I will name my price.`);

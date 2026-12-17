@@ -547,7 +547,7 @@ export function installRealm(Game) {
     },
     // Minetown's shop always has candles to sell (the rite needs seven).
     stockCandles() {
-      const L = this.level, s = L.shop;
+      const L = this.level, s = this.shops().find((o) => o.kind === "chandlery") || this.shops()[0];
       if (!s) return;
       const free = [];
       for (let k = 0; k < L.tiles.length; k++) { const x = k % L.w, y = (k / L.w) | 0; if (L.roomOf[k] === s.room && L.tile(x, y) === FLOOR && !(x === s.home[0] && y === s.home[1]) && !L.monsterAt(x, y)) free.push([x, y]); }

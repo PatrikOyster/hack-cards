@@ -110,7 +110,7 @@ export class Bot {
     const horn = inv.find((i) => i.def.id === "unicorn horn" && i.buc !== "c");
     if (horn && (p.conf > 0 || p.stun > 0 || (p.blind > 0 && !p.face))) return { kind: "use", uid: horn.uid };
     if (game.fountainAt(p.x, p.y) && !visible.length && p.hp > p.maxhp / 2 && !game.has("levitation") && this.drankAt !== game.turn - 1 && Math.random() < 0.5) { this.drankAt = game.turn; return { kind: "quaffFountain" }; }
-    if (game.unpaid().length || (game.level.shop?.angry && game.p.gold > 1000 + game.depth * 100 && game.shopkeeper())) return { kind: "pay" };
+    if (game.unpaid().length || (game.curShop()?.angry && game.p.gold > 1000 + game.depth * 100 && game.shopkeeper())) return { kind: "pay" };
     const adjacent = visible.filter((m) => cheb(m.x, m.y, p.x, p.y) === 1 && L.canStep(p.x, p.y, Math.sign(m.x - p.x), Math.sign(m.y - p.y)));
     const find = (pred) => inv.find(pred);
 
@@ -248,7 +248,8 @@ export class Bot {
     if (hunt.length) goals.push(...hunt.map((m) => [m.x, m.y]));
     else {
       for (const it of L.items) if (L.seen[L.idx(it.x, it.y)] && can([it.x, it.y]) && !it.dropped && !it.price && it.item.def.id !== "scroll of scare monster" && !tooHeavy(it.item) && !(it.item.def.container && (it.item.opened || (it.item.forceTries || 0) >= 8))) goals.push([it.x, it.y]);
-      for (const g of L.gold) if (L.seen[L.idx(g.x, g.y)] && can([g.x, g.y])) goals.push([g.x, g.y]);
+      // (the vault's gold is not worth the guard's attention)
+      for (const g of L.gold) if (L.seen[L.idx(g.x, g.y)] && can([g.x, g.y]) && !game.inVault(g.x, g.y)) goals.push([g.x, g.y]);
       if (!goals.length) {
         const fr = this.frontier(game).filter(can);
         // off the main road (a fort, a plane): the portal is the way on

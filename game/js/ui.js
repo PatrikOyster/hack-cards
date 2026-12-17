@@ -243,8 +243,8 @@ export class UI {
       row.append(img, text);
       rows.unshift(row);
     }
-    const s = game.level.shop;
-    if (s && game.shopAt(game.p.x, game.p.y) && !s.dead) head.textContent = s.name;
+    const s = game.shopAt(game.p.x, game.p.y);
+    if (s && !s.dead) head.textContent = s.name;
     el.replaceChildren(head, ...rows);
   }
 
@@ -515,7 +515,9 @@ export class UI {
   }
 
   renderMinimap(game) {
-    const L = game.level, ctx = this.mini, s = 4;
+    const L = game.level, ctx = this.mini, s = 4, c = ctx.canvas;
+    // the map is as big as the level (a level from an old save may have another shape)
+    if (c.width !== L.w * s || c.height !== L.h * s) { c.width = L.w * s; c.height = L.h * s; }
     ctx.clearRect(0, 0, L.w * s, L.h * s);
     for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
       const k = L.idx(x, y);

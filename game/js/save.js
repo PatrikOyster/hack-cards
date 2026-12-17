@@ -208,7 +208,7 @@ export function installSave(Game, { corpseDef, getUid, setUid }) {
         if (m.shk || m.priest) m.peaceful = true;
         m.aware = false; m.flee = 0;
       }
-      if (B.shop) { B.shop.angry = false; B.shop.greeted = false; }
+      for (const s of B.shops || (B.shop ? [B.shop] : [])) { s.angry = false; s.greeted = false; }
       // everything the hero carried lies where they fell, four things in five cursed.
       // One who was turned to stone stands there still, with it all inside.
       const stoned = /turned to stone/.test(this.deathReason || "");

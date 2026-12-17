@@ -19,6 +19,7 @@ import { installMigrate } from "./migrate.js";
 import { installPolyObj } from "./polyobj.js";
 import { installForm } from "./form.js";
 import { installSecrets } from "./secrets.js";
+import { installRooms } from "./rooms.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, TREE, BARS, WATER, FLYING, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -300,6 +301,8 @@ export class Game {
       this.emit({ t: "level" });
       return;
     }
+    // a shop or a lair takes a room for itself, before the ordinary rooms are filled
+    if (!kind && !L.rooms.some((r) => r.cave)) this.makeSpecialRoom();
     const plainRooms = L.rooms.filter((r) => !r.special);
     // like NetHack: each room has a 1/3 chance of a monster (more come later, 1 in 70 turns)
     let nMon = L.rooms.filter(() => rand() < 1 / 3).length;
@@ -320,7 +323,6 @@ export class Game {
       L.gold.push({ x, y, amount: dice(depth + 2, 25) });
     }
     this.placeTraps();
-    if (depth >= 2 && rand() < 0.6) this.makeShop();
     const altarRooms = plainRooms.filter(() => rand() < 1 / 60);
     if (depth > 8 && rand() < 0.2) altarRooms.push(pick(plainRooms));
     for (const r of new Set(altarRooms)) for (let tries = 0; tries < 10; tries++) {
@@ -352,16 +354,6 @@ export class Game {
       if (rn(Math.max(2, 80 - depth * 2)) === 0) { const s = freeSpot(r); if (s) this.makeGrave(...s); }
     }
     this.placeStatues(plainRooms, freeSpot);
-    // NetHack's throne room: past level 4, one level in six has a court asleep around its throne
-    if (!kind && depth > 4 && rn(6) === 0 && plainRooms.length) {
-      const r = pick(plainRooms), s = freeSpot(r);
-      if (s) {
-        L.thrones.push({ x: s[0], y: s[1] });
-        for (let i = 0, n = 3 + rn(5); i < n; i++) { const m = this.spawnRandomMonster(false, s); if (m && !m.peaceful) m.asleep = true; }
-        const c = this.freeSpots(1, s[0], s[1])[0];
-        if (c && !this.featureAt(...c)) { const box = this.placeBox(...c); box.gold += dice(depth + 4, 40); }
-      }
-    }
     // a few words left in the dust by those who came before
     for (const r of plainRooms) if (rn(40) === 0) { const s = freeSpot(r); if (s) L.engravings.push({ x: s[0], y: s[1], type: "dust", text: pick(["Elbereth", "Vlad was here", "ad aerarium", "X marks the spot", "They say that hell is other levels", "Beware of the newt", "Owlbear was here", "You won't get it up the steps"]) }); }
     if (kind === "oracle") this.fillOracle();
@@ -709,12 +701,15 @@ export class Game {
     L.temple = { room: temple.id, align };
     const priest = this.spawnMonster(MONSTERS.find((m) => m.n === "priest"), ax + 1, ay);
     priest.peaceful = true; priest.priest = true;
-    this.makeShop((r) => r.special === "house" && r.w >= 3 && r.h >= 3);
+    // the shops of the town: a chandler always, and most of the other trades
+    const house = (r) => r.special === "house" && r.w >= 3 && r.h >= 3;
+    this.makeShop(house, "chandlery");
+    for (const trade of ["general store", "delicatessen", "hardware store"]) if (rn(10)) this.makeShop(house, trade);
     const street = (x, y) => L.roomOf[L.idx(x, y)] === 0 && x >= T.x && y >= T.y && x < T.x + T.w && y < T.y + T.h && !DIR8.some(([dx, dy]) => L.tile(x + dx, y + dy) === DOOR);
     for (let i = 0; i < 2; i++) { const [x, y] = this.caveSpot(street); L.fountains.push({ x, y, magic: rn(7) === 0 }); }
     for (const [n, c] of [["watchman", 4], ["watch captain", 1]]) for (let i = 0; i < c; i++) { const m = this.denizen(n, this.caveSpot(street), true); if (m) { m.watch = true; m.asleep = false; } }
     for (const [n, c] of [["gnome", 7], ["gnome lord", 2], ["dwarf", 2], ["dwarf lord", 1], ["hobbit", 2]]) for (let i = 0; i < c; i++) this.denizen(n, this.caveSpot(street), true);
-    const houses = L.rooms.filter((r) => r.special === "house" && r.id !== L.shop?.room);
+    const houses = L.rooms.filter((r) => r.special === "house" && !this.shops().some((s) => s.room === r.id));
     for (const r of houses) if (rn(2)) { const x = r.x + rn(r.w), y = r.y + rn(r.h); L.items.push({ x, y, item: this.randomItem() }); }
   }
   // NetHack's bigrm: a hall full of monsters and things.
@@ -1149,6 +1144,7 @@ export class Game {
   arrive() {
     const p = this.p, L = this.level;
     this.shopStep();
+    this.enterRoom();
     const temple = this.inTemple();
     if (temple && !p.inTemple) {
       const own = temple.align === this.char.align;
@@ -2071,65 +2067,7 @@ export class Game {
   }
 
   // ------------------------------------------------------------ shops ----
-  static SHK_NAMES = ["Asidonhopo", "Izchak", "Njezjin", "Tsjernigof", "Ostraticky", "Kabalebo", "Enontekis", "Akalapi", "Sipaliwini", "Lebaksi", "Hebiwerie", "Ymla", "Gomel", "Nosalnef", "Tirebolu", "Brienne", "Yelpur", "Kerloch", "Faldan", "Mirosk"];
-  static SHOP_TYPES = [
-    { name: "general store", cats: null, w: 4 },
-    { name: "armor shop", cats: ["armor"], w: 2 },
-    { name: "weapon shop", cats: ["weapon"], w: 2 },
-    { name: "delicatessen", cats: ["food"], w: 1 },
-    { name: "jewelers", cats: ["ring", "amulet"], w: 1 },
-    { name: "rare books", cats: ["scroll", "spellbook"], w: 1 },
-    { name: "liquor emporium", cats: ["potion"], w: 1 },
-    { name: "quality apparel and accessories", cats: ["wand", "armor"], w: 1 },
-  ];
-  // A room with a single door becomes a shop with a shopkeeper by the door.
-  makeShop(only = (r) => !r.special) {
-    const L = this.level;
-    const doorsOf = (ri) => { const out = []; for (let k = 0; k < L.tiles.length; k++) if (L.tiles[k] === DOOR && L.wallOf[k] === ri) out.push(k); return out; };
-    const cands = [];
-    L.rooms.forEach((r, ri) => {
-      if (r.w * r.h < 6 || r.w * r.h > 48) return;
-      const inside = (x, y) => x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
-      if (inside(...L.start) || inside(...L.stairs)) return;
-      const ds = doorsOf(ri);
-      if (ds.length === 1 && only(r)) cands.push({ r, ri, door: ds[0] });
-    });
-    if (!cands.length) return;
-    const { r, ri, door } = pick(cands);
-    const dx0 = door % L.w, dy0 = Math.floor(door / L.w);
-    // the tile just inside the door
-    let home = null;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const x = dx0 + dx, y = dy0 + dy; if (L.roomOf[L.idx(x, y)] === ri) home = [x, y]; }
-    if (!home) return;
-    const aside = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([dx, dy]) => [home[0] + dx, home[1] + dy]).find(([x, y]) => L.roomOf[L.idx(x, y)] === ri && cheb(x, y, dx0, dy0) === 2 || (L.roomOf[L.idx(x, y)] === ri && cheb(x, y, dx0, dy0) > 1)) || home;
-    const type = weighted(Game.SHOP_TYPES.map((t) => ({ ...t, prob: t.w })));
-    const shkName = pick(Game.SHK_NAMES);
-    const shop = { id: this.levelKey(), room: ri, door: [dx0, dy0], home, aside, name: `${shkName}'s ${type.name}`, shk: shkName, angry: false, dead: false, greeted: false };
-    L.shop = shop;
-    L.doors[door] = 1; // an open door
-    r.lit = true;
-    // clear the room
-    const inShop = (x, y) => L.roomOf[L.idx(x, y)] === ri;
-    L.monsters = L.monsters.filter((m) => !inShop(m.x, m.y));
-    L.items = L.items.filter((f) => !inShop(f.x, f.y));
-    L.gold = L.gold.filter((g) => !inShop(g.x, g.y));
-    L.traps = (L.traps || []).filter((t) => !inShop(t.x, t.y));
-    // stock
-    for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) {
-      if (!inShop(x, y) || (x === home[0] && y === home[1]) || (x === aside[0] && y === aside[1])) continue;
-      if (rand() < 0.12) continue;
-      let it;
-      for (let n = 0; n < 30; n++) { it = this.randomItem(); if (!type.cats || type.cats.includes(it.def.cat)) break; }
-      if (it.def.cat === "goal") continue;
-      L.items.push({ x, y, item: it, price: this.priceOf(it) });
-    }
-    // the shopkeeper
-    const def = { n: "shopkeeper", b: "humanoid", c: 0xc8a060, s: 1.05, lv: 12, sp: 18, ac: 0, at: [4, 4], fx: { weapon: true, hat: true, beard: true }, nocorpse: true };
-    const m = this.spawnMonster(def, ...home);
-    m.hp = m.maxhp = 60 + this.depth * 10;
-    m.peaceful = true; m.shk = true; m.shkName = shkName; m.gold = 300 + this.depth * 150;
-    m.asleep = false;
-  }
+  // (Shops are made in rooms.js.)
   basePrice(it) {
     const d = it.def;
     if (d.cost) return d.cost;
@@ -2153,14 +2091,12 @@ export class Game {
     p *= c > 18 ? 0.5 : c === 18 ? 0.67 : c >= 16 ? 0.75 : c <= 5 ? 2 : c <= 7 ? 1.5 : c <= 10 ? 1.33 : 1;
     return Math.max(1, Math.round(p));
   }
-  shopAt(x, y) { const s = this.level.shop; return s && this.level.roomOf[this.level.idx(x, y)] === s.room ? s : null; }
   // NetHack's costly_spot(): the shop floor, but not the shopkeeper's post just inside the door.
   // Nothing dropped on that square is bought, sold or charged for.
   costlyAt(x, y) { const s = this.shopAt(x, y); return s && !(s.home[0] === x && s.home[1] === y) ? s : null; }
-  shopkeeper() { return this.level.monsters.find((m) => m.shk && m.hp > 0); }
   // He cannot see you invisible, but he senses you, and keeps his door.
-  shopBars(m) { return !!m && m.shk && m.peaceful && !this.level.shop?.angry && this.has("invis"); }
-  shopAngry(m) { return !m.peaceful || this.level.shop?.angry; }
+  shopBars(m) { return !!m && m.shk && m.peaceful && !this.shopOf(m)?.angry && this.has("invis"); }
+  shopAngry(m) { return !m.peaceful || this.shopOf(m)?.angry; }
   unpaid() { return this.inv.filter((i) => i.unpaid); }
   // Sell what you drop in a shop.
   sell(fi) {
@@ -2187,7 +2123,7 @@ export class Game {
     this.p.gold -= fi.price; m.gold += fi.price;
     this.level.items = this.level.items.filter((o) => o !== fi);
     this.addToInv(fi.item);
-    this.msg(`You buy ${this.itemName(fi.item, true)} for ${fi.price} gold. "Thank you for shopping at ${this.level.shop.name}!"`, "gold");
+    this.msg(`You buy ${this.itemName(fi.item, true)} for ${fi.price} gold. "Thank you for shopping at ${this.curShop().name}!"`, "gold");
     this.emit({ t: "gold", amount: -fi.price });
     return true;
   }
@@ -2195,9 +2131,9 @@ export class Game {
   pay() {
     const m = this.shopkeeper(), list = this.unpaid();
     if (!m) { this.msg("There is nobody here to pay."); return false; }
-    if (this.level.shop?.angry || !m.peaceful) {
+    if (this.shopOf(m)?.angry || !m.peaceful) {
       const due = 1000 + this.depth * 100;
-      if (this.p.gold >= due) { this.p.gold -= due; m.gold += due; m.peaceful = true; this.level.shop.angry = false; this.msg(`You give ${m.shkName} ${due} gold. ${m.shkName} calms down.`); return true; }
+      if (this.p.gold >= due) { this.p.gold -= due; m.gold += due; m.peaceful = true; this.shopOf(m).angry = false; this.msg(`You give ${m.shkName} ${due} gold. ${m.shkName} calms down.`); return true; }
       this.msg(`${m.shkName}: "You owe me ${due} gold, thief!"`, "bad"); return false;
     }
     if (!list.length) { this.msg(`You do not owe ${m.shkName} anything.`); return false; }
@@ -2211,15 +2147,16 @@ export class Game {
     }
     this.p.gold -= total; m.gold += total;
     for (const it of list) delete it.unpaid;
-    this.msg(`You pay ${total} gold. "Thank you for shopping at ${this.level.shop.name}!"`, "gold");
+    this.msg(`You pay ${total} gold. "Thank you for shopping at ${this.curShop().name}!"`, "gold");
     this.emit({ t: "gold", amount: -total });
     return true;
   }
   // Greetings when you come in; robbery when you leave without paying.
-  shopStep() {
-    const s = this.level.shop, p = this.p;
+  shopStep() { for (const s of this.shops()) this.shopStepIn(s); }
+  shopStepIn(s) {
+    const p = this.p;
     if (!s || s.dead) return;
-    const m = this.shopkeeper(), here = this.shopAt(p.x, p.y);
+    const m = this.shopkeeper(s), here = this.shopAt(p.x, p.y) === s;
     // NetHack's u_entered_shop(): told once each time you come to the door unseen
     const atDoor = p.x === s.door[0] && p.y === s.door[1];
     if (atDoor && !s.inside && this.shopBars(m) && !s.sensed) {
@@ -2232,7 +2169,7 @@ export class Game {
       else if (m && m.peaceful) this.msg(`"Hello, ${this.char.name || "adventurer"}! Welcome to ${s.name}!" (Drop or toss things to ${m.shkName} to sell them; B buys, P pays.)`);
     } else if (!here && s.inside) {
       s.inside = false;
-      const owed = this.unpaid();
+      const owed = this.unpaid().filter((i) => !i.shop || i.shop === s.id);
       if (owed.length && m && m.peaceful) {
         const total = owed.reduce((a, i) => a + i.unpaid, 0);
         for (const it of owed) delete it.unpaid;
@@ -2263,7 +2200,7 @@ export class Game {
     this.arrive();
   }
   shopkeeperTurn(m) {
-    const s = this.level.shop, p = this.p;
+    const s = this.shopOf(m), p = this.p;
     if (!s) return;
     // stand in front of the door when you carry unpaid goods, step aside otherwise
     const owes = this.unpaid().length && this.shopAt(p.x, p.y);
@@ -2313,23 +2250,24 @@ export class Game {
     if (n) this.msg("An alarm sounds! The Keystone Kops are after you!", "bad");
   }
   angerShopkeeper(m) {
-    if (!m.peaceful && this.level.shop?.angry) return;
+    const s = this.shopOf(m);
+    if (!m.peaceful && s?.angry) return;
     m.peaceful = false; m.aware = true; m.asleep = false;
-    if (this.level.shop) this.level.shop.angry = true;
+    if (s) s.angry = true;
     this.msg(`${m.shkName} gets angry! "You thief!"`, "bad");
   }
   shopDoorBroken(x, y) {
-    const s = this.level.shop, m = this.shopkeeper();
-    if (!s || s.door[0] !== x || s.door[1] !== y || !m || !m.peaceful) return;
+    const s = this.shops().find((o) => o.door[0] === x && o.door[1] === y), m = s && this.shopkeeper(s);
+    if (!s || !m || !m.peaceful) return;
     this.msg(`${m.shkName} shouts: "Who broke my door?! That will be 400 gold!"`, "bad");
     if (this.p.gold >= 400) { this.p.gold -= 400; m.gold += 400; this.msg("You pay for the door."); } else this.angerShopkeeper(m);
   }
   shopkeeperDied(m) {
-    const s = this.level.shop, L = this.level;
+    const s = this.shopOf(m), L = this.level;
     if (!s) return;
     s.dead = true;
-    for (const f of L.items) if (f.price) delete f.price;
-    for (const it of this.inv) delete it.unpaid;
+    for (const f of L.items) if (f.price && L.roomOf[L.idx(f.x, f.y)] === s.room) delete f.price;
+    for (const it of this.inv) if (!it.shop || it.shop === s.id) delete it.unpaid;
     if (m.gold) L.gold.push({ x: m.x, y: m.y, amount: m.gold });
     this.msg(`${m.shkName}'s shop is yours for the taking.`, "gold");
   }
@@ -2582,7 +2520,7 @@ export class Game {
       return true;
     }
     // tossing something to a shopkeeper offers it for sale
-    if (target && target.shk && target.peaceful && !fired && this.shopAt(target.x, target.y) && !this.level.shop.dead) {
+    if (target && target.shk && target.peaceful && !fired && this.shopAt(target.x, target.y) && !this.shopOf(target)?.dead) {
       this.msg(`${target.shkName} catches ${this.itemName(it, true)}.`);
       const fi = { x: target.x, y: target.y, item: it, dropped: true };
       L.items.push(fi);
@@ -2783,7 +2721,7 @@ export class Game {
     if (heavier > this.burden()) this.msg(`You have ${heavier >= 4 ? "extreme difficulty" : heavier >= 2 ? "much trouble" : "a little trouble"} lifting ${this.itemName(fi.item, true)}.`);
     this.level.items = this.level.items.filter((o) => o !== fi);
     if (!fi.price && this.liftScare(fi.item)) return true;
-    if (fi.price) { fi.item.unpaid = fi.price; fi.item.shop = this.level.shop?.id; }
+    if (fi.price) { fi.item.unpaid = fi.price; fi.item.shop = (this.shopAt(fi.x, fi.y) || this.curShop())?.id; }
     this.addToInv(fi.item);
     this.msg(`You pick up ${this.itemName(fi.item, true)}${fi.price ? ` (unpaid, ${fi.price} gold)` : ""}.`);
     if (fi.item.def.cat === "goal") this.crownTaken();
@@ -4799,6 +4737,7 @@ export class Game {
     if (this.has("searching")) this.search(0.25);
     else this.search(0.04);
     this.vaultTick();
+    this.levelSounds();
     // corpses on the floor rot away
     if (this.turn % 10 === 0) L.items = L.items.filter((fi) => !fi.item.def.corpse || CORPSE_FX[fi.item.def.corpse.n]?.fresh || this.corpseAge(fi.item) < 260);
     this.realmTurn();
@@ -4893,3 +4832,4 @@ installMigrate(Game);
 installPolyObj(Game);
 installForm(Game);
 installSecrets(Game, { corpseDef });
+installRooms(Game, { corpseDef });
