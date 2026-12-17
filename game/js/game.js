@@ -1017,6 +1017,8 @@ export class Game {
       const e = this.engulfer();
       if (e) { this.msg(`You can't do that from inside the ${e.def.n}.`); return false; }
     }
+    // a body without hands, or without a voice (never the bot's concern: it is told no, too)
+    if (this.p.poly) { const no = this.formBlocks(kind, args); if (no) { this.msg(no); return false; } }
     const took = this[kind](...args);
     this.burdenMsg();
     const now = gearBonus();
@@ -1056,7 +1058,11 @@ export class Game {
       return false;
     }
     if (m) { p.attackAt = null; if (m.peaceful && m.shk && !this.shopAngry(m)) { this.swapWithShopkeeper(m); return true; } this.attack(m); return true; }
-    if (L.closedDoor(nx, ny) && !(dx && dy)) return this.bumpDoor(nx, ny);
+    if (L.closedDoor(nx, ny) && !(dx && dy)) {
+      const how = p.poly ? this.formAtDoor(nx, ny) : false;
+      if (how) return how === "moved";
+      return this.bumpDoor(nx, ny);
+    }
     if (L.boulderAt(nx, ny)) { const pushed = this.pushBoulder(nx, ny, dx, dy); if (pushed !== "moved") return pushed; }
     if (!L.canStep(p.x, p.y, dx, dy, false, this.has("levitation") || this.flying() ? FLYING : undefined)) {
       // water or lava you cannot cross (unless you blunder in), a raised drawbridge

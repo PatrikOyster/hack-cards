@@ -149,11 +149,75 @@ export function installPoly(Game) {
       if (!def) return null;
       const size = msize(def), handless = noHands(def) || size === 0, c = it.def.cat;
       if (slot === "weapon" || (slot === "shield" && c === "weapon")) return handless ? "Don't be ridiculous!" : null;
+      // doputon(): a ring needs a limb to sit on
+      if (c === "ring") return this.formBody().nolimbs ? "You cannot make the ring stick to your body." : null;
       if (c !== "armor") return null;
       if (handless) return "Don't even bother.";
       if ((slot === "body" || slot === "cloak" || slot === "shirt") && (size >= 3 || size <= 1 || def.b !== "humanoid")) return `The ${this.baseName(it)} will not fit on your body.`;
       if (slot === "boots" && /^(snake|worm)$/.test(def.b)) return "You have no feet...";
       return null;
+    },
+
+    // The body you wear, as NetHack's mondata.h sorts them.
+    formBody() {
+      const d = this.heroForm();
+      if (!d) return null;
+      const size = msize(d), nohands = noHands(d);
+      return {
+        d, size, nohands, tiny: size === 0, cantwield: nohands || size === 0,
+        notake: ["fungus", "light"].includes(d.b) || /jelly|piercer/.test(d.n),
+        nolimbs: ["snake", "worm", "blob", "fungus", "vortex", "eye", "light", "cube"].includes(d.b),
+        amorphous: ["blob", "cube"].includes(d.b) || d.n === "fog cloud" || /pudding|ooze|slime/.test(d.n),
+        silent: ["insect", "blob", "cube", "fungus", "worm", "spider", "light", "eye", "vortex", "mimic", "elemental", "lizard"].includes(d.b),
+      };
+    },
+    // What that body cannot do, in NetHack's words (null: go ahead). Zapping a wand, reading,
+    // drinking and eating take no hands there, and none here.
+    formBlocks(kind, args = []) {
+      const f = this.formBody();
+      if (!f) return null;
+      switch (kind) {
+        case "throw":
+          if (f.notake) return "You are physically incapable of throwing or shooting anything.";
+          return f.nohands ? "You can't throw or shoot without hands." : null;
+        case "pickUp": return f.notake ? "You are physically incapable of picking anything up." : null;
+        case "close": return f.nohands ? "You can't close anything -- you have no hands!" : f.tiny ? "You're too small to push the door closed." : null;
+        case "openBox": return f.nohands ? "You have no hands!" : null;
+        case "untrap": return f.nohands || !f.d.sp ? "And just how do you expect to do that?" : null;
+        case "engrave": return f.cantwield ? "You can't even hold anything!" : null;
+        case "castSpell": return f.silent ? "You are unable to chant the incantation." : null;
+        case "ride": return f.d.b !== "humanoid" || f.size !== 2 ? "You won't fit on a saddle." : null;
+        case "use": {
+          const it = this.inv.find((i) => i.uid === args[0]), d = it?.def;
+          if (!d) return null;
+          if (d.bag || d.id === "stethoscope" || d.id === "saddle") return f.nohands ? "You have no hands!" : null;
+          if (["skeleton key", "lock pick", "credit card"].includes(d.id)) return f.nohands ? `You can't hold the ${d.name} -- you have no hands!` : null;
+          if (d.id === "pick-axe") return f.cantwield ? "You can't hold it strongly enough." : null;
+          if (d.id === "magic marker") return f.nohands ? "You need hands to be able to write!" : null;
+          if (d.id === "tin") return f.cantwield ? "You cannot handle the tin properly to open it." : null;
+          return null;
+        }
+      }
+      return null;
+    },
+    // A shut door, for one in a body not its own (test_move, doopen_indir). True if dealt with.
+    formAtDoor(nx, ny) {
+      const f = this.formBody(), p = this.p;
+      if (!f) return false;
+      if (f.amorphous) {
+        // can_ooze(): under the door, if you carry nothing
+        if (!this.inv.length && !p.gold) {
+          this.msg("You ooze under the door.");
+          this.emit({ t: "move", who: "P", from: [p.x, p.y], to: [nx, ny] });
+          p.x = nx; p.y = ny;
+          this.arrive();
+          return "moved";
+        }
+        this.msg("You try to ooze under the door, but can't squeeze your possessions through.");
+      }
+      if (f.nohands) { this.msg("You can't open anything -- you have no hands!"); return "no"; }
+      if (f.tiny) { this.msg("You're too small to pull the door open."); return "no"; }
+      return false;
     },
 
     // rehumanize(): you are yourself again.
