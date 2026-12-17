@@ -53,6 +53,18 @@ Add `?autoplay=1` to the address to watch a bot play.
   and everything below them: see "The dungeon".
 - Water, lava, ice, trees, iron bars, drawbridges and boulders you can push.
 - Shops and shopkeepers, temples and priests, altars, fountains, sinks, thrones and graves.
+- Levels are 80 by 21 squares. Their rooms are joined by corridors, some of which lead
+  nowhere; doors may be empty, open, shut, locked, rigged to blow up, or hidden in the wall,
+  and a stretch of corridor may be hidden too. Search (wait) next to a wall to find what it
+  hides, or kick it; a wand of opening or of secret door detection does it from afar.
+- Closets lie walled up behind rooms, and now and then a vault of gold is shut in solid rock.
+  Stay in it and a guard comes through the wall, asks your name, and leads you out through
+  rock that closes behind you: if you leave the gold (Commands: Drop gold) and keep up.
+- One room of a level may be a shop, a throne room, a leprechauns' hoard, a zoo, a temple, a
+  beehive, a graveyard, an anthill, a barracks, a swamp or a cockatrice nest. You hear them
+  through the rock before you find them.
+- Shops come in twelve trades, each with its own stock; Minetown has a chandler and most of
+  three other trades. Now and then a piece of merchandise is a mimic.
 - Prayer, luck, alignment, sacrifice, crowning, artifacts, wishes, genocide: see "Luck and the gods".
 - Gems and worthless glass, and unicorns that want them.
 - Weight and encumbrance, weapon skills, two-weapon combat and volleys.
@@ -172,6 +184,8 @@ maps are drawn for this game, and so are the names of its people and places.
   NetHack's table of attacks) and `polyobj.js` (polymorphed objects) add to them.
 - `game/js/data.js`, `monsters.js`: items, roles and monsters.
 - `game/js/dungeon.js`: level generation. `special.js` holds the hand-drawn levels.
+- `game/js/secrets.js`: hidden doors and corridors, rigged doors, closets, the vault and its guard.
+- `game/js/rooms.js`: shops by trade, lairs, and the sounds of a level.
 - `game/js/view.js`, `models.js`: the 3D view and its models.
 - `game/js/ui.js`, `main.js`, `creator.js`: cards, panels, input.
 - `game/js/bot.js`: the autoplay bot.
