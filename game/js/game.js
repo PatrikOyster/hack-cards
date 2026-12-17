@@ -177,7 +177,7 @@ export class Game {
     this.knownTraps = new Set();
     this.turn = 0;
     this.over = false;
-    this.pendingIdentify = 0; this.pickMode = "identify"; this.pendingWish = false; this.pendingPoly = null; this.migrants = []; this.genocided = new Set(); this.artifactsMade = new Set();
+    this.pendingIdentify = 0; this.pickMode = "identify"; this.pendingWish = false; this.pendingPoly = null; this.pendingAsk = null; this.migrants = []; this.genocided = new Set(); this.artifactsMade = new Set();
     this.won = false;
     this.conduct = {};
     this.deathReason = "";
@@ -1004,7 +1004,7 @@ export class Game {
   // ----------------------------------------------------------- actions ----
   // Every action returns true when it took a turn.
   act(kind, ...args) {
-    if (this.pendingTeleport || this.pendingLevel != null || this.pendingPoly || (this.pendingWrite && kind !== "writeScroll")) return false;
+    if (this.pendingTeleport || this.pendingLevel != null || this.pendingPoly || this.pendingAsk || (this.pendingWrite && kind !== "writeScroll")) return false;
     if (this.openBag && !(kind === "use" && args[0] === this.openBag.uid)) this.openBag = null;
     if (this.pendingIdentify > 0 && !this.identifiable().length) { this.pendingIdentify = 0; this.pickMode = "identify"; }
     if (this.over || this.p.para > 0 || this.pendingIdentify > 0) return false;
@@ -4335,7 +4335,7 @@ export class Game {
     if (fx.blind && rand() < 0.4) { p.blind = Math.max(p.blind, 5 + rnd(10)); this.msg("You can't see!", "bad"); }
     if (fx.conf && rand() < 0.4) { p.conf = Math.max(p.conf, this.wisCut(5 + rnd(6))); this.msg("You are confused by its gaze!", "bad"); }
     // a were-beast's bite, one time in four (AD_WERE)
-    if (fx.were && !rn(4) && !p.were && !this.over) this.catchLycanthropy(d.n);
+    if (fx.were && d.b !== "humanoid" && !rn(4) && !p.were && !this.over) this.catchLycanthropy(d.n);
     // to lay a bare hand, claw or tooth on a cockatrice is to turn to stone, whoever wears its shape
     if (p.poly && (this.polyIs("cockatrice") || this.polyIs("chickatrice")) && !mw && !fx.stone && fx.passive !== "stone" && !/golem|gargoyle|xorn|Medusa/.test(d.n) && m.hp > 0) { this.stoneMonster(m, true); return; }
     if (fx.disease && rand() < 0.15 && !p.sick) { p.sick = 25; p.sickCause = `a ${d.n}'s disease`; this.msg("You feel very sick.", "bad"); }
@@ -4431,6 +4431,7 @@ export class Game {
 
   // ---------------------------------------------------------- monsters ----
   monsterTurn(m, distMap) {
+    if (m.hp > 0 && m.def.alt) this.wereChange(m);
     const p = this.p, L = this.level, d = m.def, fx = this.mfx(m);
     if (m.hp <= 0) return;
     distMap = this.distFor(m, distMap); // flyers and swimmers find their own way to you
@@ -4538,6 +4539,7 @@ export class Game {
     if (adjacent && (d.at[0] || fx.sticky)) {
       if (fx.erratic && rand() < 0.3) { this.stepMonster(m, () => rand()); return; }
       m.faced = [p.x - m.x, p.y - m.y];
+      if (d.alt) this.wereAttack(m);
       this.monsterHits(m);
       return;
     }

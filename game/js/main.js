@@ -127,7 +127,7 @@ function playSound(e) {
   }
 }
 
-function canAct() { return started && !autoplay && !game.over && game.p.para <= 0 && !journalOpen && !game.pendingWish && !game.pendingPoly && !game.pendingWrite && !menuOpen && !engraveOpen; }
+function canAct() { return started && !autoplay && !game.over && game.p.para <= 0 && !journalOpen && !game.pendingWish && !game.pendingPoly && !game.pendingAsk && !game.pendingWrite && !menuOpen && !engraveOpen; }
 // NetHack asks "Are you sure you want to pray?": a second press (or click) does it.
 let prayArmed = false;
 function askPray() {
@@ -352,6 +352,7 @@ function after() {
   updateIdentifyPrompt();
   if (fx.some((e) => e.t === "journal") && !autoplay) toggleJournal(true);
   showWish();
+  showAsk();
   showWrite();
   for (const uid of pulses) if (uid) ui.pulseCard(uid);
   ui.render(game);
@@ -388,6 +389,22 @@ function continueGame() {
 // While an identify scroll waits for a choice, say so above the cave.
 let identifyPrompt = false;
 // A wand of wishing: pick one of the best things in the game.
+// A yes-or-no question from the game ("Do you want to change into a wolf?").
+function showAsk() {
+  const el = document.getElementById("ask");
+  if (!game.pendingAsk) { el.classList.remove("show"); return; }
+  if (autoplay) { game.answerAsk(false); return; }
+  document.getElementById("ask-title").textContent = game.pendingAsk.q;
+  el.classList.add("show");
+}
+function answerAsk(yes) {
+  if (!game.pendingAsk) return;
+  game.answerAsk(yes);
+  document.getElementById("ask").classList.remove("show");
+  after();
+}
+document.getElementById("ask-yes").addEventListener("click", () => answerAsk(true));
+document.getElementById("ask-no").addEventListener("click", () => answerAsk(false));
 function showWish() {
   const el = document.getElementById("wish");
   const poly = !game.pendingWish && !!game.pendingPoly;
@@ -497,6 +514,7 @@ addEventListener("keydown", (e) => {
     return;
   }
   if (game.pendingWish || game.pendingPoly) { showWish(); document.getElementById("wish-text").focus(); return; }
+  if (game.pendingAsk) { e.preventDefault(); if (k === "y") answerAsk(true); else if (k === "n" || k === "escape") answerAsk(false); else showAsk(); return; }
   // teleport control: pick a spot with the cursor, or a level by number
   if (game.pendingTeleport) {
     e.preventDefault();

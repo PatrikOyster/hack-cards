@@ -12,7 +12,9 @@ const an = (s) => (/^[aeiou]/i.test(s) ? "an " : "a ") + s;
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 // polyok(): no humans, no were-creatures, nothing there is only one of.
 const NOPOLY = /^(human|elf|shopkeeper|guard|prisoner|Oracle|priest|high priest|watchman|watch captain|nurse|doppelganger|were\w+|long worm tail)$/;
-const WERE_HELP = { werejackal: "jackal", wererat: "sewer rat", werewolf: "wolf" };
+const WERE_HELP = { werejackal: "jackal", wererat: "rat", werewolf: "wolf" };
+// were_summon(): what answers each kind's call
+const wereKin = (n) => (n === "wererat" ? (rn(3) ? "sewer rat" : rn(3) ? "giant rat" : "wererat") : n === "werejackal" ? (rn(7) ? "jackal" : rn(3) ? "coyote" : "werejackal") : rn(5) ? "wolf" : rn(2) ? "warg" : "winter wolf");
 
 export function installPoly(Game) {
   Object.assign(Game.prototype, {
@@ -216,11 +218,84 @@ export function installPoly(Game) {
       if (this.has("polymorph") && !this.pendingPoly && !rn(100)) this.polyself();
     },
 
-    // you_were() and you_unwere().
+    // you_were(): the beast comes out. One with polymorph control is asked first.
     youWere() {
       const p = this.p, def = MONSTERS.find((d) => d.n === p.were);
-      if (!def || this.has("unchanging") || this.polyIs(p.were) || this.has("polycontrol")) return;
+      if (!def || this.has("unchanging") || this.polyIs(p.were)) return;
+      if (this.has("polycontrol") && !(p.stun > 0) && !(p.para > 0)) {
+        if (this.interactive && !this.autoplay) this.pendingAsk = { kind: "were", q: `Do you want to change into ${an(WERE_HELP[p.were])}?` };
+        return;                              // the bot says no
+      }
       this.polymon(def);
+    },
+    // The answer to a yes-or-no question (paranoid_query).
+    answerAsk(yes) {
+      const ask = this.pendingAsk, p = this.p;
+      this.pendingAsk = null;
+      if (!ask) return;
+      if (ask.kind === "were" && yes) { const def = MONSTERS.find((d) => d.n === p.were); if (def && !p.poly) this.polymon(def); }
+      if (ask.kind === "unwere" && !yes && p.poly) this.rehumanize();
+      this.emit({ t: "hud" });
+    },
+
+    // were_change(): once a turn a were-creature may turn, by night and by the moon.
+    wereChange(m) {
+      const d = m.def;
+      if (!d.alt || m.cancelled) return;
+      if (d.b === "humanoid") {
+        const full = this.sky?.moon === 4;
+        if (rn(this.night() ? (full ? 3 : 30) : (full ? 10 : 50))) return;
+        this.newWere(m);
+        if (!this.sees(m.x, m.y) && m.def.n !== "wererat") this.msg(`You hear a ${WERE_HELP[m.def.n]} howling at the moon.`);
+      } else if (!rn(30)) this.newWere(m);
+    },
+    // new_were(): into the other shape, a quarter of its wounds closing as it turns.
+    newWere(m) {
+      const to = m.def.alt, L = this.level;
+      if (!to) return;
+      const seen = this.sees(m.x, m.y) && !(m.invis && !this.has("seeinv"));
+      if (seen) this.msg(`The ${m.def.n} changes into a ${to.b === "humanoid" ? "human" : WERE_HELP[to.n]}.`);
+      m.def = to;
+      m.hp += Math.floor((m.maxhp - m.hp) / 4);
+      if (to.b !== "humanoid") {
+        // mon_break_armor() and possibly_unwield(): a beast holds and wears nothing
+        const off = (m.inv || []).filter((it) => it.uid === m.wield || (m.wears || []).includes(it.uid));
+        for (const it of off) {
+          m.inv = m.inv.filter((o) => o !== it);
+          if (seen) this.msg(`The ${to.n} drops ${this.itemName(it, true)}.`);
+          L.items.push({ x: m.x, y: m.y, item: it, dropped: true });
+        }
+        m.wield = null; m.wears = [];
+        if (off.length) this.emit({ t: "floor" });
+      } else this.monsterDresses(m);
+      this.emit({ t: "map" });
+    },
+    // The lycanthrope's part of mattacku(): next to you it may turn, and may call for help.
+    wereAttack(m) {
+      if (!m.def.alt || m.cancelled) return;
+      if (m.def.b === "humanoid" ? !rn(5 - (this.night() ? 2 : 0)) : !rn(30)) this.newWere(m);
+      if (rn(10)) return;
+      const seen = this.sees(m.x, m.y), n = m.def.n;
+      if (seen) this.msg(`The ${n} summons help!`, "bad");
+      const got = this.wereSummon(n, false);
+      if (seen) { if (!got.total) this.msg("But none comes."); else if (!got.seen) this.msg("You feel hemmed in."); }
+      else if (got.total) this.msg(got.seen ? `${got.seen > 1 ? "Some" : "A"} ${WERE_HELP[n]}${got.seen > 1 ? "s appear" : " appears"}!` : "You feel hemmed in.");
+    },
+    // were_summon(): one to five of its kin, next to you. Yours come tame.
+    wereSummon(name, yours) {
+      const p = this.p, got = { total: 0, seen: 0 };
+      for (let i = rnd(5); i > 0; i--) {
+        const kin = MONSTERS.find((d) => d.n === wereKin(name));
+        if (!kin || this.genocided?.has(kin.n)) continue;
+        const [at] = this.freeSpots(1, p.x, p.y);
+        if (!at) break;
+        const o = this.spawnMonster(kin, ...at);
+        o.aware = true;
+        if (yours && !this.tame(o, false)) o.peaceful = true;
+        got.total++;
+        if (this.sees(o.x, o.y)) got.seen++;
+      }
+      return got;
     },
     catchLycanthropy(name, silent = false) {
       const p = this.p;
@@ -235,7 +310,11 @@ export function installPoly(Game) {
       this.msg("You feel purified.", "good");
       const beast = this.polyIs(p.were);
       p.were = null;
-      if (beast && !this.has("unchanging")) this.rehumanize();
+      // you_unwere(): one who controls the change may stay as it is
+      if (beast && !this.has("unchanging")) {
+        if (this.has("polycontrol") && this.interactive && !this.autoplay && !(p.stun > 0)) this.pendingAsk = { kind: "unwere", q: "Remain in beast form?" };
+        else this.rehumanize();
+      }
       return true;
     },
 
@@ -268,16 +347,7 @@ export function installPoly(Game) {
         if ((p.pw ?? 0) < 10) { this.msg("You lack the energy to send forth a call for help!"); return false; }
         p.pw -= 10;
         this.msg("You call upon your brethren for help!");
-        const kin = MONSTERS.find((d) => d.n === WERE_HELP[def.n]);
-        let n = 0;
-        for (let i = 0; i < 1 + rn(3) && kin; i++) {
-          const free = [];
-          for (let y = p.y - 2; y <= p.y + 2; y++) for (let x = p.x - 2; x <= p.x + 2; x++) if (this.level.open(x, y) && !this.level.closedDoor(x, y) && !this.occupied(x, y)) free.push([x, y]);
-          if (!free.length) break;
-          const m = this.spawnMonster(kin, ...pick(free));
-          this.tame(m); n++;
-        }
-        if (!n) this.msg("But none arrive.");
+        if (!this.wereSummon(def.n, true).total) this.msg("But none arrive.");
         return true;
       }
       this.msg("Any special ability you may have is purely reflexive.");

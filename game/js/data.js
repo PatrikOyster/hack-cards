@@ -806,7 +806,7 @@ export const INTRINSICS = {
 for (const m of MONSTER_LIST) {
   if (m.corpse && !CORPSE_FX[m.n]) CORPSE_FX[m.n] = m.corpse;
   if (m.drops && !DEATH_DROPS[m.n]) DEATH_DROPS[m.n] = m.drops;
-  if (m.fx?.nocorpse && !CORPSE_FX[m.n]) CORPSE_FX[m.n] = { none: true };
+  if (m.fx?.nocorpse && !m.alt && !CORPSE_FX[m.n]) CORPSE_FX[m.n] = { none: true };
 }
 
 // The six attributes, as NetHack names them.

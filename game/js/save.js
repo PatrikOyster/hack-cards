@@ -22,7 +22,7 @@ export const store = {
 const DEFS = new Map(), BYKEY = new Map();
 const reg = (k, o) => { DEFS.set(o, k); BYKEY.set(k, o); };
 for (const i of ITEMS) reg("I:" + i.id, i);
-for (const m of MONSTERS) reg("M:" + m.n, m);
+for (const m of MONSTERS) reg("M:" + (m.key || m.n), m);
 reg("B", BOSS);
 
 const TYPED = { Uint8Array, Int8Array, Uint16Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array };

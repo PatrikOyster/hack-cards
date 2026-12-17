@@ -23,13 +23,13 @@ export const MONSTER_LIST = [
   { n: "jackal", b: "quad", c: 0xb08850, s: 0.55, lv: 0, sp: 12, ac: 7, at: [1, 2], fx: { group: 3 } },
   { n: "fox", b: "quad", c: 0xd06020, s: 0.5, lv: 1, sp: 14, ac: 7, at: [1, 3] },
   { n: "coyote", b: "quad", c: 0x9a7a5a, s: 0.55, lv: 1, sp: 12, ac: 7, at: [1, 3], fx: { group: 2 } },
-  { n: "werejackal", b: "quad", c: 0x8a6a3a, s: 0.55, lv: 2, sp: 12, ac: 7, at: [1, 4], fx: { were: true, regen: true }, corpse: { poison: true } },
+  { n: "werejackal", b: "quad", c: 0x8a6a3a, s: 0.55, lv: 2, sp: 12, ac: 7, at: [1, 4], nogen: true, fx: { were: true, regen: true, nocorpse: true } },
   { n: "little dog", b: "quad", c: 0xf0f0f0, s: 0.5, lv: 2, sp: 18, ac: 6, at: [1, 6] },
   { n: "dingo", b: "quad", c: 0xd8b040, s: 0.65, lv: 4, sp: 16, ac: 7, at: [1, 5] },
   { n: "dog", b: "quad", c: 0xe8e8e8, s: 0.65, lv: 4, sp: 16, ac: 5, at: [1, 6] },
   { n: "large dog", b: "quad", c: 0xdcdcdc, s: 0.8, lv: 6, sp: 15, ac: 4, at: [2, 4] },
   { n: "wolf", b: "quad", c: 0x7a7a80, s: 0.75, lv: 5, sp: 12, ac: 4, at: [2, 4], fx: { group: 2 } },
-  { n: "werewolf", b: "quad", c: 0x6a5a4a, s: 0.8, lv: 5, sp: 12, ac: 4, at: [2, 4], fx: { were: true, regen: true }, corpse: { poison: true } },
+  { n: "werewolf", b: "quad", c: 0x6a5a4a, s: 0.8, lv: 5, sp: 12, ac: 4, at: [2, 6], nogen: true, fx: { were: true, regen: true, nocorpse: true } },
   { n: "winter wolf cub", b: "quad", c: 0x40e0e0, s: 0.6, lv: 5, sp: 12, ac: 4, at: [1, 8], fx: { breath: "cold", group: 2 }, corpse: { gift: ["coldres", 0.33] } },
   { n: "warg", b: "quad", c: 0x4a3a2a, s: 0.95, lv: 7, sp: 12, ac: 4, at: [2, 6], fx: { group: 2 } },
   { n: "winter wolf", b: "quad", c: 0x60f0f0, s: 0.9, lv: 6, sp: 12, ac: 4, at: [2, 6], fx: { breath: "cold" }, corpse: { gift: ["coldres", 0.47] } },
@@ -126,7 +126,7 @@ export const MONSTER_LIST = [
   { n: "sewer rat", b: "rodent", c: 0x7d6b5c, s: 0.42, lv: 0, sp: 12, ac: 7, at: [1, 3] },
   { n: "giant rat", b: "rodent", c: 0x5e4c3e, s: 0.55, lv: 1, sp: 10, ac: 7, at: [1, 3] },
   { n: "rabid rat", b: "rodent", c: 0x6a4a3a, s: 0.5, lv: 2, sp: 12, ac: 6, at: [2, 4], fx: { disease: true }, corpse: { poison: true } },
-  { n: "wererat", b: "rodent", c: 0x8a6a4a, s: 0.55, lv: 2, sp: 12, ac: 6, at: [1, 4], fx: { were: true, regen: true }, corpse: { poison: true } },
+  { n: "wererat", b: "rodent", c: 0x8a6a4a, s: 0.55, lv: 2, sp: 12, ac: 6, at: [1, 4], nogen: true, fx: { were: true, regen: true, nocorpse: true } },
   { n: "rock mole", b: "rodent", c: 0x8a8a8a, s: 0.5, lv: 3, sp: 3, ac: 0, at: [1, 6] },
   { n: "woodchuck", b: "rodent", c: 0x9a6a3a, s: 0.5, lv: 3, sp: 3, ac: 5, at: [1, 6] },
 
@@ -382,6 +382,11 @@ export const MONSTER_LIST = [
   { n: "lieutenant", b: "humanoid", c: 0x40c040, s: 0.88, lv: 8, sp: 10, ac: 10, at: [3, 4], fx: { weapon: true, helm: true }, drops: { items: [["broadsword", 0.3], ["chain mail", 0.25], ["iron helm", 0.3], ["*potion", 0.15]], gold: [3, 20] } },
   { n: "captain", b: "humanoid", c: 0x4060ff, s: 0.9, lv: 9, sp: 10, ac: 10, at: [4, 4], fx: { weapon: true, helm: true, cape: 0x2a3a8a }, drops: { items: [["long sword", 0.3], ["splint mail", 0.25], ["large shield", 0.2], ["*any", 0.2]], gold: [5, 25] } },
   { n: "watch captain", b: "humanoid", c: 0x60e040, s: 0.9, lv: 9, sp: 10, ac: 10, at: [3, 4], fx: { weapon: true, helm: true, cape: 0x206020 }, drops: { items: [["long sword", 0.3], ["chain mail", 0.25], ["iron helm", 0.3]], gold: [4, 25] } },
+  // The were-creatures as they walk among men (S_HUMAN, AT_WEAP 2d4). Their beast shapes stand
+  // with the beasts above, are never met by chance and leave no corpse; the two share a name.
+  { n: "wererat", key: "human wererat", b: "humanoid", c: 0x9a6a3a, s: 0.85, lv: 2, sp: 12, ac: 10, at: [2, 4], human: true, fx: { were: true, weapon: true, regen: true }, corpse: { poison: true } },
+  { n: "werejackal", key: "human werejackal", b: "humanoid", c: 0xc04030, s: 0.85, lv: 2, sp: 12, ac: 10, at: [2, 4], human: true, fx: { were: true, weapon: true, regen: true }, corpse: { poison: true } },
+  { n: "werewolf", key: "human werewolf", b: "humanoid", c: 0xe08030, s: 0.9, lv: 5, sp: 12, ac: 10, at: [2, 4], human: true, fx: { were: true, weapon: true, regen: true }, corpse: { poison: true } },
   { n: "doppelganger", b: "humanoid", c: 0xf0f0f0, s: 0.85, lv: 7, sp: 12, ac: 5, at: [1, 12], fx: { weapon: true, regen: true } },
 
   // ---- ghosts and shades ----
@@ -473,6 +478,11 @@ for (const m of MONSTER_LIST) {
   const adultDragon = m.cls === "dragon" && !/^baby /.test(m.n);
   const questChief = Object.values(QUESTS).some((q) => q.leader === m.n || q.nemesis === m.n);
   if (SEE_INVIS.includes(m.n) || adultDragon || questChief) (m.fx ||= {}).seeinv = true;
+}
+// counter_were(): each shape of a were-creature knows the other
+for (const h of MONSTER_LIST.filter((m) => m.key && /^human were/.test(m.key))) {
+  const beast = MONSTER_LIST.find((m) => m.n === h.n && m !== h);
+  h.alt = beast; beast.alt = h;
 }
 const SEA = ["jellyfish", "piranha", "giant eel", "shark", "electric eel", "kraken"];
 const SWIM = ["crocodile", "baby crocodile", "water moccasin", "water troll", "water nymph", "water elemental", "gorgon Medusa", "salamander"];
