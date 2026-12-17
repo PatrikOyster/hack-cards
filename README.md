@@ -35,7 +35,8 @@ Add `?autoplay=1` to the address to watch a bot play.
 | Shift+Z | Cast a spell |
 | Shift+E | Write on the floor |
 | Shift+P | Pray |
-| `#` | More commands: chat, engrave, sit, untrap, turn undead, invoke, ride |
+| K (or Ctrl+D) | Kick |
+| `#` | More commands: chat, kick, monster power, engrave, sit, untrap, turn undead, invoke, ride |
 | J | Journal: abilities, skills, discoveries, conducts |
 | Mouse over a monster | Shows what it is, and whether it is tame or peaceful |
 | M | Sound on or off |
@@ -56,6 +57,8 @@ Add `?autoplay=1` to the address to watch a bot play.
 - Save files: the game saves as you play and offers to continue. Death removes the save.
 - Bones: where you die, a later adventurer may find your ghost and what you carried.
 - Conducts: the journal keeps track of what you have gone without.
+- Kicking, wishes in your own words, statues, monsters that use what they carry, being
+  swallowed, polymorph and lycanthropy: see "Monsters and you".
 
 Saves and bones live in the browser's own storage, on the computer you play on.
 
@@ -85,6 +88,34 @@ and the journal keeps what it told you.
   that are heard less often from then on.
 - Those who share your alignment are often peaceful, less so the further you have strayed.
 
+## Monsters and you
+
+- **Kicking** (K): monsters, things on the floor (they fly, and fragile ones break), locked
+  boxes, doors, and the furniture: a throne may spill gold, a tree fruit or bees, a sink a
+  ring, and a wall hurts.
+- **Wishes** are written out, as in NetHack: `2 blessed scrolls of charging`,
+  `blessed +2 speed boots`, `Excalibur`. Greed for more than +3 or for many at once usually
+  fails, and an artifact may refuse to come.
+- **Statues** stand in some rooms, a few with a spellbook inside. A pick-axe or a force bolt
+  breaks them, stone to flesh wakes them, and from level 8 some are traps that come to life.
+  What is turned to stone, you included, is left as a statue holding what it carried.
+- **Monsters have things of their own**: weapons they wield, armour they wear, and now and
+  then a wand, a potion or a scroll. Hurt, they heal themselves, teleport, call for help or
+  dig through the floor; near you they turn invisible, speed up or gain a level; lined up
+  with you they zap wands, hurl potions, shoot arrows and throw daggers. They pick up what
+  they can use, and drop it all when they die. Probing shows what one carries.
+- **Being swallowed**: fog clouds, vortices, air elementals, ochre jellies, trappers, lurkers
+  above and purple worms take you inside. Every step in there is a blow at it; it lets you go
+  in time, unless it digests you first. A wand of digging cuts a way out.
+- **Polymorph**: a wand or potion of polymorph, a polymorph trap or the meat of a chameleon
+  turns you into a monster for a while, with its body, bite, speed and resistances. What does
+  not fit breaks or falls off. At 0 hit points you are yourself again. Dragon scale mail makes
+  you that dragon; a ring of polymorph control lets you choose; an amulet of unchanging stops
+  it all. `#` then Monster power lets a dragon breathe and a were-beast call its kin.
+- **Lycanthropy**: the bite of a werejackal, wererat or werewolf may pass it on. Now and
+  then, more often at night by the real clock, you turn into the beast. Holy water, a sprig
+  of wolfsbane or a prayer cures it.
+
 ## The dungeon
 
 The dungeon has the shape of NetHack's, some forty levels and nine branches. The level
@@ -112,8 +143,9 @@ maps are drawn for this game, and so are the names of its people and places.
 ## Layout
 
 - `game/index.html`, `game/style.css`: the page.
-- `game/js/game.js`: the rules. `skills.js`, `spells.js`, `commands.js`, `save.js` and
-  `realm.js` (the dungeon's branches, terrain, the quest, the rite and the ascent) add to them.
+- `game/js/game.js`: the rules. `skills.js`, `spells.js`, `commands.js`, `save.js`,
+  `realm.js` (the dungeon's branches, terrain, the quest, the rite and the ascent), `kick.js`,
+  `wish.js`, `statue.js`, `muse.js` (monsters' own things), `engulf.js` and `poly.js` add to them.
 - `game/js/data.js`, `monsters.js`: items, roles and monsters.
 - `game/js/dungeon.js`: level generation. `special.js` holds the hand-drawn levels.
 - `game/js/view.js`, `models.js`: the 3D view and its models.

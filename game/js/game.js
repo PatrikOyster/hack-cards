@@ -14,6 +14,7 @@ import { installWish } from "./wish.js";
 import { installStatues } from "./statue.js";
 import { installMuse } from "./muse.js";
 import { installEngulf } from "./engulf.js";
+import { installPoly } from "./poly.js";
 import { Level, computeFOV, DIR8, FLOOR, STAIRS, UPSTAIRS, WALL, CORRIDOR, DOOR, TREE, BARS, WATER, FLYING, D_NONE, D_OPEN, D_CLOSED, D_LOCKED, D_BROKEN } from "./dungeon.js";
 
 const SLOTS_ARMOR = ["body", "head", "shield", "cloak", "boots", "gloves"];
@@ -75,6 +76,10 @@ const DESCRIPTIONS = {
   "potion of healing": "Heals some of your wounds.",
   "potion of extra healing": "Heals many of your wounds.",
   "potion of full healing": "Heals all of your wounds.",
+  "potion of polymorph": "Turns you into some other creature, for a while.",
+  "ring of polymorph": "Now and then it turns you into some other creature.",
+  "ring of polymorph control": "When you would change shape, you choose the shape.",
+  "amulet of unchanging": "Keeps you in the shape you are in.",
   "potion of gain level": "You become one level more experienced.",
   "potion of gain ability": "Raises one of your attributes for good (all of them if blessed).",
   "potion of restore ability": "Restores attributes you have lost to poison and the like.",
@@ -171,7 +176,7 @@ export class Game {
     this.knownTraps = new Set();
     this.turn = 0;
     this.over = false;
-    this.pendingIdentify = 0; this.pickMode = "identify"; this.pendingWish = false; this.genocided = new Set(); this.artifactsMade = new Set();
+    this.pendingIdentify = 0; this.pickMode = "identify"; this.pendingWish = false; this.pendingPoly = null; this.genocided = new Set(); this.artifactsMade = new Set();
     this.won = false;
     this.conduct = {};
     this.deathReason = "";
@@ -925,14 +930,15 @@ export class Game {
   unwearSilently(it) { if (it.worn) { this.gear[it.worn] = null; it.worn = null; this.emit({ t: "gear" }); } }
 
   ac() {
-    let ac = 10 - this.p.natAC;
+    // in another shape you have its hide, not your own skin
+    let ac = (this.p.poly ? this.p.poly.def.ac : 10) - this.p.natAC;
     for (const s of SLOTS_ARMOR) { const a = this.gear[s]; if (a && a.def.cat === "armor") ac -= a.def.ac + a.ench; }
     for (const r of [this.gear.ringL, this.gear.ringR]) if (r?.def.effect === "protection") ac -= r.ench;
     return ac - (this.p.ublessed || 0) - (this.p.spellProt || 0);
   }
   has(effect) {
     const g = this.gear;
-    return this.p.intr.includes(effect) || this.p.tmp?.[effect] > 0 || this.p.face?.def.effect === effect || Object.values(g).some((i) => i?.def.effect === effect);
+    return this.p.intr.includes(effect) || this.p.tmp?.[effect] > 0 || this.p.face?.def.effect === effect || Object.values(g).some((i) => i?.def.effect === effect) || (!!this.p.poly && this.formHas(effect));
   }
   // NetHack's way: start from the role's base and hand out the rest of 75 points by its odds.
   static rollAttrs(role, race) {
@@ -988,7 +994,7 @@ export class Game {
   }
   ringBonus(effect) { let b = 0; for (const r of Object.values(this.gear)) if (r?.def.effect === effect && (r.def.cat === "ring" || r.def.charged)) b += r.ench; return b; }
   // in the saddle you move as fast as your steed, whatever your own legs could do
-  speed() { return this.p.steed ? this.p.steed.def.sp : Math.max(1, Math.round((12 + (this.p.fast > 0 ? 6 : 0) + (this.has("speed") ? 6 : 0) - (this.p.punished ? 4 : 0)) * this.speedFactor())); }
+  speed() { return this.p.steed ? this.p.steed.def.sp : Math.max(1, Math.round(((this.p.poly ? this.p.poly.def.sp : 12) + (this.p.fast > 0 ? 6 : 0) + (this.has("speed") ? 6 : 0) - (this.p.punished ? 4 : 0)) * this.speedFactor())); }
   // A monster's special abilities (none once cancelled).
   mfx(m) { return m.cancelled ? {} : m.def.fx || {}; }
   poisonRes() { return this.has("poisonres"); }
@@ -996,7 +1002,7 @@ export class Game {
   // ----------------------------------------------------------- actions ----
   // Every action returns true when it took a turn.
   act(kind, ...args) {
-    if (this.pendingTeleport || this.pendingLevel != null || (this.pendingWrite && kind !== "writeScroll")) return false;
+    if (this.pendingTeleport || this.pendingLevel != null || this.pendingPoly || (this.pendingWrite && kind !== "writeScroll")) return false;
     if (this.openBag && !(kind === "use" && args[0] === this.openBag.uid)) this.openBag = null;
     if (this.pendingIdentify > 0 && !this.identifiable().length) { this.pendingIdentify = 0; this.pickMode = "identify"; }
     if (this.over || this.p.para > 0 || this.pendingIdentify > 0) return false;
@@ -1050,7 +1056,7 @@ export class Game {
     if (m) { p.attackAt = null; if (m.peaceful && m.shk && !this.shopAngry(m)) { this.swapWithShopkeeper(m); return true; } this.attack(m); return true; }
     if (L.closedDoor(nx, ny) && !(dx && dy)) return this.bumpDoor(nx, ny);
     if (L.boulderAt(nx, ny)) { const pushed = this.pushBoulder(nx, ny, dx, dy); if (pushed !== "moved") return pushed; }
-    if (!L.canStep(p.x, p.y, dx, dy, false, this.has("levitation") ? FLYING : undefined)) {
+    if (!L.canStep(p.x, p.y, dx, dy, false, this.has("levitation") || this.flying() ? FLYING : undefined)) {
       // water or lava you cannot cross (unless you blunder in), a raised drawbridge
       if (L.liquid(nx, ny) && L.canStep(p.x, p.y, dx, dy, false, FLYING) && !p.trapped && !p.held) return this.wade(nx, ny);
       if (p.conf > 0) { this.msg(L.tile(nx, ny) === TREE ? "You walk into a tree." : L.tile(nx, ny) === BARS ? "You walk into the iron bars." : "You stumble into the rock."); return true; }
@@ -1270,6 +1276,7 @@ export class Game {
       // first free slot, else the first one whose item can come off
       slot = slots.find((s) => !g[s]) || slots.find((s) => g[s].buc !== "c") || slots[0];
     }
+    if (this.p.poly && !silent) { const no = this.formRefuses(it, slot); if (no) { this.msg(no); return false; } }
     let old = g[slot];
     if (old?.buc === "c") { old.bucKnown = true; this.msg(`You can't. Your ${this.baseName(old)} is cursed!`, "bad"); return true; }
     // two hands: a two-hander leaves none for a shield or a second weapon, and the other way round
@@ -1395,6 +1402,10 @@ export class Game {
         this.heal(400, 4 + 4 * b); p.blind = 0; p.tmp.halluc = 0;
         if (b >= 0) p.sick = 0;
         this.msg("You feel completely healed.", "good"); break;
+      case "potion of polymorph":
+        this.msg("You feel a little strange.");
+        this.polyself();
+        break;
       case "potion of gain level":
         if (b < 0) {
           // NetHack: a cursed one lifts you up through the ceiling
@@ -1469,8 +1480,8 @@ export class Game {
         break;
       case "potion of fruit juice": p.nutrition += 10 * (2 + b); this.msg(b < 0 ? "This tastes like spoiled fruit juice." : "This tastes like fruit juice."); ident = false; break;
       case "potion of water":
-        if (b > 0) { this.msg("You feel full of awe.", "good"); p.sick = 0; }
-        else if (b < 0) this.msg("You feel full of dread.", "bad");
+        if (b > 0) { this.msg("You feel full of awe.", "good"); p.sick = 0; this.cureLycanthropy(); }
+        else if (b < 0) { this.msg("You feel full of dread.", "bad"); if (p.were && !p.poly) this.youWere(); }
         else this.msg("This tastes like water.");
         break;
       case "potion of oil": this.msg(b < 0 ? "This tastes like castor oil." : "That was smooth!"); break;
@@ -1824,7 +1835,7 @@ export class Game {
     else if (d.id === "carrot" && p.blind) { p.blind = 0; this.msg("Your vision improves.", "good"); }
     else if (d.id === "tripe ration" && this.char.race !== "orc") { this.msg("Yak - dog food!", "bad"); if (rand() < 0.5) { p.nutrition -= 20; p.conf += rnd(3); this.msg("You feel a bit queasy.", "bad"); } }
     else if (d.id === "eucalyptus leaf" && p.sick) { p.sick = 0; this.msg("You feel better.", "good"); }
-    else if (d.id === "sprig of wolfsbane" && p.sick && /were/.test(p.sickCause || "")) { p.sick = 0; this.msg("You feel purified.", "good"); }
+    else if (d.id === "sprig of wolfsbane") this.cureLycanthropy();
     else if (d.id === "lump of royal jelly") { this.changeAttr("str", 1); this.heal(rnd(20)); this.msg("This lump of royal jelly is delicious!", "good"); }
     else if (d.id === "cream pie") this.msg("What a goofy pie!");
     else if (d.id === "lembas wafer" && this.char.race === "orc") { p.nutrition -= Math.floor(d.nutrition / 4); this.msg("Blecch! This tastes rather bland and boring to you.", "bad"); }
@@ -1906,7 +1917,7 @@ export class Game {
       case "open": if (p.punished) { p.punished = false; this.msg("Your chain quivers for a moment, then falls off.", "good"); } else this.msg("You feel self-knowledgeable... no, nothing happens."); break;
       case "lock": this.msg("Nothing happens."); break;
       case "cancel": this.msg("You are covered in sparkling lights!"); break;
-      case "poly": this.msg("You feel a little strange."); break;
+      case "poly": know(); this.polyself(); break;
       default: this.msg("Nothing happens.");
     }
   }
@@ -2614,6 +2625,7 @@ export class Game {
         switch (id) {
           case "potion of healing": case "potion of extra healing": case "potion of full healing":
             m.hp = m.maxhp; this.msg(`The ${n} looks sound and hale.`); this.emit({ t: "heal", who: m.uid }); break;
+          case "potion of polymorph": if (!this.polyMonster(m)) seen = false; break;
           case "potion of gain level": m.maxhp += 8; m.hp += 8; this.msg(`The ${n} looks more experienced!`, "bad"); break;
           case "potion of speed": m.slow = false; m.hasted = true; this.msg(`The ${n} seems to be moving faster.`, "bad"); break;
           case "potion of sickness":
@@ -2761,6 +2773,10 @@ export class Game {
       else if (!p.intr.includes(g)) { p.intr.push(g); this.msg(GIFT_TEXT[g][0], "good"); this.emit({ t: "glow", color: 0xffe080 }); }
     }
     if (n === "newt") this.msg("You feel a mild buzz.");
+    // the shape-changers pass it on; a mimic's meat makes you play the pile of gold
+    if (n === "chameleon" || n === "doppelganger") { this.msg("You feel a change coming over you."); this.polyself(); }
+    if (/mimic$/.test(n) && !this.over) { this.msg("You can't resist the temptation to mimic a pile of gold.", "bad"); p.para += n === "giant mimic" ? 50 : n === "large mimic" ? 40 : 20; }
+    if (/^were/.test(n)) this.catchLycanthropy(n, true);
   }
 
   // --------------------------------------------------------------- traps ----
@@ -2809,7 +2825,7 @@ export class Game {
   springTrap(t) {
     const p = this.p, wasSeen = t.seen;
     if (t.kind === "statue trap") { this.wakeStatue(t); return; }
-    if (this.has("levitation") && ["pit", "bear trap", "trap door", "squeaky board", "land mine"].includes(t.kind)) { if (!wasSeen) this.discoverTrap(t, true); this.msg(`You float over the ${t.kind}.`); return; }
+    if ((this.has("levitation") || this.flying()) && ["pit", "bear trap", "trap door", "squeaky board", "land mine"].includes(t.kind)) { if (!wasSeen) this.discoverTrap(t, true); this.msg(`You float over the ${t.kind}.`); return; }
     if (wasSeen && t.kind !== "trap door" && t.kind !== "teleport trap" && rand() < 0.5) { this.msg(`You escape ${/^[aeiou]/.test(t.kind) ? "an" : "a"} ${t.kind}.`); return; }
     this.discoverTrap(t, true);
     this.emit({ t: "trap", x: t.x, y: t.y, sprung: true, kind: t.kind });
@@ -2853,6 +2869,14 @@ export class Game {
         this.msg("You fall through the hole!", "bad");
         this.fallThrough();
         break;
+      case "polymorph trap":
+        // the trap is spent on you, unless your magic resistance turns it aside
+        if (this.has("magicres")) { this.msg("You feel momentarily different."); break; }
+        this.level.traps = this.level.traps.filter((o) => o !== t);
+        this.msg("You feel a change coming over you.");
+        this.emit({ t: "map" });
+        this.polyself();
+        break;
       case "magic trap": {
         const r = rand();
         if (r < 0.35) { this.msg("You are momentarily blinded by a flash of light! You hear a deafening roar!", "bad"); p.blind += rnd(5); for (let i = 0; i < 2; i++) this.spawnRandomMonster(false, [p.x, p.y]); }
@@ -2893,6 +2917,7 @@ export class Game {
       case "sleeping gas trap": say(`The ${n} falls asleep in a cloud of gas.`); m.sleepT = 6 + rnd(10); break;
       case "teleport trap": { const [x, y] = L.randomFloor((x2, y2) => !this.occupied(x2, y2)); this.emit({ t: "teleport", who: m.uid }); m.x = x; m.y = y; say(`The ${n} vanishes!`); break; }
       case "trap door": if (m.def.fx?.unique || m.carries) break; say(`The ${n} falls through a trap door!`); this.emit({ t: "die", who: m.uid, n: m.def.n }); L.monsters = L.monsters.filter((o) => o !== m); break;
+      case "polymorph trap": if (!m.def.fx?.unique && !m.shk && !m.tame) { t.seen = t.seen || !!this.sees(m.x, m.y); this.polyMonster(m); } break;
       case "fire trap": say(`A tower of flame engulfs the ${n}!`); this.hurtMonster(m, dice(2, 4) + 2, "burned"); break;
       case "land mine": say(`KAABLAMM!!! The ${n} triggers a land mine!`, "bad"); this.hurtMonster(m, rnd(16) + 4, "killed"); t.kind = "pit"; break;
       case "squeaky board": say(`A board beneath the ${n} squeaks loudly.`); break;
@@ -3319,6 +3344,8 @@ export class Game {
   // A saved game wakes under tonight's sky, and older saves get what they lack.
   afterLoad() {
     const p = this.p, was = this.baseLuck();
+    // things added to the game since the save was made get their looks now
+    { const fresh = makeAppearances(); for (const id of Object.keys(fresh)) if (!this.looks[id]) this.looks[id] = fresh[id]; }
     p.alignRec ??= ALIGN_START[this.char.role] ?? 10; p.crowned ??= 0;
     this.readSky();
     p.luck = Math.max(-10, Math.min(10, (p.luck || 0) + this.baseLuck() - was));
@@ -3395,6 +3422,7 @@ export class Game {
     if (p.hp < 6 || p.hp * 7 < p.maxhp) major.push("hp");
     if (p.nutrition < HUNGER.weak) major.push("hunger");
     if (p.sick) major.push("sick");
+    if (p.were) major.push("lycanthrope");
     if (Object.values(g).some((i) => i && i.buc === "c" && i.def.effect === "levitation")) major.push("levitation");
     if (p.punished) minor.push("punished");
     if (Object.values(g).some((i) => i && i.buc === "c") || (p.face && p.face.buc === "c")) minor.push("cursed");
@@ -3413,6 +3441,7 @@ export class Game {
       case "hp": if (p.maxhp < p.lvl * 5 + 11) p.maxhp += rnd(5); p.hp = p.maxhp; this.msg("You feel much better.", "good"); break;
       case "hunger": case "hungry": p.nutrition = 900; this.msg("Your stomach feels content.", "good"); break;
       case "sick": p.sick = 0; this.msg("You feel better.", "good"); break;
+      case "lycanthrope": this.cureLycanthropy(); break;
       case "levitation": case "cursed":
         for (const i of [...Object.values(g), p.face]) if (i && i.buc === "c") { i.buc = "u"; i.bucKnown = true; }
         this.msg("You feel as if someone is helping you.", "good"); this.emit({ t: "gear" }); break;
@@ -3838,7 +3867,7 @@ export class Game {
       damage: `The water's force seems ${neg ? "smaller" : "greater"} now.`, accuracy: `The water flow ${neg ? "misses" : "hits"} the drain.`,
       freeaction: "You see the ring slide right down the drain!", poisonres: "You smell rotten fruit.",
       fireres: "The hot water faucet flashes brightly for a moment.", coldres: "The cold water faucet flashes brightly for a moment.",
-      slowdigest: "The ring is regurgitated!", tcontrol: "The sink looks like it is being beamed aboard somewhere.",
+      slowdigest: "The ring is regurgitated!", polymorph: "The sink momentarily looks like a fountain.", polycontrol: "The sink momentarily looks like a regularly erupting geyser.", tcontrol: "The sink looks like it is being beamed aboard somewhere.",
       teleportitis: "The sink momentarily vanishes.", strength: `The water flow seems ${neg ? "weaker" : "stronger"} now.`,
       shockres: "Static electricity surrounds the sink.", searching: "You thought your ring got lost in the sink, but there it is!",
       stealth: "The sink seems to blend into the floor for a moment.", levitation: "The sink quivers upward for a moment.",
@@ -4038,7 +4067,9 @@ export class Game {
     if (tmp > rnd(20)) {
       if (w) this.breakConduct("weaponless");
       const martial = !w && !!p.skills?.martial;
-      const rolled = w ? dice(...w.def.dmg) + (w.def.dmgBonus || 0) : martial ? rnd(4) + rn(Math.floor(this.stat("dex") / 3) + 1) : rnd(2);
+      // in a monster's shape, and with nothing in hand, you strike as it does
+      const form = !w && p.poly ? p.poly.def : null;
+      const rolled = w ? dice(...w.def.dmg) + (w.def.dmgBonus || 0) : form ? (form.at[0] ? dice(...form.at) : 0) : martial ? rnd(4) + rn(Math.floor(this.stat("dex") / 3) + 1) : rnd(2);
       let dmg = rolled + (w ? w.ench : 0);
       dmg += this.ringBonus("damage") + this.dmgBonus() + Math.floor(p.lvl / 4) + skDmg + rideDmg;
       // practice: a hit that does real damage trains the skill (fists: only some of the time)
@@ -4056,6 +4087,7 @@ export class Game {
       if (this.nutritionState() === "Weak") dmg = Math.max(1, dmg - 1);
       this.msg(`You hit the ${m.def.n}.`);
       if (art && this.artifactHit(w, m, dmg)) return;
+      if (form) { dmg += this.formHit(m); if (m.hp <= 0) return; }
       this.hurtMonster(m, dmg, "killed");
     } else {
       this.msg(`You miss the ${m.def.n}.`);
@@ -4224,7 +4256,9 @@ export class Game {
     p.hp -= dmg;
     this.emit({ t: "hurt", who: "P", amount: dmg });
     if (survive && p.hp < 1) p.hp = 1;
-    if (p.hp <= 0) this.die(cause);
+    // losehp(): the shape dies, and you are left as you were
+    if (p.hp <= 0 && p.poly && !this.has("unchanging")) { this.rehumanize(); return; }
+    if (p.hp <= 0) this.die(p.poly ? "being killed while stuck in creature form" : cause);
   }
 
   monsterHits(m) {
@@ -4282,6 +4316,10 @@ export class Game {
     if (fx.stone && rand() < 0.35 && !p.stoned) this.startStoning(`a ${d.n}`);
     if (fx.blind && rand() < 0.4) { p.blind = Math.max(p.blind, 5 + rnd(10)); this.msg("You can't see!", "bad"); }
     if (fx.conf && rand() < 0.4) { p.conf = Math.max(p.conf, this.wisCut(5 + rnd(6))); this.msg("You are confused by its gaze!", "bad"); }
+    // a were-beast's bite, one time in four (AD_WERE)
+    if (fx.were && !rn(4) && !p.were && !this.over) this.catchLycanthropy(d.n);
+    // to lay a bare hand, claw or tooth on a cockatrice is to turn to stone, whoever wears its shape
+    if (p.poly && (this.polyIs("cockatrice") || this.polyIs("chickatrice")) && !mw && !fx.stone && fx.passive !== "stone" && !/golem|gargoyle|xorn|Medusa/.test(d.n) && m.hp > 0) { this.stoneMonster(m, true); return; }
     if (fx.disease && rand() < 0.15 && !p.sick) { p.sick = 25; p.sickCause = `a ${d.n}'s disease`; this.msg("You feel very sick.", "bad"); }
     if (fx.poison && rand() < 0.25) {
       if (this.poisonRes()) this.msg("The poison doesn't seem to affect you.");
@@ -4296,7 +4334,7 @@ export class Game {
   // A cockatrice's touch: five turns to find a cure (an acidic or lizard corpse).
   startStoning(cause) {
     const p = this.p;
-    if (p.stoned) return;
+    if (p.stoned || this.stoneProof()) return;
     p.stoned = 6; p.stoneCause = cause;
     this.msg("You are slowing down. You need a cure, fast!", "bad");
   }
@@ -4358,7 +4396,7 @@ export class Game {
     p.hp = 0;
     this.over = true;
     this.deathReason = `killed by ${cause}`;
-    if (/^(starv|strang|died|turned|disintegrated|digested)/.test(cause)) this.deathReason = cause;
+    if (/^(starv|strang|died|turned|disintegrated|digested|being killed)/.test(cause)) this.deathReason = cause.replace(/^being /, "");
     this.msg(`You die... (${this.deathReason})`, "bad");
     this.emit({ t: "dead" });
     this.gameEnded();
@@ -4611,6 +4649,7 @@ export class Game {
       if (say) this.msg(say, "bad");
     }
     if (p.legs > 0 && --p.legs === 0) this.msg("Your leg feels better.");
+    this.polyTick();
     if (this.has("restful") && rand() < 0.01 && !this.has("sleepres") && !p.para) { p.para += rnd(6); this.msg("You fall asleep.", "bad"); }
     if (this.has("fumble") && rand() < 0.03 && !p.para) { p.para += 1; this.msg("You trip over something.", "bad"); }
     if (this.has("teleportitis") && rand() < 0.02) {
@@ -4713,3 +4752,4 @@ installWish(Game);
 installStatues(Game, { statueDef });
 installMuse(Game);
 installEngulf(Game);
+installPoly(Game);

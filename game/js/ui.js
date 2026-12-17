@@ -464,6 +464,8 @@ export class UI {
     if (hs) chips.push([hs, hs === "Satiated" ? "ok" : "bad"]);
     const burden = game.burdenName();
     if (burden) chips.push([burden, "bad"]);
+    if (p.poly) chips.push([cap(p.poly.def.n), "ok"]);
+    if (p.were) chips.push(["Lycanthrope", "bad"]);
     if (p.engulfed) chips.push(["Swallowed", "bad"]);
     if (p.conf) chips.push(["Confused", "bad"]);
     if (p.blind) chips.push(["Blind", "bad"]);

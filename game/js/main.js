@@ -127,7 +127,7 @@ function playSound(e) {
   }
 }
 
-function canAct() { return started && !autoplay && !game.over && game.p.para <= 0 && !journalOpen && !game.pendingWish && !game.pendingWrite && !menuOpen && !engraveOpen; }
+function canAct() { return started && !autoplay && !game.over && game.p.para <= 0 && !journalOpen && !game.pendingWish && !game.pendingPoly && !game.pendingWrite && !menuOpen && !engraveOpen; }
 // NetHack asks "Are you sure you want to pray?": a second press (or click) does it.
 let prayArmed = false;
 function askPray() {
@@ -224,6 +224,12 @@ function askDir(label, fn, self = true) {
   ui.setPrompt(`${label}: choose a direction (${dirKeys()}${self ? ", . here" : ""}), Esc to cancel`);
 }
 function askKick() { if (canAct()) askDir("Kick", (d) => { game.act("kick", d); after(); }, false); }
+// #monster: the power of the shape you are in. A breath needs a direction.
+function monsterPower() {
+  if (!canAct()) return;
+  if (game.needsDirPower()) askDir("Breathe", (d) => { game.act("monsterPower", d); after(); }, false);
+  else { game.act("monsterPower"); after(); }
+}
 function invokeArtifact() {
   const arts = game.invokable();
   if (!arts.length) { game.msg("You carry no artifact to invoke."); after(); return; }
@@ -235,6 +241,7 @@ function showCommands() {
   showMenu("What do you want to do?", [
     ["c", "Chat", "Talk to the creature next to you", () => askDir("Chat", (d) => { game.act("chat", d); after(); }, false)],
     ["k", "Kick", "Kick a monster, a thing on the floor, a door or the furniture", () => askKick()],
+    ["m", "Monster power", "In a monster's shape: breathe as a dragon does, or call your kin as a were-beast", () => monsterPower()],
     ["e", "Engrave", "Write on the floor. Elbereth scares monsters", () => openEngrave()],
     ["s", "Sit", "Sit down: on a throne, if you dare", () => { game.act("sit"); after(); }],
     ["u", "Untrap", "Disarm a trap next to you, or a box at your feet", () => askDir("Untrap", (d) => { game.act("untrap", d); after(); })],
@@ -383,17 +390,23 @@ let identifyPrompt = false;
 // A wand of wishing: pick one of the best things in the game.
 function showWish() {
   const el = document.getElementById("wish");
-  if (!game.pendingWish) { el.classList.remove("show"); return; }
-  if (autoplay) { game.grantWish(game.wishOptions()[0]); return; }
+  const poly = !game.pendingWish && !!game.pendingPoly;
+  if (!game.pendingWish && !poly) { el.classList.remove("show"); return; }
+  if (autoplay) { if (poly) game.choosePoly(""); else game.grantWish(game.wishOptions()[0]); return; }
   if (el.classList.contains("show")) return;
+  // the same box asks what to become, for one with polymorph control
+  document.getElementById("wish-title").textContent = poly ? "Become what kind of monster?" : "You may wish for an object";
+  document.getElementById("wish-sub").innerHTML = poly ? "You control the change. Name a monster, as in NetHack: <b>xorn</b>, <b>vampire lord</b>, <b>red dragon</b>. Your own kind makes a new you." : "Say what you want, as in NetHack: <b>2 blessed scrolls of charging</b>, <b>blessed +2 speed boots</b>. Ask for more than +3 and you will often get +0.";
+  document.getElementById("wish-text").placeholder = poly ? "xorn" : "blessed +2 speed boots";
+  document.getElementById("wish-ok").firstChild.textContent = poly ? "Become " : "Wish ";
   const list = document.getElementById("wish-list");
   list.innerHTML = "";
   const input = document.getElementById("wish-text");
   input.value = ""; document.getElementById("wish-note").textContent = "";
-  for (const id of game.wishOptions()) {
+  for (const id of poly ? game.polyOptions().map((d) => d.n) : game.wishOptions()) {
     const b = document.createElement("button");
     b.textContent = id;
-    b.onclick = () => { input.value = `blessed ${ITEM[id]?.cat === "armor" ? "+2 " : ""}${id}`; input.focus(); };
+    b.onclick = () => { input.value = poly ? id : `blessed ${ITEM[id]?.cat === "armor" ? "+2 " : ""}${id}`; input.focus(); };
     list.appendChild(b);
   }
   el.classList.add("show");
@@ -402,6 +415,12 @@ function showWish() {
 // Speak the wish. An empty one leaves the choice to chance, as in NetHack.
 function submitWish(chance = false) {
   const input = document.getElementById("wish-text"), note = document.getElementById("wish-note");
+  if (game.pendingPoly && !game.pendingWish) {
+    if (!document.getElementById("wish").classList.contains("show")) return;
+    if (!chance && !input.value.trim()) { note.textContent = "Name a monster, or leave it to chance."; input.focus(); return; }
+    if (game.choosePoly(chance ? "" : input.value)) { input.blur(); document.getElementById("wish").classList.remove("show"); after(); return; }
+    note.textContent = game.pendingPoly?.note || "Try another."; input.select(); return;
+  }
   if (!game.pendingWish || !document.getElementById("wish").classList.contains("show")) return;
   if (!chance && !input.value.trim()) { note.textContent = "Write what you wish for, or leave it to chance."; input.focus(); return; }
   if (game.wish(chance ? "" : input.value)) { input.blur(); document.getElementById("wish").classList.remove("show"); after(); return; }
@@ -477,7 +496,7 @@ addEventListener("keydown", (e) => {
     if (ent) ent[3]();
     return;
   }
-  if (game.pendingWish) { showWish(); document.getElementById("wish-text").focus(); return; }
+  if (game.pendingWish || game.pendingPoly) { showWish(); document.getElementById("wish-text").focus(); return; }
   // teleport control: pick a spot with the cursor, or a level by number
   if (game.pendingTeleport) {
     e.preventDefault();

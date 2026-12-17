@@ -1,0 +1,288 @@
+// Polymorph and lycanthropy, after NetHack's polyself.c (polyself, polymon, newman,
+// rehumanize, break_armor, dobreathe, dosummon) and were.c (you_were, you_unwere).
+//
+// p.poly = { def, t, ownHp, ownMax, lvl0, skin } while you wear another shape: the shape's
+// hit points are p.hp and p.maxhp, your own wait in ownHp and ownMax. At 0 hit points, or
+// when the time runs out, you are yourself again. p.were names the beast a lycanthrope turns
+// into.
+import { MONSTERS, CORPSE_FX, XP_LEVELS, ATTRS, rn, rnd, dice, pick } from "./data.js";
+import { noHands, msize } from "./kick.js";
+
+const an = (s) => (/^[aeiou]/i.test(s) ? "an " : "a ") + s;
+const cap = (s) => s[0].toUpperCase() + s.slice(1);
+// polyok(): no humans, no were-creatures, nothing there is only one of.
+const NOPOLY = /^(human|elf|shopkeeper|guard|prisoner|Oracle|priest|high priest|watchman|watch captain|nurse|doppelganger|were\w+|long worm tail)$/;
+const WERE_HELP = { werejackal: "jackal", wererat: "sewer rat", werewolf: "wolf" };
+
+export function installPoly(Game) {
+  Object.assign(Game.prototype, {
+    polyOk(d) { return !!d && !d.fx?.unique && !d.nogen && !NOPOLY.test(d.n) && !d.fx?.sea; },
+    heroForm() { return this.p.poly?.def || null; },
+    polyIs(name) { return this.p.poly?.def.n === name; },
+    heroSize() { const f = this.heroForm(); return f ? msize(f) : 2; },
+    flying() { return !!this.heroForm()?.fx?.fly; },
+    // What your shape lets you do without: a red dragon does not burn.
+    formHas(effect) {
+      const d = this.heroForm();
+      if (!d) return false;
+      const fx = d.fx || {}, el = { fire: "fireres", cold: "coldres", shock: "shockres", lightning: "shockres", sleep: "sleepres", poison: "poisonres", acid: "acidres", disint: "disintres" };
+      if (el[fx.el] === effect || el[fx.breath] === effect || el[fx.passive] === effect) return true;
+      if (effect === "poisonres" && fx.poison) return true;
+      if (effect === "regen") return !!fx.regen;
+      if (effect === "seeinv") return !!fx.seeinv;
+      if (effect === "breathing") return !!fx.swim || d.b === "vortex" || d.b === "elemental" || d.b === "ghost";
+      return CORPSE_FX[d.n]?.gift?.[0] === effect;
+    },
+    stoneProof() { const d = this.heroForm(); return !!d && (!!d.fx?.stone || d.fx?.passive === "stone" || /golem|gargoyle|xorn/.test(d.n)); },
+    // night(), as the lycanthrope's hour: from ten in the evening to six in the morning.
+    night() { const h = Game.clock().getHours(); return h < 6 || h > 21; },
+
+    // polyself(): a change comes over you.
+    polyself(o = {}) {
+      const p = this.p;
+      if (this.has("unchanging")) { this.msg("You feel a little strange."); return false; }
+      const control = this.has("polycontrol");
+      const scales = this.gear.body && /dragon scale/.test(this.gear.body.def.id) ? MONSTERS.find((d) => d.n === this.gear.body.def.id.replace(/ scale mail| scales/, "")) : null;
+      if (!control && !scales && !o.were) {
+        if (rn(20) > this.stat("con")) {
+          this.msg("You shudder for a moment.", "bad");
+          this.hurtPlayer(rnd(30), "a system shock");
+          return true;
+        }
+      }
+      if (control && !o.def) {
+        if (this.interactive && !this.autoplay) { this.pendingPoly = { tries: 0 }; this.emit({ t: "hud" }); return true; }
+        return this.polymon(pick(this.polyOptions()));
+      }
+      if (scales && !o.def) {
+        this.msg("You merge with your scaly armor.");
+        return this.polymon(scales, { skin: this.gear.body.uid });
+      }
+      if (o.def) return this.polymon(o.def);
+      let def = null;
+      for (let i = 0; i < 200 && !def; i++) { const d = pick(MONSTERS); if (this.polyOk(d)) def = d; }
+      if (!def || !rn(5)) { this.newman(); return true; }
+      return this.polymon(def);
+    },
+    // The few strongest shapes, for the one who may choose.
+    polyOptions() {
+      return MONSTERS.filter((d) => this.polyOk(d) && d.sp > 0).sort((a, b) => Game.difficulty(b) - Game.difficulty(a)).slice(0, 8);
+    },
+    // "Become what kind of monster?" False to ask again; five bad answers and chance decides.
+    choosePoly(text) {
+      const p = this.p, ask = this.pendingPoly;
+      if (!ask) return true;
+      const t = String(text || "").trim().toLowerCase().replace(/^(an?|the)\s+/, "");
+      let def = t ? MONSTERS.find((d) => d.n.toLowerCase() === t) || MONSTERS.find((d) => d.n.toLowerCase() === t.replace(/s$/, "")) : null;
+      if (t && (!def || !this.polyOk(def))) {
+        if (def && def.n === this.char.race) { this.pendingPoly = null; this.newman(); return true; }
+        if (++ask.tries < 5) { ask.note = def ? "You cannot polymorph into that." : "I've never heard of such monsters."; return false; }
+        def = null;
+      }
+      this.pendingPoly = null;
+      if (!def) {
+        for (let i = 0; i < 200 && !def; i++) { const d = pick(MONSTERS); if (this.polyOk(d)) def = d; }
+        if (!def) { this.newman(); return true; }
+      }
+      this.polymon(def);
+      if (p.hp > 0) this.endTurn?.();
+      return true;
+    },
+
+    // polymon(): you take the shape.
+    polymon(def, o = {}) {
+      const p = this.p;
+      if (this.genocided?.has(def.n)) { this.msg(`You feel rather ${def.n}-ish.`); return false; }
+      const was = p.poly;
+      const own = was ? { ownHp: was.ownHp, ownMax: was.ownMax, lvl0: was.lvl0 } : { ownHp: p.hp, ownMax: p.maxhp, lvl0: p.lvl };
+      if (p.engulfed) this.expel(this.engulfer() || { uid: p.engulfed, def: { n: "monster" } }, true);
+      this.msg(`You turn into ${an(def.n)}!`, was?.def === def ? undefined : "good");
+      let t = 500 + rn(500);
+      if (def.lv > p.lvl) t = Math.floor((t * p.lvl) / def.lv);
+      const hp = def.lv === 0 ? rnd(4) : dice(def.lv, 8);
+      p.poly = { def, t: Math.max(1, t), ...own, skin: o.skin || null };
+      p.hp = p.maxhp = hp;
+      // what has no stone in it cannot stay half turned to it; what is stone already does not mind
+      if (p.stoned && this.stoneProof()) { p.stoned = 0; this.msg("You no longer seem to be petrifying."); }
+      if (p.steed && (noHands(def) || msize(def) !== 2)) { this.msg("You can no longer ride your steed."); this.dismount?.(false); }
+      if (p.trapped && (def.fx?.fly || msize(def) >= 4)) { p.trapped = 0; }
+      if (p.held) p.held = null;
+      this.breakArmor(def);
+      this.emit({ t: "gear" });
+      this.emit({ t: "glow", color: 0x60e0a0 });
+      this.updateFOV();
+      return true;
+    },
+
+    // break_armor(): what the new body bursts, slips out of or cannot hold.
+    breakArmor(def) {
+      const p = this.p, g = this.gear, size = msize(def), handless = noHands(def) || size === 0;
+      const humanoid = def.b === "humanoid";
+      const bursts = size >= 3 || (size === 2 && !humanoid);
+      const slips = size <= 1 || def.b === "vortex" || def.b === "ghost" || def.b === "elemental" || def.b === "light";
+      const off = (it) => { this.unwearSilently(it); };
+      const gone = (it) => { off(it); this.inv = this.inv.filter((o) => o !== it); };
+      const fall = (it) => { gone(it); this.level.items.push({ x: p.x, y: p.y, item: it, dropped: true }); };
+      if (bursts) {
+        if (g.body && g.body.uid !== p.poly?.skin) { this.msg("You break out of your armor!", "bad"); gone(g.body); }
+        if (g.cloak) { this.msg(`Your ${this.baseName(g.cloak)} tears apart!`, "bad"); gone(g.cloak); }
+        if (g.shirt) { this.msg("Your shirt rips to shreds!", "bad"); gone(g.shirt); }
+      } else if (slips) {
+        if (g.body && g.body.uid !== p.poly?.skin) { this.msg("Your armor falls around you!"); fall(g.body); }
+        if (g.cloak) { this.msg(`You shrink out of your ${this.baseName(g.cloak)}!`); fall(g.cloak); }
+        if (g.shirt) { this.msg("You become much too small for your shirt!"); fall(g.shirt); }
+      }
+      if (handless) {
+        if (g.gloves) { this.msg("You drop your gloves!"); fall(g.gloves); }
+        if (g.shield) { this.msg(g.shield.def.cat === "weapon" ? "You find you must drop your second weapon!" : "You can no longer hold your shield!"); fall(g.shield); }
+        if (g.head) { this.msg("Your helmet falls to the floor!"); fall(g.head); }
+        if (g.weapon) { this.msg("You find you must drop your weapon!"); fall(g.weapon); }
+      }
+      if ((handless || /^(snake|worm)$/.test(def.b)) && g.boots) { this.msg(`Your boots ${size >= 3 ? "are pushed from" : "slip off"} your feet!`); fall(g.boots); }
+      this.emit({ t: "floor" });
+    },
+    // canwearobj() and the wield check, for the shape you are in. A reason, or null.
+    formRefuses(it, slot) {
+      const def = this.heroForm();
+      if (!def) return null;
+      const size = msize(def), handless = noHands(def) || size === 0, c = it.def.cat;
+      if (slot === "weapon" || (slot === "shield" && c === "weapon")) return handless ? "Don't be ridiculous!" : null;
+      if (c !== "armor") return null;
+      if (handless) return "Don't even bother.";
+      if ((slot === "body" || slot === "cloak" || slot === "shirt") && (size >= 3 || size <= 1 || def.b !== "humanoid")) return `The ${this.baseName(it)} will not fit on your body.`;
+      if (slot === "boots" && /^(snake|worm)$/.test(def.b)) return "You have no feet...";
+      return null;
+    },
+
+    // rehumanize(): you are yourself again.
+    rehumanize(silent = false) {
+      const p = this.p, was = p.poly;
+      if (!was) return;
+      p.poly = null;
+      if (!silent) this.msg(`You return to ${this.char.race === "human" ? "human" : this.raceAdj()} form!`);
+      p.maxhp = was.ownMax + Math.max(0, p.lvl - was.lvl0) * rnd(8);
+      p.hp = Math.max(1, Math.min(p.maxhp, was.ownHp));
+      if (was.skin) this.msg("Your skin returns to its original form.");
+      if (p.engulfed) this.engulfer();
+      this.emit({ t: "gear" });
+      this.updateFOV();
+    },
+    raceAdj() { return { elf: "elven", dwarf: "dwarven", gnome: "gnomish", orc: "orcish" }[this.char.race] || this.char.race; },
+
+    // newman(): the same kind of creature, but not the same one.
+    newman() {
+      const p = this.p, c = this.char;
+      if (p.poly) this.rehumanize(true);
+      const oldLvl = p.lvl, oldMax = p.maxhp, oldPw = p.maxpw ?? 0;
+      let lvl = oldLvl + rn(5) - 2;
+      const dead = () => { this.msg("Your new form doesn't seem healthy enough to survive.", "bad"); this.die("an unsuccessful polymorph"); };
+      if (lvl < 1) return dead();
+      lvl = Math.min(30, lvl);
+      p.lvl = lvl;
+      p.xp = lvl > 1 ? XP_LEVELS[lvl - 1] : 0;
+      if (!rn(10)) c.gender = c.gender === "f" ? "m" : "f";
+      p.maxhp = Math.floor(((oldMax - 10) * lvl) / oldLvl) + 10 + (9 - rn(19));
+      p.hp = Math.floor((p.hp * p.maxhp) / Math.max(1, oldMax));
+      if (p.maxpw != null) {
+        p.maxpw = Math.max(0, Math.floor((oldPw * lvl) / oldLvl) + 9 - rn(19));
+        p.pw = oldPw ? Math.floor((p.pw * p.maxpw) / oldPw) : p.maxpw;
+      }
+      // redist_attr(): everything but your wits shifts a little
+      for (const [k] of ATTRS) {
+        if (k === "int" || k === "wis") continue;
+        p.attr[k] = Math.max(3, Math.min(this.attrMax?.(k) ?? 18, p.attr[k] + rn(5) - 2));
+      }
+      p.nutrition = 500 + rn(500);
+      p.sick = 0; p.stoned = 0;
+      if (p.hp <= 0 || p.maxhp <= 0) {
+        if (this.has("polycontrol")) { p.hp = Math.max(1, p.hp); p.maxhp = Math.max(1, p.maxhp); }
+        else return dead();
+      }
+      this.msg(`You feel like a new ${c.race === "human" ? (c.gender === "f" ? "woman" : "man") : c.race}!`, "good");
+      this.emit({ t: "gear" });
+      this.emit({ t: "glow", color: 0x60e0a0 });
+    },
+
+    // Once a turn: the shape wears off, the ring of polymorph stirs, the beast in you wakes.
+    polyTick() {
+      const p = this.p;
+      if (this.over) return;
+      if (p.poly) {
+        if (--p.poly.t <= 0) {
+          if (this.has("unchanging")) p.poly.t = rnd(100 * p.poly.def.lv + 1);
+          else this.rehumanize();
+        }
+      } else if (p.were && !rn(80 - (this.night() ? 20 : 0))) this.youWere();
+      if (this.has("polymorph") && !this.pendingPoly && !rn(100)) this.polyself();
+    },
+
+    // you_were() and you_unwere().
+    youWere() {
+      const p = this.p, def = MONSTERS.find((d) => d.n === p.were);
+      if (!def || this.has("unchanging") || this.polyIs(p.were) || this.has("polycontrol")) return;
+      this.polymon(def);
+    },
+    catchLycanthropy(name, silent = false) {
+      const p = this.p;
+      if (p.were || !WERE_HELP[name]) return false;
+      p.were = name;
+      if (!silent) this.msg("You feel feverish.", "bad");
+      return true;
+    },
+    cureLycanthropy() {
+      const p = this.p;
+      if (!p.were) return false;
+      this.msg("You feel purified.", "good");
+      const beast = this.polyIs(p.were);
+      p.were = null;
+      if (beast && !this.has("unchanging")) this.rehumanize();
+      return true;
+    },
+
+    // What your own blow does on top of its damage, in a shape with teeth of its own.
+    formHit(m) {
+      const def = this.heroForm(), fx = def?.fx || {};
+      if (!def || m.hp <= 0) return 0;
+      if ((fx.stone || fx.passive === "stone") && !m.def.fx?.stone && m.def.fx?.passive !== "stone" && !/golem|gargoyle|xorn|Medusa/.test(m.def.n)) { this.stoneMonster(m, true); return 0; }
+      let extra = 0;
+      if (fx.el && def.lv >= 2) extra += rnd(Math.min(6, def.lv));
+      if (fx.poison && !m.def.fx?.poison && !rn(4)) { this.msg(`Your poison seeps into the ${m.def.n}.`); extra += rnd(6); }
+      return extra;
+    },
+
+    // #monster: breathe, or call your kin.
+    monsterPower(dir) {
+      const p = this.p, def = this.heroForm();
+      if (!def) { this.msg("You don't have a special ability in your normal form!"); return false; }
+      const fx = def.fx || {};
+      if (fx.breath) {
+        if (!dir) return false;
+        if ((p.pw ?? 0) < 15) { this.msg("You don't have enough energy to breathe!"); return false; }
+        p.pw -= 15;
+        const what = { lightning: "lightning", disint: "a disintegration blast", magic: "magic missiles", acid: "acid", poison: "poison gas", sleep: "sleep gas" }[fx.breath] || fx.breath;
+        this.msg(`You breathe ${what}!`);
+        this.ray(p, dir, fx.breath, "P");
+        return true;
+      }
+      if (WERE_HELP[def.n]) {
+        if ((p.pw ?? 0) < 10) { this.msg("You lack the energy to send forth a call for help!"); return false; }
+        p.pw -= 10;
+        this.msg("You call upon your brethren for help!");
+        const kin = MONSTERS.find((d) => d.n === WERE_HELP[def.n]);
+        let n = 0;
+        for (let i = 0; i < 1 + rn(3) && kin; i++) {
+          const free = [];
+          for (let y = p.y - 2; y <= p.y + 2; y++) for (let x = p.x - 2; x <= p.x + 2; x++) if (this.level.open(x, y) && !this.level.closedDoor(x, y) && !this.occupied(x, y)) free.push([x, y]);
+          if (!free.length) break;
+          const m = this.spawnMonster(kin, ...pick(free));
+          this.tame(m); n++;
+        }
+        if (!n) this.msg("But none arrive.");
+        return true;
+      }
+      this.msg("Any special ability you may have is purely reflexive.");
+      return false;
+    },
+    needsDirPower() { return !!this.heroForm()?.fx?.breath; },
+  });
+}

@@ -318,15 +318,17 @@ export class View {
 
   // Rebuild the hero model when the character (race, gender, role) changes.
   syncHero(game) {
-    const c = game.char, key = c.race + c.gender + c.role;
+    // in another shape, the hero is drawn as that monster
+    const c = game.char, form = game.p.poly?.def || null, key = c.race + c.gender + c.role + (form ? "|" + form.n : "");
     if (this.heroKey === key) return;
     this.heroKey = key;
+    this.heroForm = form;
     const old = this.hero;
-    this.hero = makeHero(heroLook(c));
+    this.hero = form ? makeMonster(form) : makeHero(heroLook(c));
     this.hero.position.copy(old.position);
     old.removeFromParent(); this.entityGroup.add(this.hero);
     if (this._heroRec) this._heroRec.obj = this.hero;
-    dressHero(this.hero, game.gear, game.looks);
+    if (!form) dressHero(this.hero, game.gear, game.looks);
   }
 
   // Show what the hero has seen; dim what is remembered.
@@ -448,7 +450,7 @@ export class View {
     switch (e.t) {
       case "level": this.buildLevel(game); break;
       case "map": this.buildLevel(game); break;
-      case "gear": this.syncHero(game); dressHero(this.hero, game.gear, game.looks); break;
+      case "gear": this.syncHero(game); if (!this.heroForm) dressHero(this.hero, game.gear, game.looks); break;
       case "teleport":
         if (e.who === "P") { this.heroPos.set(game.p.x, 0, game.p.y); this.burst(game.p.x, game.p.y, 0xa080ff); }
         else { const r = this.mons.get(e.who); if (r) r.pos.set(r.m.x, 0, r.m.y); }
@@ -620,6 +622,7 @@ export class View {
     this.heroPos.lerp(target, k);
     this.animate(hr, p.faced, dt, t);
     this.hero.position.copy(this.heroPos).addScaledVector(hr.lungeDir, Math.sin(hr.lunge * Math.PI) * 0.35);
+    if (this.heroForm) this.hero.position.y += (this.hero.userData.base || 0) + (this.hero.userData.fly ? Math.sin(t * 3) * 0.08 : 0);
     // invisible: you are a shimmer of yourself (clearer when you can see the invisible)
     this.ghost(this.hero, game.has("invis") && !game.over ? (game.has("seeinv") ? 0.6 : 0.4) + Math.sin(t * 2.6) * 0.07 : 1);
     if (game.over && !game.won) { this.hero.rotation.z = THREE.MathUtils.lerp(this.hero.rotation.z, Math.PI / 2, k * 0.3); this.hero.position.y = 0.15; }
