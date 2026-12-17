@@ -2,7 +2,7 @@
 //
 // Storage can be missing (a sandboxed iframe, private browsing, a full disk): every access is
 // wrapped, and the game carries on without it.
-import { ITEMS, MONSTERS, BOSS, rn } from "./data.js";
+import { ITEMS, MONSTERS, BOSS, rn, ATTRS, INTRINSICS } from "./data.js";
 import { Level, FLOOR } from "./dungeon.js";
 
 const VERSION = 2;   // 2: the dungeon below level 20, and its branches
@@ -282,6 +282,52 @@ export function installSave(Game, { corpseDef, getUid, setUid }) {
       const kept = this.conductRows().filter((r) => r.kept);
       const diet = kept.find((r) => ["foodless", "vegan", "vegetarian"].includes(r.id));
       return kept.filter((r) => !["foodless", "vegan", "vegetarian"].includes(r.id) || r === diet);
+    },
+
+    // ---- told when the game is over, to those who ask ----
+    // All you carried, named for what it really was; what was in a bag follows the bag.
+    disclosePossessions() {
+      const out = [], g = this.gear || {};
+      const tell = (it, depth) => {
+        this.known.add(it.def.id); it.bucKnown = true; it.enchKnown = true;
+        let name = this.itemName(it, true);
+        if (it.def.cat === "wand" && it.charges != null) name += ` (${it.charges} charge${it.charges === 1 ? "" : "s"} left)`;
+        if (g.weapon === it) name += " (in hand)";
+        else if (Object.values(g).includes(it) || this.p.face === it) name += " (worn)";
+        out.push({ name, depth, def: it.def });
+        for (const c of it.contents || []) tell(c, depth + 1);
+      };
+      for (const it of this.inv) tell(it, 0);
+      return out;
+    },
+    // What you were: your attributes, your standing with your god and your luck, and every
+    // ability you had, whether or not you knew of it.
+    discloseAttributes() {
+      const p = this.p, out = [];
+      out.push({ name: ATTRS.map(([k, ab]) => `${ab} ${this.stat(k)}`).join(" · "), text: `Level ${p.lvl}, ${p.maxhp} hit points at most, armor class ${this.ac()}.` });
+      const past = (s) => s.replace(/^You are /, "You were ").replace(/^You have /, "You had ").replace(/^You can /, "You could ").replace(/ is (extremely |very )?angry/, " was $1angry")
+        .replace("does not time out", "did not time out").replace("times out", "timed out");
+      out.push({ name: "Fortune and faith", text: this.insight().map(past).join(" ") });
+      if (p.poly) out.push({ name: `In the shape of a ${p.poly.def.n}`, text: "You were not in your own body." });
+      if (p.were) out.push({ name: "Lycanthropy", text: `You were a ${p.were}.` });
+      const ills = [p.punished && "chained to an iron ball", p.sick > 0 && "deathly sick", p.stoned > 0 && "turning to stone", p.blind > 0 && "blind", p.conf > 0 && "confused", p.stun > 0 && "stunned", p.tmp?.halluc > 0 && "hallucinating"].filter(Boolean);
+      if (ills.length) out.push({ name: "Afflictions", text: `You were ${ills.join(", ")}.` });
+      const seen = new Set(), add = (id, src) => {
+        if (!id || seen.has(id)) return;
+        seen.add(id);
+        const [name, text] = INTRINSICS[id] || [id.charAt(0).toUpperCase() + id.slice(1), ""];
+        out.push({ name, text, src });
+      };
+      for (const id of p.intr || []) add(id, "your own");
+      for (const it of [...Object.values(this.gear || {}), p.face]) if (it?.def.effect) add(it.def.effect, this.baseName(it));
+      for (const [id, n] of Object.entries(p.tmp || {})) if (n > 0) add(id, "for a time");
+      return out;
+    },
+    // The creatures you slew, the mightiest first. (Games saved before this was kept have none.)
+    vanquished() {
+      const rows = Object.entries(this.p.vanq || {}).map(([n, count]) => ({ n, count, lv: MONSTERS.find((d) => d.n === n)?.lv ?? 0 }));
+      rows.sort((a, b) => b.lv - a.lv || a.n.localeCompare(b.n));
+      return rows;
     },
   });
 }

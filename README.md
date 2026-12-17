@@ -43,7 +43,12 @@ Add `?autoplay=1` to the address to watch a bot play.
 
 ## What is in it
 
-- Nine roles and five races, each with NetHack's starting kit, alignment and gods.
+- Nine roles and five races, each with NetHack's starting kit, alignment and gods. The character
+  screen does not show the kit: you find out what you carry when the game begins.
+- When the game is over you are asked whether you want to see what your belongings really were,
+  your attributes and abilities, and the creatures you vanquished, before the score.
+- A pet carries only what its body can bear: a little dog fetches a dagger, not a statue.
+- Punished, you drag a heavy iron ball behind you on its chain.
 - The Dungeons of Doom with the Gnomish Mines, Minetown, the Oracle and the Big Room,
   and everything below them: see "The dungeon".
 - Water, lava, ice, trees, iron bars, drawbridges and boulders you can push.

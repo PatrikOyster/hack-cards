@@ -135,9 +135,21 @@
     <div class="panel">
       <h1 id="end-title">You died</h1>
       <p id="end-reason" class="sub"></p>
-      <div id="end-stats"></div>
-      <p id="end-conducts" class="sub"></p>
-      <button id="again-btn">Play again</button>
+      <div id="end-ask" hidden>
+        <p id="end-q"></p>
+        <div id="end-list" hidden></div>
+        <div id="end-answers">
+          <button id="end-yes" title="Y">Yes</button>
+          <button id="end-no" class="ghost" title="N">No</button>
+          <button id="end-skip" class="ghost" title="Q or Esc">Skip the rest</button>
+        </div>
+        <button id="end-next" hidden title="Enter">Continue</button>
+      </div>
+      <div id="end-summary">
+        <div id="end-stats"></div>
+        <p id="end-conducts" class="sub"></p>
+        <button id="again-btn">Play again</button>
+      </div>
     </div>
   </div>
 

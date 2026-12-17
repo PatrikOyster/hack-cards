@@ -369,6 +369,8 @@ body.picking-id #prompt { background: rgba(40, 60, 120, .95); }
 /* -------------------------------------------------- character creation -- */
 #start .panel { max-width: 900px; width: calc(100vw - 40px); padding: 20px 30px 22px; max-height: calc(100vh - 24px); overflow: auto; }
 #start .panel h1 { font-size: 40px; }
+/* nothing of the game behind it shows: what you start out with is not told before you begin */
+#start.overlay { background: #07040a; }
 #start .panel .sub { margin-bottom: 12px; }
 .creator { display: flex; gap: 22px; text-align: left; }
 .cc-portrait {
@@ -404,6 +406,11 @@ body.picking-id #prompt { background: rgba(40, 60, 120, .95); }
 .j-conduct.broken { color: #8a7f70; }
 .j-conduct b { color: inherit; }
 #end-conducts { margin: -8px 0 20px; font-size: 13px; }
+#end-ask[hidden], #end-summary[hidden], #end-list[hidden], #end-answers[hidden], #end-next[hidden] { display: none; }
+#end-q { margin: 6px 0 16px; font-size: 19px; color: #ffe8b8; }
+#end-list { max-height: 46vh; overflow-y: auto; text-align: left; margin: 0 0 18px; padding: 8px 12px; border-radius: 10px; background: rgba(0, 0, 0, .3); border: 1px solid #5a4430; min-width: min(460px, 80vw); }
+#end-answers { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+body.autoplay #end-ask { display: none; }
 .panel button.ghost { background: #2a2018; color: #ffd890; border-color: #8a6a40; box-shadow: 0 4px 0 #120c08; }
 @media (max-height: 640px) { .cc-help { display: none; } #cc-img { width: 150px; height: 150px; } .cc-portrait { width: 170px; } }
 

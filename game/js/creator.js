@@ -1,7 +1,8 @@
-// The character screen: pick race, gender and role; shows a portrait and the starting kit.
+// The character screen: pick race, gender and role; shows a portrait. What you start out
+// carrying you find out when the game begins.
 import { RACES, ROLES, ALIGNS } from "./data.js";
 import { Game } from "./game.js";
-import { heroPortrait, itemIcon } from "./view.js";
+import { heroPortrait } from "./view.js";
 
 const $ = (id) => document.getElementById(id);
 const GENDERS = [{ id: "m", name: "Male" }, { id: "f", name: "Female" }];
@@ -31,15 +32,13 @@ export function setupCreator(game, onChange) {
     // NetHack: only the alignments both race and role allow
     const okAlign = Game.alignsFor(char);
     for (const b of buttons.align) { b.disabled = !okAlign.includes(b.dataset.id); b.classList.toggle("on", b.dataset.id === game.char.align); }
-    $("cc-img").src = heroPortrait(game);
+    $("cc-img").src = heroPortrait(game, true);
     $("cc-title").textContent = game.title();
-    $("cc-stats").innerHTML = `<span><b>${game.p.maxhp}</b>HP</span><span><b>${game.ac()}</b>AC</span>` + (game.p.gold ? `<span><b>${game.p.gold}</b>gold</span>` : "");
-    const kit = game.inv.map((it) => `<span class="${it.worn ? "worn" : ""}"><img src="${itemIcon(it.def, game.looks)}" alt="">${game.itemName(it).replace(/\buncursed /, "")}</span>`).join("");
+    $("cc-stats").innerHTML = `<span><b>${game.p.maxhp}</b>HP</span>`;
     $("cc-info").innerHTML =
       `<div><b>${race.name}:</b> ${race.desc} <span class="perk">${race.perk}.</span></div>` +
       `<div><b>${char.gender === "f" && role.fem ? role.fem : role.name}:</b> ${role.desc} <span class="perk">${role.perk}.</span></div>` +
-      `<div><b>${game.char.align[0].toUpperCase() + game.char.align.slice(1)}:</b> you serve ${game.godName()}. <span class="perk">Pray and offer at altars of your own alignment.</span></div>` +
-      `<div class="kit">${kit}</div>`;
+      `<div><b>${game.char.align[0].toUpperCase() + game.char.align.slice(1)}:</b> you serve ${game.godName()}. <span class="perk">Pray and offer at altars of your own alignment.</span></div>`;
   }
 
   render();

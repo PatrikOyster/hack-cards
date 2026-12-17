@@ -478,6 +478,7 @@ export class UI {
     if (game.has("invis")) chips.push(["Invisible", "ok"]);
     if (p.para) chips.push(["Can't move", "bad"]);
     if (p.held) chips.push(["Stuck", "bad"]);
+    if (p.punished) chips.push(["Ball and chain", "bad"]);
     if (p.strangle) chips.push([`Choking ${p.strangle}`, "bad"]);
     if (p.sick) chips.push([`Food poisoning ${p.sick}`, "bad"]);
     if (game.speed() > 12) chips.push(["Fast", "ok"]);
@@ -596,7 +597,26 @@ export class UI {
   showOverlay(id, on) { $(id).classList.toggle("show", on); }
   setPrompt(text) { const el = $("prompt"); el.textContent = text || ""; el.classList.toggle("show", !!text); }
 
-  showEnd(game) {
+  // When the game is over you are asked, one thing at a time, whether you want to see what you
+  // carried, what you were and what you slew; then come the score and the way back.
+  showEnd(game, ask = true) {
+    const plural = (n, s) => `${n} ${s}${n === 1 ? "" : "s"}`;
+    const row = (r, img) => `<div class="j-item"${r.depth ? ` style="margin-left:${r.depth * 26}px"` : ""}>${img ? `<img src="${img}" alt="">` : ""}<div><b>${cap(r.name)}</b>${r.text ? `<small>${r.text}</small>` : ""}</div>${r.src ? `<span class="src">${r.src}</span>` : ""}</div>`;
+    this.endSteps = !ask ? [] : [
+      ["Do you want to know what your belongings really were?", () => {
+        const rows = game.disclosePossessions().map((r) => row(r, itemIcon(r.def, game.looks)));
+        if (game.p.gold > 0) rows.push(row({ name: plural(game.p.gold, "gold piece") }));
+        return rows.join("") || `<div class="j-empty">You carried nothing at all.</div>`;
+      }],
+      ["Do you want to see your attributes and abilities?", () => game.discloseAttributes().map((r) => row(r)).join("")],
+      ["Do you want the list of creatures you vanquished?", () => {
+        const v = game.vanquished(), total = v.reduce((s, r) => s + r.count, 0);
+        if (!v.length) return `<div class="j-empty">${game.p.kills ? "No list was kept in this game." : "You vanquished no creatures."}</div>`;
+        return v.map((r) => row({ name: r.count > 1 ? `${r.count} ${/s$/.test(r.n) ? r.n : r.n + "s"}` : r.n, src: "level " + r.lv })).join("") + `<div class="j-empty">${plural(total, "creature")} vanquished.</div>`;
+      }],
+    ];
+    this.endStep = 0; this.endGame = game;
+    this.endRender();
     $("end-title").textContent = game.won ? "Victory!" : "You died";
     $("end-reason").textContent = game.won ? "You carried the Ember Crown out of the deep." : `${cap(game.deathReason)} on ${game.where()}.`;
     $("end-stats").innerHTML = `
@@ -610,5 +630,26 @@ export class UI {
     $("end-conducts").textContent = kept.length ? "Conducts kept: " + kept.map((r) => r.name.toLowerCase()).join(", ") + "." : "";
     this.showOverlay("end", true);
   }
+  // True while a question, or its answer, is still on the end screen.
+  endAsking() { return !!this.endSteps && this.endStep < this.endSteps.length; }
+  endShowing() { return this.endAsking() && !$("end-list").hidden; }
+  endRender() {
+    const asking = this.endAsking();
+    $("end-ask").hidden = !asking; $("end-summary").hidden = asking;
+    if (!asking) return;
+    $("end-q").textContent = this.endSteps[this.endStep][0];
+    $("end-list").hidden = true; $("end-list").innerHTML = "";
+    $("end-answers").hidden = false; $("end-next").hidden = true;
+  }
+  // Yes: show it, and wait. No: on to the next question.
+  endAnswer(yes) {
+    if (!this.endAsking()) return;
+    if (this.endShowing() || !yes) { this.endStep++; this.endRender(); return; }
+    const list = $("end-list");
+    list.innerHTML = this.endSteps[this.endStep][1]();
+    list.hidden = false; list.scrollTop = 0;
+    $("end-answers").hidden = true; $("end-next").hidden = false;
+  }
+  endSkip() { if (this.endSteps) { this.endStep = this.endSteps.length; this.endRender(); } }
 }
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);

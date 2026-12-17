@@ -607,6 +607,36 @@ export class View {
     return g;
   }
 
+  // The iron ball of the punished: it lies where you left it until the chain pulls it along.
+  ballAndChain(on, at) {
+    if (!on) { if (this.ball) this.ball.visible = false; return; }
+    const REACH = 0.7, LINKS = 6;
+    if (!this.ball) {
+      const iron = new THREE.MeshStandardMaterial({ color: 0x3a3d44, roughness: 0.55, metalness: 0.6, flatShading: true });
+      this.ball = new THREE.Group();
+      const b = new THREE.Mesh(new THREE.IcosahedronGeometry(0.17, 1), iron);
+      this.ball.add(b);
+      this.ball.userData = { ball: b, links: [] };
+      const geo = new THREE.BoxGeometry(0.05, 0.035, 0.09);
+      for (let i = 0; i < LINKS; i++) { const l = new THREE.Mesh(geo, iron); this.ball.add(l); this.ball.userData.links.push(l); }
+      this.scene.add(this.ball);
+      this.ballPos = new THREE.Vector3(at.x + 0.45, 0, at.z + 0.3);
+    }
+    const u = this.ball.userData, bp = this.ballPos;
+    if (!this.ball.visible || Math.hypot(at.x - bp.x, at.z - bp.z) > 3) bp.set(at.x + 0.45, 0, at.z + 0.3); // just chained, or a new place
+    this.ball.visible = true;
+    const dx = at.x - bp.x, dz = at.z - bp.z, d = Math.hypot(dx, dz);
+    if (d > REACH) { const pull = (d - REACH) / d; bp.x += dx * pull; bp.z += dz * pull; u.ball.rotation.x += dz * pull * 5; u.ball.rotation.z -= dx * pull * 5; }
+    u.ball.position.set(bp.x, 0.17, bp.z);
+    // the chain: from the ankle to the ball, slack when you stand close to it
+    const ax = at.x, az = at.z, ay = 0.14, slack = Math.max(0, 1 - d / REACH) * 0.1;
+    u.links.forEach((l, i) => {
+      const f = (i + 0.5) / LINKS;
+      l.position.set(ax + (bp.x - ax) * f, Math.max(0.03, ay + (0.17 - ay) * f - Math.sin(f * Math.PI) * (0.06 + slack)), az + (bp.z - az) * f);
+      l.rotation.set(0, Math.atan2(bp.x - ax, bp.z - az), i % 2 ? Math.PI / 2 : 0);
+    });
+  }
+
   // ------------------------------------------------------------- frame ----
   update(game, dt) {
     this.time += dt;
@@ -639,6 +669,9 @@ export class View {
       this.steedObj.rotation.y = this.hero.rotation.y;
       this.hero.position.y += steed.def.s * 0.62;
     }
+
+    // punished: a heavy iron ball drags along behind you on its chain
+    this.ballAndChain(!!p.punished && !p.engulfed, this.steedObj ? this.steedObj.position : this.hero.position);
 
     // torch
     const flick = 0.85 + Math.sin(t * 13) * 0.05 + Math.sin(t * 7.3) * 0.06 + Math.random() * 0.04;
@@ -894,13 +927,14 @@ export function heroLook(c) { return { race: c.race, gender: c.gender, tunic: RO
 
 // A portrait of a character in its starting gear, for the character screen.
 const portraitCache = new Map();
-export function heroPortrait(game) {
-  const c = game.char, key = c.race + c.gender + c.role + Object.values(game.gear).map((i) => i?.def.id).join();
+// bare: without what the hero wears and wields (the character screen gives the kit away to nobody).
+export function heroPortrait(game, bare = false) {
+  const c = game.char, key = c.race + c.gender + c.role + (bare ? "bare" : Object.values(game.gear).map((i) => i?.def.id).join());
   if (portraitCache.has(key)) return portraitCache.get(key);
   ensureIconRenderer();
   iconRoot.clear();
   const h = makeHero(heroLook(c));
-  dressHero(h, game.gear, game.looks);
+  if (!bare) dressHero(h, game.gear, game.looks);
   h.rotation.y = -0.45;
   const torch = h.userData.flame; if (torch) torch.parent.visible = false;
   iconRoot.add(h);

@@ -495,7 +495,11 @@ export class Game {
     return greens ? (herbi ? F.ACC : F.MAN) : carni ? F.ACC : F.MAN;
   }
   cursedAt(x, y) { return this.level.itemsAt(x, y).some((f) => f.item.buc === "c"); }
-  petCanCarry(m, it) { return it.buc !== "c" && !this.heavy(it) && it.def.cat !== "goal" && this.diet(m.def).carni + this.diet(m.def).herbi > 0; }
+  // A pet takes nothing cursed, and nothing heavier than its body can bear: a creature the size
+  // of a man carries about 500 (the strong twice that), a smaller one less by its weight. A
+  // little dog fetches a dagger, not a statue.
+  monsterLoad(m) { const s = m.def.s || 1; return Math.max(1, Math.round((1000 * s * s * s) / (this.mfx(m).strong ? 1 : 2))); }
+  petCanCarry(m, it) { return it.buc !== "c" && !this.heavy(it) && it.def.cat !== "goal" && this.itemWeight(it) <= this.monsterLoad(m) && this.diet(m.def).carni + this.diet(m.def).herbi > 0; }
   petName(m) { return `your ${m.def.n}`; }
   // What a look at a monster tells you (NetHack's ; command): what it is, and whether it is
   // tame or peaceful. Hallucinating, you cannot trust your eyes.
@@ -4221,6 +4225,7 @@ export class Game {
     m.hp = 0;
     if (mine) {
       p.kills++;
+      (p.vanq ||= {})[m.def.n] = (p.vanq[m.def.n] || 0) + 1;   // told when the game is over
       this.breakConduct("pacifist");
       this.msg(`You ${verb === "burned" ? "burn" : "kill"} the ${m.def.n}!`, "kill");
     } else if (this.sees(m.x, m.y)) this.msg(`The ${m.def.n} is killed!`);

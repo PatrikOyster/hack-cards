@@ -504,7 +504,19 @@ addEventListener("keydown", (e) => {
   if (journalOpen) { if (k === journalKey || k === "escape") toggleJournal(false); return; }
   if (k === journalKey && !game.over) { toggleJournal(true); return; }
   if (k === "m") { toggleSound(); return; }
-  if (game.over) { if (endShown && (k === "enter" || k === " ")) restart(); return; }
+  if (game.over) {
+    if (!endShown) return;
+    if (ui.endAsking()) {
+      // the questions at the end: Y, N, and Q or Esc to skip the rest
+      if (ui.endShowing()) { if (k === "enter" || k === " " || k === "y" || k === "n") { e.preventDefault(); ui.endAnswer(true); } else if (k === "q" || k === "escape") ui.endSkip(); }
+      else if (k === "y" || k === "enter") { e.preventDefault(); ui.endAnswer(true); }
+      else if (k === "n" || k === " ") { e.preventDefault(); ui.endAnswer(false); }
+      else if (k === "q" || k === "escape") ui.endSkip();
+      return;
+    }
+    if (k === "enter" || k === " ") restart();
+    return;
+  }
   if (engraveOpen) { if (k === "escape") closeEngrave(); else if (k === "enter") { e.preventDefault(); submitEngrave(); } return; }
   if (menuOpen) {
     e.preventDefault();
@@ -607,6 +619,10 @@ document.getElementById("continue-btn").addEventListener("click", continueGame);
 showContinue();
 const creator = setupCreator(game, (char) => { game.reset(char); bot.reset(); after(); });
 document.getElementById("again-btn").addEventListener("click", restart);
+document.getElementById("end-yes").addEventListener("click", () => ui.endAnswer(true));
+document.getElementById("end-no").addEventListener("click", () => ui.endAnswer(false));
+document.getElementById("end-next").addEventListener("click", () => ui.endAnswer(true));
+document.getElementById("end-skip").addEventListener("click", () => ui.endSkip());
 
 // ------------------------------------------------------------ autoplay ----
 function botTick() {
@@ -673,7 +689,7 @@ function frame(now) {
     endTimer += dt;
     if (!endShown && endTimer > 1.6) {
       endShown = true;
-      ui.showEnd(game);
+      ui.showEnd(game, !autoplay);
       parent.postMessage({ type: "jam-score", score: game.score(), final: true, scoreVersion: "v2" }, "*");
     }
     if (autoplay && endTimer > 6) restart();
