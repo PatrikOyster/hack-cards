@@ -485,12 +485,38 @@ function restart() {
 
 // ---------------------------------------------------------------- input ----
 // Keys: WASD + QEZX, or NetHack's vi-keys HJKL + YUBN. Arrow keys work in both.
+// The WASD block is read by where the keys sit, not by the letters on them, so it is the same block
+// of keys on a French keyboard (where it reads ZQSD + AEWX) or a German one (QEYX); the texts on
+// screen show the letters of the keyboard in use. The number row works the same way: on a French
+// keyboard it gives the digits only with Shift, and here it uses a card without.
+const MOVE_CODES = { KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], KeyQ: [-1, -1], KeyE: [1, -1], KeyZ: [-1, 1], KeyX: [1, 1] };
+const QWERTY = { KeyQ: "Q", KeyW: "W", KeyA: "A", KeyZ: "Z" }, AZERTY = { KeyQ: "A", KeyW: "Z", KeyA: "Q", KeyZ: "W" }, QWERTZ = { KeyZ: "Y" };
+const keyCaps = { KeyW: "W", KeyA: "A", KeyS: "S", KeyD: "D", KeyQ: "Q", KeyE: "E", KeyZ: "Z", KeyX: "X" };
+const caps = (...codes) => codes.map((c) => keyCaps[c]).join("");
+function setCaps(next) {
+  let changed = false;
+  for (const c in next) if (c in keyCaps && /^[A-Z]$/.test(next[c]) && keyCaps[c] !== next[c]) { keyCaps[c] = next[c]; changed = true; }
+  if (changed) setKeys(viKeys);
+}
+// One key of the block, pressed, tells which keyboard this is.
+function learnKey(e) {
+  if (!(e.code in MOVE_CODES) || e.ctrlKey || e.altKey || e.metaKey || e.key.length !== 1) return;
+  const ch = e.key.toUpperCase();
+  setCaps(ch === AZERTY[e.code] ? { ...QWERTY, ...AZERTY }
+    : ch === QWERTZ[e.code] ? { ...QWERTY, ...QWERTZ }
+    : ch === QWERTY[e.code] ? { ...QWERTY, KeyZ: e.code !== "KeyZ" && keyCaps.KeyZ === "Y" ? "Y" : "Z" }
+    : { [e.code]: ch });
+}
+// A digit: typed, or the key of the number row where another keyboard has it.
+const digitOf = (k, e) => /^[0-9]$/.test(k) ? k : e.shiftKey || e.ctrlKey || e.altKey || e.metaKey ? null : /^Digit([0-9])$/.exec(e.code || "")?.[1] ?? null;
 let viKeys = false;
 try { viKeys = localStorage.getItem("hackcards-keys") === "vi"; } catch { /* no storage in the sandbox */ }
 const VI = { h: [-1, 0], j: [0, 1], k: [0, -1], l: [1, 0], y: [-1, -1], u: [1, -1], b: [-1, 1], n: [1, 1] };
 const ARROWS = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
-const dirOf = (k) => (viKeys ? VI[k] : DIRS[k]) || ARROWS[k];
-const dirKeys = () => (viKeys ? "HJKL / YUBN" : "WASD / QEZX");
+// (an event that names no key position, such as one made in a test, is read by its letter)
+const dirOf = (k, e) => (viKeys ? VI[k] : e?.code ? MOVE_CODES[e.code] : DIRS[k]) || ARROWS[k];
+const wasd = () => caps("KeyW", "KeyA", "KeyS", "KeyD"), diag = () => caps("KeyQ", "KeyE", "KeyZ", "KeyX");
+const dirKeys = () => (viKeys ? "HJKL / YUBN" : `${wasd()} / ${diag()}`);
 function setKeys(vi) {
   viKeys = vi;
   try { localStorage.setItem("hackcards-keys", vi ? "vi" : "wasd"); } catch { /* fine */ }
@@ -499,14 +525,20 @@ function setKeys(vi) {
   document.querySelector("#journal-btn kbd").textContent = jk;
   document.getElementById("journal-btn").title = `Journal (${jk})`;
   document.getElementById("j-close").title = `Close (${jk} or Esc)`;
-  const move = vi ? "<b>HJKL</b> moves, <b>Y U B N</b> diagonally" : "<b>WASD</b> moves, <b>Q E Z X</b> diagonally";
+  const move = vi ? "<b>HJKL</b> moves, <b>Y U B N</b> diagonally" : `<b>${wasd()}</b> moves, <b>${[...diag()].join(" ")}</b> diagonally`;
+  document.querySelector('#cc-keys [data-keys="wasd"]').textContent = `${wasd()} + ${diag()}`;
   document.getElementById("cc-move").innerHTML = move;
   document.getElementById("help").textContent = (vi
     ? "HJKL + YUBN move/attack · Space wait · Enter use stairs (< up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · F shoot a bow · Ctrl+D kick · C close a door · O open a box · Shift+B buy · P pay · drop in a shop to sell · E eat / G pick up what you stand on · I journal · M, then a step: walk onto things without picking them up · Shift+M sound · wheel: zoom"
-    : "WASD + QEZX move/attack · Space wait · Enter use stairs (< up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · V shoot a bow · K kick · C close a door · O open a box · B buy · P pay · drop in a shop to sell · F eat / G pick up what you stand on · J journal · M, then a step: walk onto things without picking them up · Shift+M sound · wheel: zoom");
+    : wasd() + " + " + diag() + " move/attack · Space wait · Enter use stairs (< up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · V shoot a bow · K kick · C close a door · O open a box · B buy · P pay · drop in a shop to sell · F eat / G pick up what you stand on · J journal · M, then a step: walk onto things without picking them up · Shift+M sound · wheel: zoom");
 }
 for (const b of document.querySelectorAll("#cc-keys button")) b.addEventListener("click", () => setKeys(b.dataset.keys === "vi"));
 setKeys(viKeys);
+// which keyboard: the browser says, where it can; else a guess from its language, put right by the first key pressed
+{
+  const guess = () => { const l = navigator.language || ""; if (/^fr(-(fr|be))?$/i.test(l)) setCaps(AZERTY); else if (/^de(-|$)/i.test(l)) setCaps(QWERTZ); };
+  try { navigator.keyboard.getLayoutMap().then((m) => setCaps(Object.fromEntries(Object.keys(MOVE_CODES).map((c) => [c, (m.get(c) || "").toUpperCase()]))), guess); } catch { guess(); }
+}
 
 addEventListener("keydown", (e) => {
   if (autoplay) return;
@@ -515,7 +547,8 @@ addEventListener("keydown", (e) => {
   if (e.target?.id === "wish-text") { if (e.key === "Enter") { e.preventDefault(); submitWish(); } return; }
   if (game.pendingAsk?.text) { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); sayAsk(); } else if (e.target?.id !== "ask-text") document.getElementById("ask-text").focus(); return; }
   if (e.target?.id === "engrave-text") { if (e.key === "Escape") closeEngrave(); else if (e.key === "Enter") { e.preventDefault(); submitEngrave(); } return; }
-  const k = e.key.toLowerCase();
+  const k = e.key.toLowerCase(), digit = digitOf(k, e);
+  learnKey(e);
   if (!started) { if (k === "enter") { e.preventDefault(); begin(); } return; }
   const journalKey = viKeys ? "i" : "j";
   if (journalOpen) { if (k === journalKey || k === "escape") toggleJournal(false); return; }
@@ -547,7 +580,7 @@ addEventListener("keydown", (e) => {
   // teleport control: pick a spot with the cursor, or a level by number
   if (game.pendingTeleport) {
     e.preventDefault();
-    const d = dirOf(k);
+    const d = dirOf(k, e);
     if (d) { const t = game.pendingTeleport, L = game.level; t[0] = Math.max(1, Math.min(L.w - 2, t[0] + d[0] * (e.shiftKey ? 8 : 1))); t[1] = Math.max(1, Math.min(L.h - 2, t[1] + d[1] * (e.shiftKey ? 8 : 1))); after(); }
     else if (k === "enter" || k === "." || k === ",") { game.finishTeleport(game.pendingTeleport); after(); }
     else if (k === "escape") { game.finishTeleport(null); after(); }
@@ -555,7 +588,7 @@ addEventListener("keydown", (e) => {
   }
   if (game.pendingLevel != null) {
     e.preventDefault();
-    if (/^[0-9]$/.test(k) && game.pendingLevel.length < 2) { game.pendingLevel += k; ui.setPrompt(`Teleport to level: ${game.pendingLevel}`); }
+    if (digit && game.pendingLevel.length < 2) { game.pendingLevel += digit; ui.setPrompt(`Teleport to level: ${game.pendingLevel}`); }
     else if (k === "backspace") { game.pendingLevel = game.pendingLevel.slice(0, -1); ui.setPrompt(`Teleport to level: ${game.pendingLevel}`); }
     else if (k === "enter") { const n = parseInt(game.pendingLevel, 10); ui.setPrompt(""); game.finishLevelTeleport(Number.isFinite(n) ? n : null); after(); }
     else if (k === "escape") { ui.setPrompt(""); game.finishLevelTeleport(null); after(); }
@@ -563,15 +596,15 @@ addEventListener("keydown", (e) => {
   }
   if (game.pendingIdentify) {
     if (k === "escape") { game.identifyRandom(); after(); return; }
-    if (/^[0-9]$/.test(k)) { const it = ui.sortedInv(game)[(parseInt(k, 10) + 9) % 10]; if (it && game.identifyPick(it.uid)) after(); }
+    if (digit) { const it = ui.sortedInv(game)[(parseInt(digit, 10) + 9) % 10]; if (it && game.identifyPick(it.uid)) after(); }
     return;
   }
   if (game.p.para > 0) return;
   if (pendingThrow !== null) {
     if (k === "escape" || (k === "t" && pendingThrow === "card")) { cancelThrow(); return; }
     if (pendingThrow === "card") {
-      if (/^[0-9]$/.test(k)) { const it = ui.sortedInv(game)[(parseInt(k, 10) + 9) % 10]; if (it) chooseThrow(it.uid); }
-    } else if (dirOf(k)) throwCard(pendingThrow, dirOf(k));
+      if (digit) { const it = ui.sortedInv(game)[(parseInt(digit, 10) + 9) % 10]; if (it) chooseThrow(it.uid); }
+    } else if (dirOf(k, e)) throwCard(pendingThrow, dirOf(k, e));
     return;
   }
   if (pendingSpell) {
@@ -598,17 +631,17 @@ addEventListener("keydown", (e) => {
   if (k === "g" || k === ",") { game.act("pickUp"); after(); return; }
   if (pendingWand) {
     if (k === "escape") { cancelWand(); return; }
-    if (dirOf(k)) aimWand(dirOf(k));
+    if (dirOf(k, e)) aimWand(dirOf(k, e));
     else if (k === ".") aimWand([0, 0]);
     else if (k === ">") aimWand([0, 0, 1]);
     return;
   }
-  if (dirOf(k)) { e.preventDefault(); game.act("move", ...dirOf(k)); after(); return; }
+  if (dirOf(k, e)) { e.preventDefault(); game.act("move", ...dirOf(k, e)); after(); return; }
   if (k === " " || k === ".") { e.preventDefault(); game.act("rest"); after(); return; }
   if (k === "enter" || k === ">") { game.act("descend"); after(); return; }
   if (k === "<") { game.act("ascend"); after(); return; }
-  if (/^[0-9]$/.test(k)) {
-    const idx = (parseInt(k, 10) + 9) % 10;
+  if (digit) {
+    const idx = (parseInt(digit, 10) + 9) % 10;
     const it = ui.sortedInv(game)[idx];
     if (it) useCard(it.uid);
   }

@@ -42,6 +42,10 @@ Add `?autoplay=1` to the address to watch a bot play.
 | M, then a direction | Take that step without picking anything up, and without striking what is in the way |
 | Shift+M | Sound on or off |
 
+The WASD + QEZX block goes by where the keys sit, not by the letters on them: on a French keyboard
+it is ZQSD + AEWX, on a German one WASD + QEYX, and the game shows the letters of the keyboard in
+use. The number row uses a card without Shift there, too.
+
 ## What is in it
 
 - Nine roles and five races, each with NetHack's starting kit, alignment and gods. The character
