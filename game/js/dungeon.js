@@ -76,14 +76,23 @@ export class Level {
   itemsAt(x, y) { return this.items.filter((i) => i.x === x && i.y === y); }
   // The room a tile belongs to (its floor, walls or doorways), or -1.
   roomAt(x, y) { if (!this.in(x, y)) return -1; const k = this.idx(x, y); return this.roomOf[k] >= 0 ? this.roomOf[k] : this.wallOf[k]; }
-  // No diagonal squeezing between rock corners, and no diagonal moves through doorways.
-  canStep(x, y, dx, dy, thruDoors = false, over = ON_FOOT) {
+  // A door still on its hinges, open or shut (an empty or broken doorway has none).
+  hungDoor(x, y) { const d = this.door(x, y); return d > D_NONE && d !== D_BROKEN; }
+  // A diagonal step between two corners of rock: a tight squeeze.
+  tightStep(x, y, dx, dy) {
+    if (!dx || !dy) return false;
+    const rock = (a, b) => this.solid(a, b) || (!!this.puzzle && !!this.boulderAt(a, b));
+    return rock(x + dx, y) && rock(x, y + dy);
+  }
+  // No diagonal step into or out of a doorway that has a door in it. Between two corners of
+  // rock you can squeeze, unless you are `wide` (too big, or carrying too much); on a level of
+  // boulder puzzles nobody can, and there a boulder counts as a corner too.
+  canStep(x, y, dx, dy, thruDoors = false, over = ON_FOOT, wide = false) {
     if (!this.pass(x + dx, y + dy, over)) return false;
     if (!thruDoors && this.closedDoor(x + dx, y + dy)) return false;
     if (dx && dy) {
-      const tight = (a, b) => this.solid(a, b) || !!this.boulderAt(a, b);
-      if (tight(x + dx, y) && tight(x, y + dy)) return false;
-      if (this.tile(x, y) === DOOR || this.tile(x + dx, y + dy) === DOOR) return false;
+      if (this.hungDoor(x, y) || this.hungDoor(x + dx, y + dy)) return false;
+      if ((wide || this.puzzle) && this.tightStep(x, y, dx, dy)) return false;
     }
     return true;
   }
@@ -96,14 +105,14 @@ export class Level {
     return this.start;
   }
   // Breadth-first distances from (x, y) over open tiles.
-  distances(x, y, over = ON_FOOT) {
+  distances(x, y, over = ON_FOOT, wide = false) {
     const d = new Int32Array(this.w * this.h).fill(-1);
     const q = [[x, y]]; d[this.idx(x, y)] = 0;
     for (let h = 0; h < q.length; h++) {
       const [cx, cy] = q[h];
       for (const [dx, dy] of DIR8) {
         const nx = cx + dx, ny = cy + dy;
-        if (!this.canStep(cx, cy, dx, dy, true, over) || this.door(nx, ny) === D_LOCKED) continue;
+        if (!this.canStep(cx, cy, dx, dy, true, over, wide) || this.door(nx, ny) === D_LOCKED) continue;
         const k = this.idx(nx, ny);
         if (d[k] < 0) { d[k] = d[this.idx(cx, cy)] + 1; q.push([nx, ny]); }
       }
@@ -348,11 +357,11 @@ function caveStairs(L, down = true, pred = () => true) {
   const floor = [];
   for (let k = 0; k < L.tiles.length; k++) if (L.tiles[k] === FLOOR && L.roomOf[k] === 0 && pred(k % L.w, (k / L.w) | 0)) floor.push(k);
   if (floor.length < 40) return false;
-  const a = floor[rn(floor.length)], d0 = L.distances(a % L.w, (a / L.w) | 0);
+  const a = floor[rn(floor.length)], d0 = L.distances(a % L.w, (a / L.w) | 0, 0, true);
   // start from one end of the cave, not from its middle
   let up = a; for (const k of floor) if (d0[k] > d0[up]) up = k;
   L.upstairs = [up % L.w, (up / L.w) | 0]; L.start = [...L.upstairs];
-  const d = L.distances(...L.upstairs);
+  const d = L.distances(...L.upstairs, 0, true);
   let far = 0; for (const k of floor) far = Math.max(far, d[k]);
   const cands = floor.filter((k) => d[k] >= far * 0.7);
   const dn = cands[rn(cands.length)];
@@ -379,7 +388,7 @@ function minetown(L) {
     const tw = 46, th = 15, tx = (L.w - tw) >> 1, ty = (L.h - th) >> 1;
     for (let y = ty; y < ty + th; y++) for (let x = tx; x < tx + tw; x++) L.tiles[L.idx(x, y)] = FLOOR;
     joinCave(L);
-    if (regions(L)[0].length < tw * th + 160) continue;
+    if (regions(L)[0].length < tw * th + 80) continue;   // some cave on either side of the town
     caveRoom(L, true);
     L.town = { x: tx, y: ty, w: tw, h: th };
     // buildings: a street's width apart, each with one door on the street
@@ -411,7 +420,7 @@ function minetown(L) {
     }
     if (L.rooms.length < 8 || L.rooms[1].special !== "temple" || L.rooms.filter((r) => r.special === "house" && r.w >= 3 && r.h >= 3).length < 4) continue;
     // stairs up to the west of the town, down to the east
-    const d = L.distances(tx + (tw >> 1), ty + (th >> 1));
+    const d = L.distances(tx + (tw >> 1), ty + (th >> 1), 0, true);
     const side = (west) => { const c = []; for (let k = 0; k < L.tiles.length; k++) { const x = k % L.w; if (L.tiles[k] === FLOOR && L.roomOf[k] === 0 && d[k] >= 0 && (west ? x < tx - 1 : x > tx + tw)) c.push(k); } return c; };
     const wst = side(true), est = side(false);
     if (!wst.length || !est.length) continue;
@@ -627,8 +636,8 @@ export function deadEnds(L) {
 export function farStairs(L, { up = true, down = true, from = null, ok = () => true } = {}) {
   const floor = [];
   for (let k = 0; k < L.tiles.length; k++) if (L.tiles[k] === FLOOR && !L.boulderAt(k % L.w, (k / L.w) | 0) && ok(k % L.w, (k / L.w) | 0)) floor.push(k);
-  if (!from) { const a = floor[rn(floor.length)], d0 = L.distances(a % L.w, (a / L.w) | 0); let far = a; for (const k of floor) if (d0[k] > d0[far]) far = k; from = [far % L.w, (far / L.w) | 0]; }
-  const d = L.distances(...from);
+  if (!from) { const a = floor[rn(floor.length)], d0 = L.distances(a % L.w, (a / L.w) | 0, 0, true); let far = a; for (const k of floor) if (d0[k] > d0[far]) far = k; from = [far % L.w, (far / L.w) | 0]; }
+  const d = L.distances(...from, 0, true);
   let top = 0; for (const k of floor) top = Math.max(top, d[k]);
   const cands = floor.filter((k) => d[k] >= top * 0.75), dn = cands[rn(cands.length)] ?? floor[0];
   L.upstairs = [...from]; L.start = [...from]; L.stairs = [dn % L.w, (dn / L.w) | 0];

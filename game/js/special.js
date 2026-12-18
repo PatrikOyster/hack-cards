@@ -216,7 +216,7 @@ BUILDERS.valley = (L) => {
     const west = floor.slice(0, 12), east = floor.slice(-12).filter((k) => k % L.w > L.w - 16 + TEMPLE[0].length);
     if (!east.length) continue;
     const up = east[rn(east.length)], dn = west[rn(west.length)];
-    const d = L.distances(up % L.w, (up / L.w) | 0);
+    const d = L.distances(up % L.w, (up / L.w) | 0, 0, true);
     if (d[dn] < 0 || d[L.idx(...L.marks.a[0])] < 0) continue;
     L.upstairs = [up % L.w, (up / L.w) | 0]; L.start = [...L.upstairs]; L.stairs = [dn % L.w, (dn / L.w) | 0];
     L.tiles[up] = UPSTAIRS; L.tiles[dn] = STAIRS;
@@ -246,7 +246,7 @@ BUILDERS.swamp = (L) => {
     // the dry land you can walk: from the east end, as far west as it goes
     all.sort((a, b) => (a % L.w) - (b % L.w));
     const up = all[all.length - 1 - rn(Math.min(14, all.length))];
-    const d = L.distances(up % L.w, (up / L.w) | 0);
+    const d = L.distances(up % L.w, (up / L.w) | 0, 0, true);
     const floor = all.filter((k) => d[k] >= 0);
     if (floor.length < 140) continue;
     const dn = floor[rn(Math.min(10, floor.length))];
@@ -375,9 +375,9 @@ const VLAD = [
     "  #########  ",
     " ##...#...## ",
     "##.m..+..m.##",
-    "#..####+###.#",
+    "#..####+#####",
     "#<.+..c..+.>#",
-    "#..###+####.#",
+    "#..###+######",
     "##.m..+..m.##",
     " ##...#...## ",
     "  #########  ",
@@ -492,7 +492,7 @@ BUILDERS.earth = (L) => {
   plane(L, { lit: false });
   for (let i = 0; i < 40; i++) { const [x, y] = L.randomFloor((bx, by) => Math.max(Math.abs(bx - L.start[0]), Math.abs(by - L.start[1])) > 2 && !(bx === L.stairs[0] && by === L.stairs[1])); L.boulders.push({ x, y }); }
   // boulders may wall things in: open the way from the start to the portal again
-  const d = () => L.distances(...L.start)[L.idx(...L.stairs)];
+  const d = () => L.distances(...L.start, 0, true)[L.idx(...L.stairs)];
   while (d() < 0 && L.boulders.length) L.boulders.pop();
 };
 BUILDERS.air = (L) => plane(L, { open: 0.8 });

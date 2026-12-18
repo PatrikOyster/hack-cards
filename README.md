@@ -57,6 +57,9 @@ Add `?autoplay=1` to the address to watch a bot play.
   nowhere; doors may be empty, open, shut, locked, rigged to blow up, or hidden in the wall,
   and a stretch of corridor may be hidden too. Search (wait) next to a wall to find what it
   hides, or kick it; a wand of opening or of secret door detection does it from afar.
+- You can step diagonally between two corners of rock (not with more than 600 on your back,
+  nor in a large shape, nor on the boulder puzzles), and diagonally through a doorway that
+  has no door: an empty one, or one whose door was broken. A door kicked in is always broken.
 - Closets lie walled up behind rooms, and now and then a vault of gold is shut in solid rock.
   Stay in it and a guard comes through the wall, asks your name, and leads you out through
   rock that closes behind you: if you leave the gold (Commands: Drop gold) and keep up.

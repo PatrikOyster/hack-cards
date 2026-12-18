@@ -275,13 +275,13 @@ export class Bot {
 
   // How far each square is from the hero on foot, through doors (-1: no way there).
   reachMap(game) {
-    const L = game.level, p = game.p, dist = new Int32Array(L.w * L.h).fill(-1), q = [[p.x, p.y]];
+    const L = game.level, p = game.p, dist = new Int32Array(L.w * L.h).fill(-1), q = [[p.x, p.y]], wide = !!game.tooWide();
     dist[L.idx(p.x, p.y)] = 0;
     for (let h = 0; h < q.length; h++) {
       const [cx, cy] = q[h];
       for (const [dx, dy] of DIR8) {
         const nx = cx + dx, ny = cy + dy;
-        if (!L.canStep(cx, cy, dx, dy, true)) continue;
+        if (!L.canStep(cx, cy, dx, dy, true, 0, wide)) continue;
         const k = L.idx(nx, ny);
         if (dist[k] < 0) { dist[k] = dist[L.idx(cx, cy)] + 1; q.push([nx, ny]); }
       }
@@ -328,7 +328,7 @@ export class Bot {
 
   // One step along the shortest path to the nearest goal, around floating eyes.
   stepToward(game, goals, overTraps = false) {
-    const L = game.level, p = game.p;
+    const L = game.level, p = game.p, wide = !!game.tooWide();   // (too loaded to squeeze between corners?)
     if (!goals.length) return null;
     const blocked = new Set(L.monsters.filter(isEye).map((m) => L.idx(m.x, m.y)));
     // the bot keeps to the main dungeon: it never steps into a portal there
@@ -342,7 +342,7 @@ export class Bot {
       const [cx, cy] = q[h];
       for (const [dx, dy] of DIR8) {
         const nx = cx + dx, ny = cy + dy, k = L.idx(nx, ny);
-        if (!L.canStep(cx, cy, dx, dy, true) || dist[k] >= 0 || blocked.has(k)) continue;
+        if (!L.canStep(cx, cy, dx, dy, true, 0, wide) || dist[k] >= 0 || blocked.has(k)) continue;
         dist[k] = dist[L.idx(cx, cy)] + 1; q.push([nx, ny]);
       }
     }
@@ -350,7 +350,7 @@ export class Bot {
     if (bd < 0) bd = Infinity;
     for (const [dx, dy] of DIR8) {
       const nx = p.x + dx, ny = p.y + dy, k = L.idx(nx, ny);
-      if (!L.canStep(p.x, p.y, dx, dy, true) || dist[k] < 0) continue;
+      if (!L.canStep(p.x, p.y, dx, dy, true, 0, wide) || dist[k] < 0) continue;
       const m = L.monsterAt(nx, ny);
       if (m?.peaceful && !m.shk && !m.tame) continue;
       if (m && isEye(m)) continue;

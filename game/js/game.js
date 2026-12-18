@@ -1069,7 +1069,10 @@ export class Game {
       return this.bumpDoor(nx, ny);
     }
     if (L.boulderAt(nx, ny)) { const pushed = this.pushBoulder(nx, ny, dx, dy); if (pushed !== "moved") return pushed; }
-    if (!L.canStep(p.x, p.y, dx, dy, false, this.has("levitation") || this.flying() ? FLYING : undefined)) {
+    const over = this.has("levitation") || this.flying() ? FLYING : undefined, wide = this.tooWide();
+    if (!L.canStep(p.x, p.y, dx, dy, false, over, !!wide)) {
+      // a gap between two corners of rock that you do not fit through
+      if (L.tightStep(p.x, p.y, dx, dy) && L.canStep(p.x, p.y, dx, dy, false, over)) { this.msg(wide === "big" ? "You are too big to squeeze through there." : "You are carrying too much to squeeze through there."); return false; }
       // water or lava you cannot cross (unless you blunder in), a raised drawbridge
       if (L.liquid(nx, ny) && L.canStep(p.x, p.y, dx, dy, false, FLYING) && !p.trapped && !p.held) return this.wade(nx, ny);
       if (p.conf > 0) { this.msg(L.tile(nx, ny) === TREE ? "You walk into a tree." : L.tile(nx, ny) === BARS ? "You walk into the iron bars." : "You stumble into the rock."); return true; }
@@ -1117,8 +1120,10 @@ export class Game {
     if (this.has("levitation")) { this.msg("You flail in the air but can't kick with any force."); return true; }
     if (this.rnl(35) < avg && this.doorTrapped(x, y)) { this.msg("You kick the door."); p.kickAt = -1; this.doorBoom(x, y); return true; }
     if (this.rnl(35) < avg) {
-      L.doors[k] = rand() < 0.5 ? D_BROKEN : D_OPEN;
-      this.msg(L.doors[k] === D_BROKEN ? "WHAMM! The door crashes open!" : "WHAMM! The lock breaks and the door swings open!");
+      // a door kicked in is a door no longer: broken, or now and then (great strength) nothing left of it
+      const gone = this.stat("str") > 18 && !rn(5) && !this.shops().some((s) => s.door[0] === x && s.door[1] === y);
+      L.doors[k] = gone ? D_NONE : D_BROKEN;
+      this.msg(gone ? "WHAMM! The door flies apart in splinters!" : "WHAMM! The door crashes open!");
       this.emit({ t: "door", x, y, kind: "break" });
       p.kickAt = -1;
       this.shopDoorBroken?.(x, y);
@@ -4600,6 +4605,10 @@ export class Game {
     return true;
   }
 
+  // Too wide for a gap between two corners of rock: large bodies (unless they flow or drift),
+  // and you with more than 600 on your back.
+  wideBody(d) { return d.s > 1.05 && !["blob", "vortex", "ghost", "light"].includes(d.b); }
+  tooWide() { const f = this.p.poly?.def; return f && this.wideBody(f) ? "big" : this.invWeight() > 600 ? "load" : ""; }
   // A follower's step: the shorter the way to you the better.
   nearScore(distMap, nx, ny) { const v = distMap[this.level.idx(nx, ny)], p = this.p; return v < 0 ? -999 : -v - ((nx - p.x) ** 2 + (ny - p.y) ** 2) * 1e-4 + rand() * 1e-5; }
   // A fleeing monster's step: the farther from you the better.
@@ -4614,12 +4623,12 @@ export class Game {
 
   stepMonster(m, score) {
     if (this.p.grab === m.uid) return false;      // held fast in your grip
-    const L = this.level, over = this.overOf(m);
+    const L = this.level, over = this.overOf(m), wide = this.wideBody(m.def);
     let best = null, bestS = -Infinity;
     const cur = score(m.x, m.y);
     for (const [dx, dy] of DIR8) {
       const nx = m.x + dx, ny = m.y + dy;
-      if (!L.canStep(m.x, m.y, dx, dy, true, over) || this.occupied(nx, ny)) continue;
+      if (!L.canStep(m.x, m.y, dx, dy, true, over, wide) || this.occupied(nx, ny)) continue;
       if (L.portal && L.portal.x === nx && L.portal.y === ny) continue;
       if (L.closedDoor(nx, ny) && !this.monsterOpens(m, L.door(nx, ny))) continue;
       if (this.trapAt(nx, ny) && rand() < 0.8) continue; // monsters mostly know their traps

@@ -596,7 +596,7 @@ export function installRealm(Game) {
       if (L.puzzle && dx && dy) { this.msg("Boulders will not roll diagonally on this floor."); return false; }
       const stuck = () => { this.msg("You try to move the boulder, but in vain."); return false; };
       if (!L.in(tx, ty) || L.solid(tx, ty) || L.boulderAt(tx, ty) || L.closedDoor(tx, ty) || L.tile(tx, ty) === STAIRS || L.tile(tx, ty) === UPSTAIRS) return stuck();
-      if (dx && dy && (L.tile(tx, ty) === DOOR || L.tile(bx, by) === DOOR || (L.solid(bx + dx, by) && L.solid(bx, by + dy)))) return stuck();
+      if (dx && dy && (L.hungDoor(tx, ty) || L.hungDoor(bx, by) || (L.solid(bx + dx, by) && L.solid(bx, by + dy)))) return stuck();
       if (L.monsterAt(tx, ty)) { this.msg("There is something on the other side of the boulder. Perhaps that is why you cannot move it."); return false; }
       this.emit({ t: "boulder", from: [bx, by], to: [tx, ty] });
       const trap = this.trapAt(tx, ty), liquid = L.liquid(tx, ty);
