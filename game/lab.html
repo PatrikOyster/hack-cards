@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hack Cards: grafiklabb</title>
+  <link rel="icon" href="data:,">
+  <script type="importmap">{"imports": {"three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/"}}</script>
+  <style>
+    @font-face { font-family: "VGA"; src: url("./fonts/WebPlus_IBM_VGA_8x16.woff") format("woff"); }
+    html, body { margin: 0; height: 100%; background: #040306; color: #e8dcc8; font: 15px/1.35 "VGA", ui-monospace, Consolas, monospace; overflow: hidden; }
+    #stage { position: fixed; inset: 0; }
+    #bar { position: fixed; top: 12px; left: 12px; display: flex; gap: 8px; flex-wrap: wrap; z-index: 2; }
+    button { font: inherit; color: #e8dcc8; background: rgba(28, 20, 16, .9); border: 2px solid #5a4630; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+    button:hover { border-color: #a8834c; }
+    button.on { background: #6a4a22; border-color: #f0c040; color: #fff4d8; }
+    #note { position: fixed; left: 12px; top: 58px; max-width: 46ch; background: rgba(12, 9, 10, .8); border: 2px solid #5a4630; border-radius: 10px; padding: 8px 12px; z-index: 2; }
+    #note b { color: #f0c040; }
+    .tag { position: fixed; transform: translate(-50%, 0); text-align: center; pointer-events: none; z-index: 1; text-shadow: 0 2px 6px #000; }
+    .tag b { display: block; color: #f0c040; font-size: 18px; }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="bar">
+    <button data-v="hero">Figurer</button>
+    <button data-v="now">Miljö: idag</button>
+    <button data-v="a">Miljö A: finvoxel</button>
+    <button data-v="b">Miljö B: mjuk lågpoly</button>
+    <button id="cam">Spelets kamera</button>
+    <button id="spin">Paus</button>
+  </div>
+  <div id="note"></div>
+  <script type="module" src="./js/lab.js"></script>
+</body>
+</html>
