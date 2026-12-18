@@ -16,7 +16,7 @@ function hash(x, y, k = 0) { let h = (x * 374761393 + y * 668265263 + k * 214748
 // Whatever is added to the scene throws a shadow in torchlight, unless it glows or is see-through.
 const casts = (m) => !m.transparent && !(m.emissive && m.emissiveIntensity > 0.3 && m.emissive.getHex() !== 0);
 function shadowed(obj) {
-  obj.traverse((o) => { if (o.isMesh && !Array.isArray(o.material)) { o.castShadow = casts(o.material); o.receiveShadow = !o.material.transparent; } });
+  obj.traverse((o) => { if (o.isMesh && !Array.isArray(o.material)) { o.castShadow = casts(o.material) && !o.userData.noCast; o.receiveShadow = !o.material.transparent; } });
   return obj;
 }
 
@@ -770,6 +770,7 @@ export class View {
     ud.legs.forEach((l, i) => { l.rotation.x = (i % 2 ? swing : -swing); });
     ud.arms.forEach((a, i) => { if (!a.userData.fixed) { a.userData.base ??= a.rotation.x; a.rotation.x = a.userData.base + (i % 2 ? -swing : swing) * 0.6 - (i === 1 ? Math.sin(r.lunge * Math.PI) * 1.4 : 0); } });
     if (ud.spin) ud.spin.rotation.y += dt * 5;
+    if (ud.sway) ud.sway.rotation.y = Math.sin(r.phase * 0.5) * 0.14 * r.moving;
     ud.wings.forEach((w, i) => { w.userData.base ??= w.rotation.z; w.rotation.z = w.userData.base + Math.sin(t * 18 + r.phase) * 0.5 * (i % 2 ? 1 : -1); });
     ud.body.position.y = Math.abs(Math.sin(r.phase)) * 0.04 * r.moving + Math.sin(t * 2 + r.phase) * 0.01;
     if (r.hurt > 0) { r.hurt = Math.max(0, r.hurt - dt * 4); const s = 1 + Math.sin(r.hurt * Math.PI) * 0.18; ud.body.scale.setScalar((m ? m.def.s : 1) * s); }
@@ -790,7 +791,7 @@ export class View {
   // material while it is a ghost, so nothing else that shares the material fades with it.
   ghost(obj, a) {
     obj.traverse((o) => {
-      if (!o.isMesh || Array.isArray(o.material)) return;
+      if (!(o.isMesh || o.isSprite) || Array.isArray(o.material)) return;
       if (a >= 1) { if (o.userData.solid) { o.material.dispose(); o.material = o.userData.solid; o.userData.solid = null; } return; }
       if (!o.userData.solid) { o.userData.solid = o.material; o.material = o.material.clone(); o.material.transparent = true; }
       o.material.opacity = a * (o.userData.solid.opacity ?? 1);

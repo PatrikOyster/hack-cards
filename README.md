@@ -189,9 +189,11 @@ maps are drawn for this game, and so are the names of its people and places.
 - `game/js/dungeon.js`: level generation. `special.js` holds the hand-drawn levels.
 - `game/js/secrets.js`: hidden doors and corridors, rigged doors, closets, the vault and its guard.
 - `game/js/rooms.js`: shops by trade, lairs, and the sounds of a level.
-- `game/js/view.js`, `models.js`: the 3D view and its models. `terrain.js` builds the ground and the
-  walls (flagstones, coursed stone, earth, the rock as one skin) and `surfaces.js` paints their
-  textures when the game loads; `lab.html` is the art lab where new looks are tried.
+- `game/js/view.js`, `models.js`: the 3D view and its models of items and fixtures. `figures.js`
+  builds the hero and every monster; `terrain.js` builds the ground and the walls (flagstones,
+  coursed stone, earth, the rock as one skin) and `surfaces.js` paints their textures when the game
+  loads. `zoo.html` is a gallery of the figures (`?b=quad` for one build, `?as=statue`), and
+  `lab.html` is the art lab where the looks were first tried.
 - `game/js/ui.js`, `main.js`, `creator.js`: cards, panels, input.
 - `game/js/bot.js`: the autoplay bot.
 - `game/vendor/`: three.js (MIT licence, see `game/vendor/LICENSE`).
