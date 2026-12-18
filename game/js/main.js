@@ -223,6 +223,8 @@ function askDir(label, fn, self = true) {
   view.setDirPicker(true, null, 0xf0d080);
   ui.setPrompt(`${label}: choose a direction (${dirKeys()}${self ? ", . here" : ""}), Esc to cancel`);
 }
+// m, then a direction: that one step picks nothing up and starts no fight (NetHack's m prefix).
+function askStep() { if (canAct()) askDir("Step without picking up", (d) => { game.act("move", d[0], d[1], true); after(); }, false); }
 function askKick() { if (canAct()) askDir("Kick", (d) => { game.act("kick", d); after(); }, false); }
 // #monster: the power of the shape you are in. A breath needs a direction.
 function monsterPower() {
@@ -500,8 +502,8 @@ function setKeys(vi) {
   const move = vi ? "<b>HJKL</b> moves, <b>Y U B N</b> diagonally" : "<b>WASD</b> moves, <b>Q E Z X</b> diagonally";
   document.getElementById("cc-move").innerHTML = move;
   document.getElementById("help").textContent = (vi
-    ? "HJKL + YUBN move/attack · Space wait · Enter use stairs (< up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · F shoot a bow · Ctrl+D kick · C close a door · O open a box · Shift+B buy · P pay · drop in a shop to sell · E eat / G pick up what you stand on · I journal · M sound · wheel: zoom"
-    : "WASD + QEZX move/attack · Space wait · Enter use stairs (< up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · V shoot a bow · K kick · C close a door · O open a box · B buy · P pay · drop in a shop to sell · F eat / G pick up what you stand on · J journal · M sound · wheel: zoom");
+    ? "HJKL + YUBN move/attack · Space wait · Enter use stairs (< up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · F shoot a bow · Ctrl+D kick · C close a door · O open a box · Shift+B buy · P pay · drop in a shop to sell · E eat / G pick up what you stand on · I journal · M, then a step: walk onto things without picking them up · Shift+M sound · wheel: zoom"
+    : "WASD + QEZX move/attack · Space wait · Enter use stairs (< up) · 1–0 or click: use a backpack card · drag onto equipment to wear, next to you to drop, farther out to throw (T) · V shoot a bow · K kick · C close a door · O open a box · B buy · P pay · drop in a shop to sell · F eat / G pick up what you stand on · J journal · M, then a step: walk onto things without picking them up · Shift+M sound · wheel: zoom");
 }
 for (const b of document.querySelectorAll("#cc-keys button")) b.addEventListener("click", () => setKeys(b.dataset.keys === "vi"));
 setKeys(viKeys);
@@ -518,7 +520,7 @@ addEventListener("keydown", (e) => {
   const journalKey = viKeys ? "i" : "j";
   if (journalOpen) { if (k === journalKey || k === "escape") toggleJournal(false); return; }
   if (k === journalKey && !game.over) { toggleJournal(true); return; }
-  if (k === "m") { toggleSound(); return; }
+  if (e.key === "M") { toggleSound(); return; }
   if (game.over) {
     if (!endShown) return;
     if (ui.endAsking()) {
@@ -583,6 +585,7 @@ addEventListener("keydown", (e) => {
   if (e.key === "E") { e.preventDefault(); openEngrave(); return; }
   if (e.ctrlKey && k === "d") { e.preventDefault(); askKick(); return; }
   if (!viKeys && k === "k" && !e.ctrlKey) { askKick(); return; }
+  if (k === "m" && !e.ctrlKey) { askStep(); return; }
   if (k === "t") { startThrow(); return; }
   if (k === (viKeys ? "f" : "v")) { fire(); return; }
   if (k === "c") { if (game.act("close")) after(); else after(); return; }

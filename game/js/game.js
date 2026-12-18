@@ -1025,6 +1025,7 @@ export class Game {
     // a body without hands, or without a voice (never the bot's concern: it is told no, too)
     if (this.p.poly) { const no = this.formBlocks(kind, args); if (no) { this.msg(no); return false; } }
     const took = this[kind](...args);
+    this.nopick = false;
     this.burdenMsg();
     const now = gearBonus();
     for (const [k, , name] of ATTRS) {
@@ -1035,8 +1036,10 @@ export class Game {
     return took;
   }
 
-  move(dx, dy) {
+  // nopick is NetHack's m prefix: this step picks nothing up, and strikes at nothing you can see.
+  move(dx, dy, nopick = false) {
     const p = this.p, L = this.level;
+    this.nopick = !!nopick;
     if ((p.conf > 0 && rand() < 0.4) || p.stun > 0) { [dx, dy] = pick(DIR8); }
     p.faced = [dx, dy];
     // swallowed: whichever way you turn, you strike the thing you are in
@@ -1051,6 +1054,11 @@ export class Game {
       [m.x, m.y] = [p.x, p.y]; p.x = nx; p.y = ny;
       this.msg(`You swap places with your ${m.def.n}.`);
       this.arrive();
+      return true;
+    }
+    if (m && nopick && this.noticed(m) && !(m.peaceful && m.shk && !this.shopAngry(m))) {
+      p.attackAt = null;
+      this.msg(m.peaceful ? `You wait for the ${m.def.n} to step aside.` : `You hold your blow. The ${m.def.n} is in your way.`);
       return true;
     }
     if (!m || m.uid !== p.attackAt) p.attackAt = null;
@@ -1168,12 +1176,14 @@ export class Game {
     if (grave) this.msg(`There is a grave here. The headstone reads: "${grave.text}"`, "hint");
     if (this.fountainAt(p.x, p.y)) this.msg(this.has("levitation") ? "There is a fountain here, far below you." : "There is a fountain here. Drink from it or dip something into it (floor card).", "hint");
     const g = L.gold.find((o) => o.x === p.x && o.y === p.y);
-    if (g) { p.gold += g.amount; L.gold = L.gold.filter((o) => o !== g); this.msg(`You pick up ${g.amount} gold pieces.`, "gold"); this.emit({ t: "gold", amount: g.amount }); }
+    if (g && this.nopick) this.msg(`You see ${g.amount} gold piece${g.amount === 1 ? "" : "s"} here.`);
+    else if (g) { p.gold += g.amount; L.gold = L.gold.filter((o) => o !== g); this.msg(`You pick up ${g.amount} gold pieces.`, "gold"); this.emit({ t: "gold", amount: g.amount }); }
     for (const fi of L.itemsAt(p.x, p.y)) {
       if (this.has("levitation")) { this.msg(`You see here ${this.itemName(fi.item, true)}. You can't reach the floor while you float.`); continue; }
       if (fi.price || fi.item.def.container) continue; // shop wares and boxes: see the floor card
       if (fi.mine) continue; // what you dropped yourself stays put (take it from the floor card)
       if (fi.item.def.corpse) { this.msg(`There is ${this.itemName(fi.item, true)} here. Click it on the floor card (or F) to eat it.`, "hint"); continue; }
+      if (this.nopick) { this.msg(`You see ${this.itemName(fi.item, true)} here.`); continue; }
       if (this.burdenAt(this.invWeight() + this.itemWeight(fi.item)) > this.burden()) { this.msg(`You see ${this.itemName(fi.item, true)} here. It would weigh you down; take it from the floor card (G) if you want it.`, "hint"); continue; }
       if (!this.canCarry(fi.item)) { this.msg(`You see ${this.itemName(fi.item, true)} here, but your backpack is full.`, "bad"); continue; }
       if (fi.item.def.id === "scroll of scare monster") continue; // pick it up by hand (it may crumble)
@@ -4824,6 +4834,8 @@ export class Game {
     };
     return walk(0) || walk(-0.001) || walk(0.001);
   }
+  // Do you know this monster is there? (not one posing as a chest, not one you cannot see)
+  noticed(m) { return !m.mimic && (this.sees(m.x, m.y) || this.p.blind > 0) && !((m.invis || (m.def.fx?.invis && !m.cancelled)) && !this.has("seeinv")); }
   // Can you see a monster standing at x, y? (mvis also holds what infravision shows)
   sees(x, y) { const L = this.level; return !!(L.mvis ? L.mvis[L.idx(x, y)] : L.lit[L.idx(x, y)]); }
 }

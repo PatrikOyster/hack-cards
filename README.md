@@ -39,7 +39,8 @@ Add `?autoplay=1` to the address to watch a bot play.
 | `#` | More commands: chat, kick, monster power, engrave, sit, untrap, turn undead, invoke, ride |
 | J | Journal: abilities, skills, discoveries, conducts |
 | Mouse over a monster | Shows what it is, and whether it is tame or peaceful |
-| M | Sound on or off |
+| M, then a direction | Take that step without picking anything up, and without striking what is in the way |
+| Shift+M | Sound on or off |
 
 ## What is in it
 
