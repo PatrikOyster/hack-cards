@@ -727,7 +727,7 @@ export class View {
 
     // items
     for (const [, o] of this.floorItems) { if (o.userData.spin) { o.rotation.y += dt; o.position.y = 0.2 + Math.sin(t * 2) * 0.08; } else if (o.userData.turn) o.rotation.y += dt * 0.7; }
-    if (this.upstairs) this.upstairs.userData.beam.material.opacity = 0.28 + Math.sin(t * 1.7) * 0.08;
+    if (this.upstairs) this.upstairs.userData.beam.material.opacity = 0.13 + Math.sin(t * 1.7) * 0.04;
     for (const st of [this.stairs, this.branchStairs]) if (st) st.children[st.children.length - 9].material.emissiveIntensity = 1.2 + Math.sin(t * 3) * 0.5;
 
     // dir picker
