@@ -450,7 +450,7 @@ export class Game {
       return;
     }
     // otherwise follow you, wandering a little when close (and coming back with what it carries)
-    if (dist > 2 || (m.carries && dist > 1 && rn(m.apport))) this.stepMonster(m, (nx, ny) => this.awayScore(distMap, nx, ny));
+    if (dist > 2 || (m.carries && dist > 1 && rn(m.apport))) this.stepMonster(m, (nx, ny) => this.nearScore(distMap, nx, ny));
     else if (rand() < 0.4) this.stepMonster(m, (nx, ny) => (cheb(nx, ny, p.x, p.y) <= 2 ? rand() : -9));
   }
 
@@ -4600,6 +4600,8 @@ export class Game {
     return true;
   }
 
+  // A follower's step: the shorter the way to you the better.
+  nearScore(distMap, nx, ny) { const v = distMap[this.level.idx(nx, ny)], p = this.p; return v < 0 ? -999 : -v - ((nx - p.x) ** 2 + (ny - p.y) ** 2) * 1e-4 + rand() * 1e-5; }
   // A fleeing monster's step: the farther from you the better.
   awayScore(distMap, nx, ny) { const v = distMap[this.level.idx(nx, ny)], p = this.p; return v < 0 ? -999 : v + ((nx - p.x) ** 2 + (ny - p.y) ** 2) * 1e-4 + rand() * 1e-5; }
 
