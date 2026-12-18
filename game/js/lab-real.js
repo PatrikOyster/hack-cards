@@ -1,7 +1,7 @@
 // Art lab, proposal C: figures. Bodies with a person's or an animal's proportions, turned
 // and tapered instead of stacked from blocks, smooth shaded, in worn, natural colours.
 import * as THREE from "three";
-import { textures, surf } from "./lab-tex.js";
+import { textures, surf } from "./surfaces.js";
 import { vnoise } from "./lab-kit.js";
 
 const UP = new THREE.Vector3(0, 1, 0);

@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { MAP } from "./lab-env.js";
-import { textures, surf } from "./lab-tex.js";
+import { textures, surf } from "./surfaces.js";
 import { vnoise, hash } from "./lab-kit.js";
 import { torch, flickerSprites } from "./lab-real.js";
 

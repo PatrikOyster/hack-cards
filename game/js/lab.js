@@ -5,7 +5,7 @@ import { makeHero, makeMonster, makeItemModel } from "./models.js";
 import { MONSTERS, ITEM } from "./data.js";
 import { voxelize, soften, heroVoxel, heroSoft, vnoise } from "./lab-kit.js";
 import { envNow, envVoxel, envSoft, MAP } from "./lab-env.js";
-import { environment } from "./lab-tex.js";
+import { environment } from "./surfaces.js";
 import { heroReal, gnomeReal, jackalReal, eyeReal } from "./lab-real.js";
 import { envReal } from "./lab-real-env.js";
 
@@ -15,7 +15,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;                 // only proposal C's lights and shapes use it
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;
 document.getElementById("stage").append(renderer.domElement);
 environment(renderer);
 const scene = new THREE.Scene();

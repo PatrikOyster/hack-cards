@@ -1,5 +1,5 @@
-// Art lab, proposal C: surfaces. Every texture is painted here, pixel by pixel, when the page
-// loads: stone, masonry, flagstones, earth, cloth, grain. Nothing is loaded from a file.
+// Surfaces: stone, masonry, flagstones, earth, cloth, grain. Every texture is painted here,
+// pixel by pixel, the first time it is asked for. Nothing is loaded from a file.
 import * as THREE from "three";
 
 const rng = (a) => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
@@ -127,17 +127,15 @@ function sclera() {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; return t;
 }
 
-let T = null, ENV = null;
-export function textures() {
-  if (T) return T;
-  const weaveN = fbm(83, 16, 2), grainN = fbm(87, 24, 4), streakN = tile(64, 89), streakM = tile(16, 97);
-  return T = {
-    rock: rock(), masonry: masonry(), flags: flags(), earth: earth(), flame: flame(), soot: soot(), iris: iris(), sclera: sclera(),
-    weave: bumpOnly(64, 64, (u, v) => { const fu = (u * 8) % 1, fv = (v * 8) % 1, over = (Math.floor(u * 8) + Math.floor(v * 8)) % 2; return 0.35 + 0.5 * (over ? Math.sin(Math.PI * fu) : Math.sin(Math.PI * fv)) + (weaveN(u, v) - 0.5) * 0.3; }),
-    grain: bumpOnly(128, 128, (u, v) => grainN(u, v)),
-    streak: bumpOnly(128, 128, (u, v) => 0.5 + (streakN(u, v * 0.06) - 0.5) * 0.9 + (streakM(u, v * 0.3) - 0.5) * 0.4),
-  };
-}
+let ENV = null;
+const MAKERS = {
+  rock, masonry, flags, earth, flame, soot, iris, sclera,
+  weave: () => { const weaveN = fbm(83, 16, 2); return bumpOnly(64, 64, (u, v) => { const fu = (u * 8) % 1, fv = (v * 8) % 1, over = (Math.floor(u * 8) + Math.floor(v * 8)) % 2; return 0.35 + 0.5 * (over ? Math.sin(Math.PI * fu) : Math.sin(Math.PI * fv)) + (weaveN(u, v) - 0.5) * 0.3; }); },
+  grain: () => { const grainN = fbm(87, 24, 4); return bumpOnly(128, 128, (u, v) => grainN(u, v)); },
+  streak: () => { const streakN = tile(64, 89), streakM = tile(16, 97); return bumpOnly(128, 128, (u, v) => 0.5 + (streakN(u, v * 0.06) - 0.5) * 0.9 + (streakM(u, v * 0.3) - 0.5) * 0.4); },
+};
+const made = {}, LAZY = new Proxy({}, { get: (_, k) => (made[k] ??= MAKERS[k]()) });
+export function textures() { return LAZY; }
 // What polished metal and wet stone mirror: a dark vault with one warm light in it.
 export function environment(renderer) {
   if (ENV) return ENV;

@@ -1,10 +1,11 @@
 // three.js view: the cave, the hero, monsters, items and effects.
 import * as THREE from "three";
-import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { WALL, STAIRS, UPSTAIRS, DIR8, DOOR, CORRIDOR, WATER, LAVA, TREE, BARS, ICE, BRIDGE } from "./dungeon.js";
+import { WALL, STAIRS, UPSTAIRS, DIR8, DOOR, WATER, LAVA, TREE, BARS, ICE, BRIDGE } from "./dungeon.js";
 import { ROLES } from "./data.js";
 import { makeMonster, makeHero, dressHero, makeItemModel, makeGold, makeStairs, makeUpStairs, makeTrap, makeFountain, makeAltar, makeSink, makeGrave, makeThrone, makeBoulder, makePortal, makeSigil, mat } from "./models.js";
 import { TRAPS } from "./data.js";
+import { Sight, buildTerrain, terrainKey, stoneGeometry, spikeGeometry } from "./terrain.js";
+import { textures, surf } from "./surfaces.js";
 
 const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpC = new THREE.Color();
 const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -12,19 +13,11 @@ const DIM = new THREE.Color(0.28, 0.3, 0.42);
 
 function hash(x, y, k = 0) { let h = (x * 374761393 + y * 668265263 + k * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
 
-function rockGeometry(seed) {
-  let g = new THREE.IcosahedronGeometry(0.62, 1);
-  g.deleteAttribute("normal"); g.deleteAttribute("uv");
-  g = mergeVertices(g);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const v = tmpP.fromBufferAttribute(p, i);
-    const n = 0.78 + 0.4 * hash(i, seed, 7);
-    v.multiplyScalar(n);
-    p.setXYZ(i, v.x, v.y, v.z);
-  }
-  g = g.toNonIndexed(); g.computeVertexNormals();
-  return g;
+// Whatever is added to the scene throws a shadow in torchlight, unless it glows or is see-through.
+const casts = (m) => !m.transparent && !(m.emissive && m.emissiveIntensity > 0.3 && m.emissive.getHex() !== 0);
+function shadowed(obj) {
+  obj.traverse((o) => { if (o.isMesh && !Array.isArray(o.material)) { o.castShadow = casts(o.material); o.receiveShadow = !o.material.transparent; } });
+  return obj;
 }
 
 export class View {
@@ -33,15 +26,29 @@ export class View {
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     container.append(this.renderer.domElement);
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x040306);
     this.scene.fog = new THREE.Fog(0x040306, 16, 30);
     this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
     this.zoom = 1;
-    this.scene.add(new THREE.HemisphereLight(0x5a6a90, 0x1a1008, 0.9));
-    this.torch = new THREE.PointLight(0xffa058, 30, 14, 1.5);
+    this.scene.add(new THREE.HemisphereLight(0x5a6a90, 0x1a1008, 0.75));
+    // a faint cool light from where we look, so the faces turned our way are never pitch black
+    const fill = new THREE.DirectionalLight(0x7f8fb4, 0.55); fill.position.set(0.15, 1, 1.1); this.scene.add(fill);
+    // the hero's torch: the one light that throws shadows
+    this.torch = new THREE.PointLight(0xffb478, 30, 14, 1.5);
+    this.torch.castShadow = true; this.torch.shadow.mapSize.set(1024, 1024); this.torch.shadow.intensity = 0.85;
+    this.torch.shadow.bias = -0.01; this.torch.shadow.normalBias = 0.03; this.torch.shadow.camera.near = 0.05; this.torch.shadow.camera.far = 14;
     this.scene.add(this.torch);
+    // the nearest few wall torches are lights of their own (always the same number of lights, lit or not)
+    this.wallLights = [0, 1, 2].map(() => { const light = new THREE.PointLight(0xffa050, 0, 7.5, 1.6); this.scene.add(light); return { light, at: null }; });
+    this.wallTorches = []; this.torchRooms = new Set();
+    // the ground and the walls, and what of them has been seen
+    this.sight = new Sight();
+    this.groundGroup = new THREE.Group(); this.scene.add(this.groundGroup);
+    this.ground = null;
     // lights up the lit room the hero stands in
     this.roomLight = new THREE.PointLight(0xffd0a0, 0, 20, 1.2);
     this.scene.add(this.roomLight);
@@ -54,7 +61,7 @@ export class View {
     this.mons = new Map();     // uid -> view record
     this.floorItems = new Map(); // key -> object
     this.effects = [];
-    this.rockGeos = [0, 1, 2].map(rockGeometry);
+    this.stoneGeos = [1, 2, 3].map(stoneGeometry); this.spikeGeo = spikeGeometry();
     this.floatLayer = document.getElementById("floaters");
     this.dirPicker = this.makeDirPicker();
     this.time = 0;
@@ -74,21 +81,24 @@ export class View {
     const L = game.level;
     this.L = L;
     for (const c of [...this.levelGroup.children]) { c.removeFromParent(); if (c.isInstancedMesh) c.dispose(); }
+    // the ground is drawn again only when the level's shape has changed
+    const key = terrainKey(L);
+    if (!this.ground || this.ground.of !== L || this.ground.key !== key) {
+      for (const m of [...this.groundGroup.children]) { m.removeFromParent(); m.geometry.dispose(); }
+      this.sight.watch(L);
+      this.ground = { of: L, key, ...buildTerrain(L, this.sight) };
+      for (const m of this.ground.meshes) this.groundGroup.add(m);
+    }
     // anything that is not rock: floor, but also water, trees and the like
     const open = (x, y) => L.in(x, y) && L.tiles[L.idx(x, y)] !== WALL;
-    const floors = [], walls = [];
-    for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) {
-      if (L.tile(x, y) !== WALL) floors.push([x, y]);
-      else if (DIR8.some(([dx, dy]) => open(x + dx, y + dy))) walls.push([x, y]);
-    }
+    const floors = [];
+    for (let y = 0; y < L.h; y++) for (let x = 0; x < L.w; x++) if (L.tile(x, y) !== WALL) floors.push([x, y]);
     // Walls with open floor just north of them are seen from behind: keep them
     // low so they never hide the hero.
     const cut = (x, y) => open(x, y - 1) || open(x - 1, y - 1) || open(x + 1, y - 1);
     const parts = [];   // instanced meshes, each with per-instance tiles
 
-    // floors: flagstones in rooms, rough gravel in corridors
-    const slab = [], gravel = [];
-    const caveFloor = (x, y) => { const r = L.rooms[L.roomOf[L.idx(x, y)]]; return !!r && r.cave; };
+    // what stands on or lies in the ground (the ground itself is terrain.js's)
     const liquid = [], lava = [], ice = [], planks = [], trees = [], bars = [];
     for (const [x, y] of floors) {
       const t = L.tile(x, y);
@@ -98,13 +108,11 @@ export class View {
       if (t === BRIDGE) { planks.push([x, y]); continue; }
       if (t === TREE) trees.push([x, y]);
       if (t === BARS) bars.push([x, y]);
-      (t === CORRIDOR || t === TREE || caveFloor(x, y) ? gravel : slab).push([x, y]);
     }
-    const wet = new Set([...liquid, ...lava, ...ice, ...planks].map(([x, y]) => L.idx(x, y)));
     // water lies a little below the floor; lava glows; ice and the planks of a drawbridge lie level with it
-    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 0.1, 1), mat(0xffffff, { rough: 0.3, glow: 0x0c3a8a, glowI: 0.55 }), liquid.map(([x, y]) => {
+    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 0.1, 1), mat(0xffffff, { rough: 0.16, glow: 0x08224c, glowI: 0.28 }), liquid.map(([x, y]) => {
       const h = hash(x, y, 41);
-      return { tile: [x, y], m: new THREE.Matrix4().makeTranslation(x, -0.3 - h * 0.02, y), c: new THREE.Color().setHSL(0.58 + h * 0.03, 0.7, 0.36 + h * 0.08) };
+      return { tile: [x, y], m: new THREE.Matrix4().makeTranslation(x, -0.3 - h * 0.012, y), c: new THREE.Color().setHSL(0.57 + h * 0.03, 0.55, 0.2 + h * 0.05) };
     })));
     parts.push(this.instancedPart(new THREE.BoxGeometry(1, 0.1, 1), mat(0xffffff, { glow: 0xc02a00, glowI: 0.35, rough: 0.7 }), lava.map(([x, y]) => {
       const h = hash(x, y, 42);
@@ -131,65 +139,10 @@ export class View {
     const rods = [];
     for (const [x, y] of bars) for (let b = -1; b <= 1; b++) rods.push({ tile: [x, y], m: new THREE.Matrix4().makeTranslation(x + b * 0.3, 0.55, y), c: new THREE.Color(0x3a3d44) });
     parts.push(this.instancedPart(new THREE.CylinderGeometry(0.035, 0.035, 1.1, 5), mat(0xffffff, { metal: 0.7, rough: 0.4 }), rods));
-    parts.push(this.instancedPart(new THREE.BoxGeometry(0.94, 0.3, 0.94), mat(0xffffff, { rough: 0.95 }), slab.map(([x, y]) => {
-      const h = hash(x, y), moss = hash(x, y, 3) < 0.06;
-      tmpQ.setFromEuler(new THREE.Euler((hash(x, y, 1) - 0.5) * 0.04, (hash(x, y, 7) - 0.5) * 0.08, (hash(x, y, 2) - 0.5) * 0.04));
-      return { tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x, -0.15 - h * 0.03, y), tmpQ, tmpS.set(1, 1, 1)),
-        c: new THREE.Color().setHSL(moss ? 0.22 : 0.08 + h * 0.02, moss ? 0.2 : 0.08, 0.15 + h * 0.06) };
-    })));
-    // grout between the slabs
-    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 0.3, 1), mat(0xffffff, { rough: 1 }), slab.map(([x, y]) => ({
-      tile: [x, y], m: new THREE.Matrix4().makeTranslation(x, -0.19, y), c: new THREE.Color(0x15110e) }))));
-    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 0.3, 1), mat(0xffffff, { rough: 1 }), gravel.map(([x, y]) => {
-      const h = hash(x, y);
-      return { tile: [x, y], m: new THREE.Matrix4().makeTranslation(x, -0.2 - h * 0.04, y), c: new THREE.Color().setHSL(0.07, 0.1, 0.12 + h * 0.05) };
-    })));
-    const pebbles = [];
-    for (const [x, y] of floors) {
-      if (wet.has(L.idx(x, y))) continue;
-      const n = L.tile(x, y) === CORRIDOR ? 3 : hash(x, y, 9) < 0.15 ? 1 : 0;
-      for (let k = 0; k < n; k++) {
-        const s = 0.5 + hash(x, y, 10 + k) * 1.2;
-        pebbles.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x + (hash(x, y, 11 + k) - 0.5) * 0.8, 0.0, y + (hash(x, y, 12 + k) - 0.5) * 0.8), tmpQ.identity(), tmpS.set(s, s * 0.6, s)), c: new THREE.Color(0xffffff) });
-      }
-    }
-    parts.push(this.instancedPart(new THREE.IcosahedronGeometry(0.07, 0), mat(0x5a5048), pebbles));
-
-    // masonry: room walls are stacked stone blocks
-    const blocks = [], rocks = [[], [], []], crystals = [];
-    for (const [x, y] of walls) {
-      const masonry = L.wallOf[L.idx(x, y)] >= 0;
-      const low = cut(x, y);
-      if (masonry) {
-        const courses = low ? 1 : 3, ch = low ? 0.32 : 0.42;
-        for (let c = 0; c < courses; c++) {
-          const alongX = (c + x + y) % 2 === 0;
-          for (let b = 0; b < 2; b++) {
-            const j = hash(x * 3 + b, y * 5 + c, 33);
-            const w = 0.47 + (j - 0.5) * 0.04;
-            const px = alongX ? x - 0.25 + b * 0.5 : x, pz = alongX ? y : y - 0.25 + b * 0.5;
-            tmpQ.setFromEuler(new THREE.Euler(0, (j - 0.5) * 0.06, 0));
-            blocks.push({ tile: [x, y], m: new THREE.Matrix4().compose(
-              tmpP.set(px + (j - 0.5) * 0.03, c * ch + ch / 2, pz + (hash(x, y, c + b) - 0.5) * 0.03), tmpQ,
-              tmpS.set(alongX ? w : 0.98, ch - 0.04, alongX ? 0.98 : w)),
-              c: new THREE.Color().setHSL(0.07 + j * 0.03, 0.06 + j * 0.04, (c === courses - 1 ? 0.24 : 0.18) + j * 0.06) });
-          }
-        }
-      } else {
-        // corridors run through raw rock
-        for (let k = 0; k < (low ? 1 : 2); k++) {
-          const h = hash(x, y, 20 + k);
-          const sx = 0.9 + h * 0.5, sy = low ? 0.35 + h * 0.2 : k ? 0.8 + h * 0.6 : 1.0 + h * 0.6, sz = 0.9 + hash(x, y, 30 + k) * 0.5;
-          tmpQ.setFromEuler(new THREE.Euler(hash(x, y, 40 + k) * 0.6, hash(x, y, 50 + k) * 6.28, hash(x, y, 60 + k) * 0.4));
-          rocks[Math.floor(hash(x, y, 4 + k) * 3)].push({ tile: [x, y], m: new THREE.Matrix4().compose(
-            tmpP.set(x + (hash(x, y, 70 + k) - 0.5) * 0.3, low ? 0.05 : k ? 0.2 : sy * 0.3, y + (hash(x, y, 80 + k) - 0.5) * 0.3), tmpQ, tmpS.set(sx, sy, sz)),
-            c: new THREE.Color().setHSL(0.06 + h * 0.04, 0.1 + h * 0.06, 0.18 + hash(x, y, 90 + k) * 0.08) });
-        }
-        if (!low && hash(x, y, 99) < 0.06) crystals.push([x, y]);
-      }
-    }
-    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { rough: 0.9 }), blocks));
-    rocks.forEach((list, gi) => parts.push(this.instancedPart(this.rockGeos[gi], mat(0xffffff, { rough: 0.9 }), list)));
+    // loose stones and stalagmites lie where the ground put them
+    const rockMat = surf(0xffffff, { map: "rock", bump: "rock", depth: 0.02, rough: 0.95 });
+    for (let s = 0; s < 3; s++) parts.push(this.instancedPart(this.stoneGeos[s], rockMat, this.ground.stones.filter((e) => e.kind === s)));
+    parts.push(this.instancedPart(this.spikeGeo, rockMat, this.ground.spikes));
 
     // doorways: wooden frames; the doors themselves are separate objects that swing on their hinges
     const posts = [], lintels = [];
@@ -224,34 +177,29 @@ export class View {
     }
     parts.push(this.instancedPart(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { rough: 0.8 }), [...posts, ...lintels]));
 
-    // wall torches in lit rooms, on north walls
-    const sconces = [], flames = [];
+    // torches on the north walls of lit rooms: a stick in an iron holder, a flame, soot on the stone above
+    const sticks = [], heads = [], holders = [], smears = [], lean = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.24, 0, 0)), flat = new THREE.Quaternion();
+    this.wallTorches = []; this.torchRooms = new Set();
+    this.flameMats ??= [[0.22, 0.36, 0.9], [0.11, 0.2, 1]].map(([w, h, opacity]) => ({ w, h, m: new THREE.SpriteMaterial({ map: textures().flame, blending: THREE.AdditiveBlending, depthWrite: false, opacity, toneMapped: false, fog: false }) }));
     for (const r of L.rooms) {
       if (!r.lit || r.cave) continue;
       for (let x = r.x + 1; x < r.x + r.w - 1; x += 3) {
         const y = r.y - 1;
-        if (L.tile(x, y) !== WALL) continue;
-        sconces.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x, 0.95, y + 0.55), tmpQ.identity(), tmpS.set(0.08, 0.3, 0.08)), c: new THREE.Color(0x3a2a1a) });
-        flames.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x, 1.18, y + 0.57), tmpQ.identity(), tmpS.set(1, 1, 1)), c: new THREE.Color(0xffffff) });
+        if (L.tile(x, y) !== WALL || cut(x, y)) continue;   // a wall cut low for the view carries no torch
+        this.torchRooms.add(r);
+        sticks.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x, 0.9, y + 0.62), lean, tmpS.set(1, 1, 1)), c: new THREE.Color(0x4a3018) });
+        heads.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x, 1.085, y + 0.665), lean, tmpS.set(1, 1, 1)), c: new THREE.Color(0x17110c) });
+        holders.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x, 0.88, y + 0.56), flat, tmpS.set(0.05, 0.03, 0.14)), c: new THREE.Color(0x1c1b1a) });
+        smears.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x, 1.02, y + 0.504), flat, tmpS.set(0.5, 0.56, 1)), c: new THREE.Color(0xffffff) });
+        const flames = this.flameMats.map(({ w, h, m }, i) => { const s = new THREE.Sprite(m); s.scale.set(w, h, 1); s.position.set(x, 1.24 - i * 0.03, y + 0.7); s.userData.s = [w, h]; s.visible = false; this.levelGroup.add(s); return s; });
+        this.wallTorches.push({ x, z: y + 0.9, k: L.idx(x, y), flames, phase: hash(x, y, 77) * 40 });
       }
     }
-    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff), sconces));
-    parts.push(this.instancedPart(new THREE.ConeGeometry(0.07, 0.2, 5), mat(0xffb040, { glow: 0xff8020, glowI: 3 }), flames));
-
-    // glowing crystals in the rock of some corridors
-    const hue = [0x50e0ff, 0xb070ff, 0x60ffa0][L.depth % 3];
-    const cr = [];
-    for (const [x, y] of crystals) {
-      let ox = 0, oy = 0;
-      for (const [dx, dy] of DIR8) if (open(x + dx, y + dy)) { ox += dx; oy += dy; }
-      const len = Math.hypot(ox, oy) || 1; ox /= len; oy /= len;
-      for (let k = 0; k < 3; k++) {
-        const s = 0.6 + hash(x, y, 100 + k) * 0.9;
-        tmpQ.setFromEuler(new THREE.Euler(oy * 0.7 + (hash(x, y, 110 + k) - 0.5), 0, -ox * 0.7 + (hash(x, y, 120 + k) - 0.5)));
-        cr.push({ tile: [x, y], m: new THREE.Matrix4().compose(tmpP.set(x + ox * 0.45 + (k - 1) * 0.12, 0.25 + k * 0.12, y + oy * 0.45), tmpQ, tmpS.set(s * 0.6, s * 1.6, s * 0.6)), c: new THREE.Color(0xffffff) });
-      }
-    }
-    parts.push(this.instancedPart(new THREE.OctahedronGeometry(0.16, 0), mat(hue, { glow: hue, glowI: 2.2, rough: 0.2 }), cr));
+    parts.push(this.instancedPart(new THREE.CylinderGeometry(0.014, 0.012, 0.36, 6), mat(0xffffff, { rough: 0.9 }), sticks));
+    parts.push(this.instancedPart(new THREE.CylinderGeometry(0.03, 0.02, 0.1, 7), mat(0xffffff, { rough: 1 }), heads));
+    parts.push(this.instancedPart(new THREE.BoxGeometry(1, 1, 1), mat(0xffffff, { metal: 0.6, rough: 0.5 }), holders));
+    parts.push(this.instancedPart(new THREE.PlaneGeometry(1, 1), this.sootMat ??= new THREE.MeshBasicMaterial({ map: textures().soot, transparent: true, depthWrite: false }), smears));
+    for (const wl of this.wallLights) { wl.at = null; wl.light.intensity = 0; }
 
     this.instanced = parts;
     for (const m of this.instanced) {
@@ -259,37 +207,38 @@ export class View {
       m.userData.state = new Int8Array(m.count).fill(-1);
       // instances appear over time, so a cached bounding sphere would be wrong
       m.frustumCulled = false;
+      m.castShadow = casts(m.material); m.receiveShadow = !m.material.transparent;
     }
 
     // stairs
     this.stairs = null;
     if (L.tile(...L.stairs) === STAIRS) {
-      this.stairs = makeStairs(); this.stairs.position.set(L.stairs[0], 0, L.stairs[1]);
+      this.stairs = shadowed(makeStairs()); this.stairs.position.set(L.stairs[0], 0, L.stairs[1]);
       this.stairs.visible = false;
       this.levelGroup.add(this.stairs);
     }
     this.branchStairs = null;
     if (L.branch) {
-      this.branchStairs = L.branch.up ? makeUpStairs() : makeStairs(); this.branchStairs.position.set(L.branch.x, 0, L.branch.y);
+      this.branchStairs = shadowed(L.branch.up ? makeUpStairs() : makeStairs()); this.branchStairs.position.set(L.branch.x, 0, L.branch.y);
       this.branchStairs.visible = false;
       this.levelGroup.add(this.branchStairs);
     }
     this.upstairs = null;
     if (L.upstairs && L.tile(...L.upstairs) === UPSTAIRS) {
-      this.upstairs = makeUpStairs(); this.upstairs.position.set(L.upstairs[0], 0, L.upstairs[1]);
+      this.upstairs = shadowed(makeUpStairs()); this.upstairs.position.set(L.upstairs[0], 0, L.upstairs[1]);
       this.upstairs.visible = false;
       this.levelGroup.add(this.upstairs);
     }
     // fountains
     this.fountains = new Map();
     for (const f of L.fountains || []) {
-      const o = makeFountain(); o.position.set(f.x, 0, f.y); o.visible = false;
+      const o = shadowed(makeFountain()); o.position.set(f.x, 0, f.y); o.visible = false;
       this.levelGroup.add(o); this.fountains.set(f, o);
     }
     // sinks and graves
     this.fixtures = new Map();
     for (const [list, make] of [[L.sinks, makeSink], [L.graves, makeGrave], [L.thrones, makeThrone]]) for (const f of list || []) {
-      const o = make(); o.position.set(f.x, 0, f.y); o.visible = false;
+      const o = shadowed(make()); o.position.set(f.x, 0, f.y); o.visible = false;
       this.levelGroup.add(o); this.fixtures.set(f, o);
     }
     // altars (rebuilt when one changes god)
@@ -324,11 +273,11 @@ export class View {
     this.heroKey = key;
     this.heroForm = form;
     const old = this.hero;
-    this.hero = form ? makeMonster(form) : makeHero(heroLook(c));
+    this.hero = shadowed(form ? makeMonster(form) : makeHero(heroLook(c)));
     this.hero.position.copy(old.position);
     old.removeFromParent(); this.entityGroup.add(this.hero);
     if (this._heroRec) this._heroRec.obj = this.hero;
-    if (!form) dressHero(this.hero, game.gear, game.looks);
+    if (!form) shadowed(dressHero(this.hero, game.gear, game.looks) || this.hero);
   }
 
   // Show what the hero has seen; dim what is remembered.
@@ -348,13 +297,14 @@ export class View {
       if (dirtyM) m.instanceMatrix.needsUpdate = true;
       if (dirtyC && m.instanceColor) m.instanceColor.needsUpdate = true;
     }
+    for (const w of this.wallTorches) for (const f of w.flames) f.visible = !!L.seen[w.k];
     if (this.stairs) this.stairs.visible = !!L.seen[L.idx(...L.stairs)];
     if (this.upstairs) this.upstairs.visible = !!L.seen[L.idx(...L.upstairs)];
     if (this.branchStairs) this.branchStairs.visible = !!L.seen[L.idx(L.branch.x, L.branch.y)];
     for (const a of L.altars || []) {
       let o = this.altars?.get(a);
       if (o && o.userData.align !== a.align) { o.removeFromParent(); this.altars.delete(a); o = null; }
-      if (!o && this.altars) { o = makeAltar(a.align); o.userData.align = a.align; o.position.set(a.x, 0, a.y); this.levelGroup.add(o); this.altars.set(a, o); }
+      if (!o && this.altars) { o = shadowed(makeAltar(a.align)); o.userData.align = a.align; o.position.set(a.x, 0, a.y); this.levelGroup.add(o); this.altars.set(a, o); }
       if (o) o.visible = !!L.seen[L.idx(a.x, a.y)];
     }
     for (const [f, o] of this.fixtures || []) {
@@ -375,7 +325,7 @@ export class View {
       const key = "i" + fi.item.uid; keep.add(key);
       let o = this.floorItems.get(key);
       if (!o) {
-        o = makeItemModel(fi.item.def, game.looks);
+        o = shadowed(makeItemModel(fi.item.def, game.looks));
         o.position.set(fi.x + (hash(fi.x, fi.y, 3) - 0.5) * 0.3, 0.02, fi.y + (hash(fi.x, fi.y, 4) - 0.5) * 0.3);
         o.rotation.y = hash(fi.item.uid, 1) * 6.28;
         o.scale.setScalar(0.85);
@@ -405,7 +355,7 @@ export class View {
       b.id ??= Math.random();
       const key = "b" + b.id; keep.add(key);
       let o = this.floorItems.get(key);
-      if (!o) { o = makeBoulder(b.id); this.entityGroup.add(o); this.floorItems.set(key, o); }
+      if (!o) { o = shadowed(makeBoulder(b.id)); this.entityGroup.add(o); this.floorItems.set(key, o); }
       o.position.set(b.x, 0, b.y);
       o.visible = !!L.seen[L.idx(b.x, b.y)];
     }
@@ -436,7 +386,7 @@ export class View {
   monRecord(m) {
     let r = this.mons.get(m.uid);
     if (!r) {
-      const obj = makeMonster(m.def);
+      const obj = shadowed(makeMonster(m.def));
       obj.position.set(m.x, 0, m.y);
       this.entityGroup.add(obj);
       r = { obj, m, pos: new THREE.Vector3(m.x, 0, m.y), lunge: 0, lungeDir: new THREE.Vector3(), hurt: 0, dying: 0, phase: Math.random() * 6, moving: 0 };
@@ -450,7 +400,7 @@ export class View {
     switch (e.t) {
       case "level": this.buildLevel(game); break;
       case "map": this.buildLevel(game); break;
-      case "gear": this.syncHero(game); if (!this.heroForm) dressHero(this.hero, game.gear, game.looks); break;
+      case "gear": this.syncHero(game); if (!this.heroForm) { dressHero(this.hero, game.gear, game.looks); shadowed(this.hero); } break;
       case "teleport":
         if (e.who === "P") { this.heroPos.set(game.p.x, 0, game.p.y); this.burst(game.p.x, game.p.y, 0xa080ff); }
         else { const r = this.mons.get(e.who); if (r) r.pos.set(r.m.x, 0, r.m.y); }
@@ -662,7 +612,7 @@ export class View {
     if (steed !== this.steedOf) {
       if (this.steedObj) { this.steedObj.removeFromParent(); this.steedObj = null; }
       this.steedOf = steed;
-      if (steed) { this.steedObj = makeMonster(steed.def); this.entityGroup.add(this.steedObj); }
+      if (steed) { this.steedObj = shadowed(makeMonster(steed.def)); this.entityGroup.add(this.steedObj); }
     }
     if (this.steedObj) {
       this.steedObj.position.copy(this.hero.position);
@@ -675,6 +625,7 @@ export class View {
 
     // torch
     const flick = 0.85 + Math.sin(t * 13) * 0.05 + Math.sin(t * 7.3) * 0.06 + Math.random() * 0.04;
+    this.sight.step(dt);
     this.torch.position.set(this.heroPos.x, 2.2, this.heroPos.z + 0.3);
     this.torch.intensity = (p.blind ? 5 : 22) * flick;
     this.torch.distance = p.blind ? 4 : 14;
@@ -694,7 +645,26 @@ export class View {
       this.roomLight.distance = Math.max(room.w, room.h) * 1.1 + 5;
     }
     this.roomLight.position.lerp(this.roomLightPos, k);
-    this.roomLight.intensity += ((wantRoom ? 9 : 0) - this.roomLight.intensity) * (1 - Math.exp(-dt * 4));
+    // in a room with torches on the wall this is only what the stone throws back
+    const torchlit = wantRoom && this.torchRooms.has(room) && Math.max(room.w, room.h) <= 22;
+    this.roomLight.intensity += ((wantRoom ? (torchlit ? 4 : 9) : 0) - this.roomLight.intensity) * (1 - Math.exp(-dt * 4));
+    // wall torches: flames flicker, and the nearest few light what is round them
+    const nearest = p.blind ? [] : this.wallTorches.filter((w) => L.seen[w.k] && Math.abs(w.x - this.heroPos.x) < 11 && Math.abs(w.z - this.heroPos.z) < 9)
+      .sort((a, b) => Math.hypot(a.x - this.heroPos.x, a.z - this.heroPos.z) - Math.hypot(b.x - this.heroPos.x, b.z - this.heroPos.z)).slice(0, this.wallLights.length);
+    for (const wl of this.wallLights) if (wl.at && !nearest.includes(wl.at) && wl.light.intensity < 0.05) wl.at = null;
+    for (const w of nearest) {
+      if (this.wallLights.some((wl) => wl.at === w)) continue;
+      const free = this.wallLights.find((wl) => !wl.at);
+      if (free) { free.at = w; free.light.position.set(w.x, 1.45, w.z); }
+    }
+    for (const wl of this.wallLights) {
+      const want = wl.at && nearest.includes(wl.at) ? 5.5 * (0.85 + Math.sin(t * 11 + wl.at.phase) * 0.06 + Math.sin(t * 6.1 + wl.at.phase * 2) * 0.07) : 0;
+      wl.light.intensity += (want - wl.light.intensity) * (1 - Math.exp(-dt * 5));
+    }
+    for (const w of this.wallTorches) {
+      if (!w.flames[0].visible) continue;
+      w.flames.forEach((f, i) => { const kf = 0.86 + Math.sin(t * 12 + w.phase + i * 2) * 0.09 + Math.sin(t * 7.7 + w.phase * 3 + i) * 0.08; f.scale.set(f.userData.s[0] * (1.08 - (kf - 0.86) * 0.5), f.userData.s[1] * kf, 1); });
+    }
 
     // teleport control: a glowing marker where you would land
     if (game.pendingTeleport) {
@@ -719,7 +689,7 @@ export class View {
       alive.add(m.uid);
       r.m = m;
       // polymorphed: rebuild the model
-      if (r.def !== m.def) { if (r.def) { const old = r.obj; r.obj = makeMonster(m.def); r.obj.position.copy(old.position); this.entityGroup.remove(old); this.entityGroup.add(r.obj); } r.def = m.def; }
+      if (r.def !== m.def) { if (r.def) { const old = r.obj; r.obj = shadowed(makeMonster(m.def)); r.obj.position.copy(old.position); this.entityGroup.remove(old); this.entityGroup.add(r.obj); } r.def = m.def; }
       // the one that has swallowed you is all around you
       const around = p.engulfed === m.uid;
       const tgt = around ? tmpP.set(p.x, 0, p.y) : tmpP.set(m.x, 0, m.y);
