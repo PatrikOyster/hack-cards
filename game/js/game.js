@@ -4701,9 +4701,11 @@ export class Game {
     const before = this.nutritionState();
     p.nutrition -= burn;
     const after = this.nutritionState();
-    const hungerMsg = { Hungry: "You are beginning to feel hungry.", Weak: "You feel weak from hunger.", Fainting: "You faint from lack of food." }[after];
-    if (after !== before && hungerMsg) this.msg(hungerMsg, "bad");
-    if (p.nutrition < HUNGER.fainting && rand() < 0.1 && !p.para) { p.para += rnd(4); }
+    // a worse state is said loudly, and shown over your head; the first moment of Fainting, you do faint
+    const hungerMsg = { Hungry: "You are beginning to feel hungry.", Weak: "You feel weak from hunger. Eat something soon!", Fainting: "You are fainting from lack of food. Eat now, or starve!" }[after];
+    const worse = after !== before && !!hungerMsg && !(before === "Weak" && after === "Hungry") && !(before === "Fainting" && after !== "Fainting");
+    if (worse) { this.msg(hungerMsg, "bad alarm"); if (after !== "Fainting") this.emit({ t: "hunger", state: after }); }
+    if (p.nutrition < HUNGER.fainting && !p.para && ((worse && after === "Fainting") || rand() < 0.1)) { p.para += rnd(4); p.fainted = true; this.msg("You faint from lack of food.", "bad alarm"); this.emit({ t: "hunger", state: "Fainted" }); }
     if (p.nutrition < HUNGER.starved) return this.die("starved to death");
     // healing
     if (this.has("regen") && p.hp < p.maxhp) p.hp++;
@@ -4730,7 +4732,7 @@ export class Game {
       if (k === "levitation") this.arrive();
     }
     this.studyWatch();
-    if (p.para > 0 && --p.para === 0) { if (p.study) this.finishStudy(); else this.msg("You can move again."); }
+    if (p.para > 0 && --p.para === 0) { if (p.study) this.finishStudy(); else this.msg(p.fainted ? "You come to, still starving." : "You can move again.", p.fainted ? "bad" : ""); p.fainted = false; }
     if (p.strangle > 0) {
       p.strangle--;
       if (p.strangle) this.msg(`You find it hard to breathe. (${p.strangle})`, "bad");

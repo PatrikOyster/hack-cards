@@ -81,6 +81,19 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #040306; col
 #chips:empty { display: none; }
 .chip { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: #5a1a1a; border: 1px solid #a03a3a; }
 .chip.ok { background: #1a4a2a; border-color: #3aa05a; }
+/* hunger: amber, then orange, then a red that beats */
+.chip.hunger { font-size: 13px; padding: 3px 12px; letter-spacing: 1px; text-transform: uppercase; order: -1; }
+.chip.h-hungry { background: #5a4210; border-color: #e0a830; color: #ffe08a; }
+.chip.h-weak { background: #7a330c; border-color: #ff8a3a; color: #ffe0c0; animation: hungerbeat 1.6s ease-in-out infinite; }
+.chip.h-fainting { background: #8a1212; border-color: #ff5a4a; color: #fff; animation: hungerbeat .7s ease-in-out infinite; }
+@keyframes hungerbeat { 50% { box-shadow: 0 0 12px 3px rgba(255, 110, 50, .75); transform: scale(1.07); } }
+body.hungry .inv-row[data-cat="food"] { box-shadow: 0 0 0 2px #ffc040, 0 0 14px rgba(255, 176, 32, .5); }
+/* the edges of the screen close in when you are weak; fainted, it goes dark */
+#hunger-veil { position: fixed; inset: 0; pointer-events: none; z-index: 3; opacity: 0; transition: opacity .6s, background .6s; }
+#hunger-veil.weak { opacity: 1; background: radial-gradient(ellipse at center, transparent 52%, rgba(160, 70, 0, .5) 100%); }
+#hunger-veil.fainting { opacity: 1; background: radial-gradient(ellipse at center, transparent 48%, rgba(140, 10, 0, .55) 100%); animation: veilbeat 1.4s ease-in-out infinite; }
+#hunger-veil.out { opacity: 1; background: radial-gradient(ellipse at center, rgba(0, 0, 0, .55) 0%, rgba(0, 0, 0, .9) 100%); }
+@keyframes veilbeat { 50% { opacity: .55; } }
 
 #rightcol { position: fixed; top: 14px; right: 14px; bottom: 14px; z-index: 12; width: 300px; display: flex; flex-direction: column; gap: 10px; }
 #minimap {
@@ -102,6 +115,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #040306; col
 .msg.fresh { animation: msgin .35s ease-out; }
 @keyframes msgin { from { transform: translateY(-6px); opacity: 0; } }
 .msg.bad { color: #ff9a8a; }
+.msg.alarm { font-size: 18px; font-weight: 800; color: #ffb060; border: 1px solid #c8601e; background: rgba(60, 20, 4, .88); }
 .msg.good { color: #9affb0; }
 .msg.kill { color: #ffd27a; }
 .msg.gold { color: #ffe070; }
@@ -209,6 +223,9 @@ body.picking .card[data-cat="wand"] { filter: drop-shadow(0 0 10px #80c0ff); }
 .floater.miss { color: #b0b0c0; font-size: 16px; font-style: italic; }
 .floater.lvl { color: #ffe070; font-size: 24px; letter-spacing: 2px; }
 .floater.gold { color: #ffd040; font-size: 18px; }
+.floater.hunger { color: #ffc040; font-size: 24px; letter-spacing: 2px; }
+.floater.hunger.weak { color: #ff8a3a; font-size: 28px; }
+.floater.hunger.fainting, .floater.hunger.fainted { color: #ff5a4a; font-size: 32px; }
 
 /* ------------------------------------------------------------ overlays -- */
 .overlay {

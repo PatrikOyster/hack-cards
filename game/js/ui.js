@@ -460,8 +460,14 @@ export class UI {
       return `<div class="${cls}" title="${name} ${v}: ${what}"><i>${ab}</i><b>${v}</b></div>`;
     }).join("");
     const chips = [];
-    const hs = game.nutritionState();
-    if (hs) chips.push([hs, hs === "Satiated" ? "ok" : "bad"]);
+    // hunger: its own chip, louder the worse it is, and the food in the backpack lights up
+    const hs = game.nutritionState(), out = !game.over && p.fainted && p.para > 0;
+    const HUNGER_TIP = { Hungry: "Hungry: eat something before it gets worse.", Weak: "Weak from hunger: you are less strong and hit less hard. Eat soon!", Fainting: "Fainting: you pass out without warning, and you will starve. Eat now!" };
+    if (hs === "Satiated") chips.push([hs, "ok"]);
+    else if (hs) chips.push([out ? "Fainted" : hs, `hunger h-${hs.toLowerCase()}`, HUNGER_TIP[hs]]);
+    document.body.classList.toggle("hungry", !!HUNGER_TIP[hs] && !game.over);
+    const veil = $("hunger-veil");
+    if (veil) veil.className = game.over ? "" : out ? "out" : hs === "Fainting" ? "fainting" : hs === "Weak" ? "weak" : "";
     const burden = game.burdenName();
     if (burden) chips.push([burden, "bad"]);
     if (p.poly) chips.push([cap(p.poly.def.n), "ok"]);
@@ -482,7 +488,9 @@ export class UI {
     if (p.strangle) chips.push([`Choking ${p.strangle}`, "bad"]);
     if (p.sick) chips.push([`Food poisoning ${p.sick}`, "bad"]);
     if (game.speed() > 12) chips.push(["Fast", "ok"]);
-    $("chips").innerHTML = chips.map(([t, c]) => `<span class="chip ${c}">${t}</span>`).join("");
+    // written only when it changes, so that a pulsing chip keeps its beat
+    const html = chips.map(([t, c, tip]) => `<span class="chip ${c}"${tip ? ` title="${tip}"` : ""}>${t}</span>`).join("");
+    if (html !== this.chipsHtml) { this.chipsHtml = html; $("chips").innerHTML = html; }
   }
 
   // The spells you know: click one (or Shift+Z, then its letter) to cast it.

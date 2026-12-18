@@ -448,6 +448,7 @@ export class View {
       }
       case "burst": this.burst(e.x, e.y, e.color, 1.6); break;
       case "glow": this.burst(game.p.x, game.p.y, e.color, 0.9); break;
+      case "hunger": this.floater(this.heroPos, e.state.toUpperCase(), "hunger " + e.state.toLowerCase(), 2.2); break;
       case "levelup": this.burst(game.p.x, game.p.y, 0xffe070, 1.2); this.floater(this.heroPos, "LEVEL UP", "lvl"); break;
       case "gold": this.particles(this.heroPos.x, 0.3, this.heroPos.z, 0xffd040, 8, 0.6); this.floater(this.heroPos, `+${e.amount}g`, "gold"); break;
       case "won": this.burst(game.p.x, game.p.y, 0xffa020, 3); break;
@@ -528,13 +529,13 @@ export class View {
     } });
   }
 
-  floater(pos, text, cls) {
+  floater(pos, text, cls, life = 1.0) {
     const el = document.createElement("div");
     el.className = "floater " + cls; el.textContent = text;
     this.floatLayer.append(el);
     const p = pos.clone(); p.y = 1.3;
     const jitter = (Math.random() - 0.5) * 0.4;
-    this.effects.push({ el, life: 1.0, max: 1.0, update: (e) => {
+    this.effects.push({ el, life, max: life, update: (e) => {
       const k = 1 - e.life / e.max;
       tmpP.set(p.x + jitter, p.y + k * 0.8, p.z).project(this.camera);
       el.style.transform = `translate(${(tmpP.x * 0.5 + 0.5) * innerWidth}px, ${(-tmpP.y * 0.5 + 0.5) * innerHeight}px) translate(-50%, -50%) scale(${1 + (1 - k) * 0.3})`;
